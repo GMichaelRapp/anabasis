@@ -12490,7 +12490,7 @@ $('#spBody').addEventListener('click', e => {
    to the passage when there is one. */
 let SOC = null, socRange = null, socDeal = [], socKindNow = 'none';
 const socSeen = new Set();
-const OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg>';
+const OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg>';
 const SOC_TAG = {};
 function socData() {
   if (SOC) return SOC;
@@ -12642,7 +12642,7 @@ $('#socShuffle').addEventListener('click', () => socShuffle());
    State the claim, say what its key word means, meet a passage from your own project that pushes against it,
    mend the claim, answer one last question, and keep the before and after in the journal. No AI: the passage
    is found by the same word-weighted search the Oracle uses. */
-const SOC_OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg>';
+const SOC_OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg>';
 const SX = { step: '', claim: '', term: '', def: '', against: null, ex: '', answer: '', revised: '', test: '', testA: '', log: [] };
 // Socrates' voice: ironic, patient, a gadfly who claims to know nothing
 const SOC_V = {
