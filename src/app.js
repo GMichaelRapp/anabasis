@@ -14,7 +14,7 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '3.0.0-alpha.1';
+const APP_VERSION = '3.0.0-alpha.2';
 const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labelled reports, alpha updates
 /* File-format migrations. Each step takes a project at version n and returns it at n + 1.
    Add a step here whenever the shape of the saved file changes, and bump FORMAT. */
@@ -11120,10 +11120,7 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
-  '3.0.0-alpha.1': ['This is a test build of Anabasis 3.0. Keep your 2.12 project files, and keep backups of anything you write here.',
-    'Projects save as one .anabasis file: the project as a small SQLite database, with a plain Markdown copy of every document inside, so your writing can be read without Anabasis. 2.x .json projects open as before.',
-    'Merge another copy of this project (command palette): edit a copy on another device, or send one to a co-author, then bring the two together. If you both rewrote the same sentence, both versions are kept, outlined, so you choose.',
-    'Templates has become a parts library: front matter (foreword, author’s note, dramatis personae, a note on translation), sidebars and case studies inside a chapter, back matter (afterword, appendix, further reading, credits), and sections for papers and reports (BLUF, executive summary, methodology, limitations, data availability and more).',
+  '3.0.0-alpha.2': ['The second test build: new templates and parts, paper details, screenplays, research tools, co-author comments from Word and PDF, known and unknown, quick print, walkthroughs, tables, captions and writing patterns. Keep backups of anything you write here.',
     'Paper details in Page setup: affiliation, ORCID, funding, conflicts of interest, correspondence and a running head, in the title block and every export.',
     'Screenplays: scene headings, action, characters, parentheticals, dialogue and transitions in standard format. Tab changes the element, Enter moves to the next, and Fountain files go in and out. Video and podcast scripts get cues (VO, SOT, B-roll and more) in Insert.',
     'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
@@ -11136,6 +11133,10 @@ const WHATS_NEW = {
     'The research journal has a Known and unknown section: what you know (and how), what you only think, and what you don’t know yet. Change something’s state as you learn, and Anabasis dates it, logs it, and counts what you learned this week.',
     'Co-authors can work in Word or on a PDF: Export → Import a review now takes their Word document (comments and tracked changes) or annotated PDF (highlights, notes, strike-throughs), and puts each comment in the margin under their name and each change in as a suggestion, on your original chapter.',
     'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
+  '3.0.0-alpha.1': ['This is a test build of Anabasis 3.0. Keep your 2.12 project files, and keep backups of anything you write here.',
+    'Projects save as one .anabasis file: the project as a small SQLite database, with a plain Markdown copy of every document inside, so your writing can be read without Anabasis. 2.x .json projects open as before.',
+    'Merge another copy of this project (command palette): edit a copy on another device, or send one to a co-author, then bring the two together. If you both rewrote the same sentence, both versions are kept, outlined, so you choose.',
+    'Templates has become a parts library: front matter (foreword, author’s note, dramatis personae, a note on translation), sidebars and case studies inside a chapter, back matter (afterword, appendix, further reading, credits), and sections for papers and reports (BLUF, executive summary, methodology, limitations, data availability and more).'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
     'Workspaces: any part full screen with another beside it, smaller (notes large and sources small, sources large and the writing small). And Project home is yours to arrange, with new cards for tasks, pinned notes, a question from Socrates and a quick note.',
     'Tasks for a chapter or a section, with due dates and reminders (the checklist button in the document bar). Drafting colors for passages, with a key of what each color means. Code snippets, kept as typed and never run.',

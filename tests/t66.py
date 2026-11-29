@@ -5,6 +5,10 @@ import asyncio, json, subprocess, sys, tempfile, urllib.parse
 from pathlib import Path
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from env import URL, ROOT
+import re as _re
+V = _re.search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src' / 'app.js').read_text(encoding='utf-8')).group(1)
+VN = int(V.rsplit('.', 1)[1])  # 3.0.0-alpha.N
+NICE = f'3.0 alpha {VN}'
 from playwright.async_api import async_playwright
 
 
@@ -14,11 +18,12 @@ async def main():
         nonlocal ok
         print(('PASS ' if cond else 'FAIL ') + name, extra if not cond else ''); ok = ok and bool(cond)
     errs = []
-    rels = [{'tag_name': 'v2.12.0'}, {'tag_name': 'v3.0.0-alpha.3', 'draft': True}, {'tag_name': 'v3.0.0-alpha.2', 'prerelease': True}, {'tag_name': 'v3.0.0-alpha.1', 'prerelease': True}]
+    NEXT, DRAFT = f'3.0.0-alpha.{VN + 1}', f'3.0.0-alpha.{VN + 2}'
+    rels = [{'tag_name': 'v2.12.0'}, {'tag_name': 'v' + DRAFT, 'draft': True}, {'tag_name': 'v' + NEXT, 'prerelease': True}, {'tag_name': 'v' + V, 'prerelease': True}]
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         ctx = await b.new_context(viewport={'width': 1440, 'height': 900})
-        await ctx.add_init_script("localStorage.setItem('commonplace.prefs', JSON.stringify({ startHome: false, toured: true, seenVersion: '3.0.0-alpha.1' }))")
+        await ctx.add_init_script("localStorage.setItem('commonplace.prefs', JSON.stringify({ startHome: false, toured: true, seenVersion: '%s' }))" % V)
         async def gh(r): await r.fulfill(status=200, content_type='application/json', body=json.dumps(rels))
         await ctx.route('https://api.github.com/repos/gmichaelrapp/anabasis/releases*', gh)
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)[:200]))
@@ -30,9 +35,9 @@ async def main():
         check('…and opens nothing in your way', not r['dialogs'])
         await pg.click('#alphaBadge'); await pg.wait_for_timeout(300)
         r = await pg.evaluate("() => ({ open: $('#alphaDlg').open, h: $('#alphaDlg h3').textContent, steps: $$('#alphaDlg li').length, st: $('#alphaStorage').textContent, dot: $('#alphaBadge').classList.contains('fresh'), seen: PREFS.alphaSeen })")
-        check('it says what this build is and what to try', r['open'] and '3.0 alpha 1' in r['h'] and r['steps'] == 4, r)
+        check('it says what this build is and what to try', r['open'] and NICE in r['h'] and r['steps'] == 4, r)
         check('…how much storage it’s using', 'using' in r['st'] or 'doesn’t report' in r['st'], r['st'])
-        check('…and the dot goes once you’ve looked', not r['dot'] and r['seen'] == '3.0.0-alpha.1', r)
+        check('…and the dot goes once you’ve looked', not r['dot'] and r['seen'] == V, r)
 
         # ---- Report a problem
         await pg.evaluate("() => setTimeout(() => { throw new Error('test failure for the report'); }, 0)"); await pg.wait_for_timeout(200)
@@ -66,7 +71,7 @@ async def main():
         r = await pg.evaluate("""() => { const v = ['3.0.0', '2.12.0', '3.0.0-beta.1', '3.0.0-alpha.10', '3.0.0-alpha.2', '2.9.1', '3.0.0-alpha.1']; return v.sort(vcmp); }""")
         check('test builds sort before their release, and alpha.10 after alpha.2', r == ['2.9.1', '2.12.0', '3.0.0-alpha.1', '3.0.0-alpha.2', '3.0.0-alpha.10', '3.0.0-beta.1', '3.0.0'], r)
         r = await pg.evaluate("async () => { const t = await updCheck(true); return { t, msg: $('#updMsg').textContent }; }")
-        check('the update check finds the newest test build, skipping drafts and 2.x', r['t'] == '3.0.0-alpha.2' and '3.0.0-alpha.2 is out' in r['msg'], r)
+        check('the update check finds the newest test build, skipping drafts and 2.x', r['t'] == NEXT and f'{NEXT} is out' in r['msg'], r)
         await b.close()
 
     # ---- the hosted alpha copy

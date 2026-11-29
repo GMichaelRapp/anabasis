@@ -4,15 +4,11 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
-## [3.0.0-alpha.1] — test build
+## [3.0.0-alpha.2] — test build
 
-The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.
+The second test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.
 
 ### Added
-- **The .anabasis project file.** One file per project: the project as a SQLite database inside a zip, with a manifest and checksum, and a plain Markdown copy of every document so the writing can be read without Anabasis. Pictures are stored as pictures. 2.x `.json` projects open as before.
-- **Merge another copy of this project.** Edits from another device or a co-author merge by themselves, down to the word. If both copies rewrote the same sentence, both versions are kept, outlined, so you choose; a paragraph deleted in one copy but edited in the other comes back.
-- **The Alpha button.** What this build is, what to try, how much of the browser's storage it's using, and Report a problem, which fills in the version, browser, device, storage and recent error messages, and nothing from your project.
-- **A warning before the browser's space runs out**, at four-fifths full.
 - **A parts library.** Templates, grouped: front matter (foreword, author’s note, a note on translation and transliteration, dramatis personae, maps), inside a chapter (sidebar, case study, key points, chapter epigraph, at the cursor), chapters (prologue, interlude, epilogue, screenplay), back matter (afterword, appendix, notes on method, further reading, permissions and credits), for papers (introduction–method–results–discussion, limitations, data availability, ethics, author contributions) and for reports (bottom line up front, executive summary, key findings, scope, methodology, implications, recommendations, about the organization).
 - **Paper details** (Page setup): affiliation, ORCID iD, author note, funding, conflicts of interest, correspondence and a running head. They appear in the title block in APA order and in HTML, Markdown, Word and PDF; the running head goes at the top of each page.
 - **Screenplays.** A screenplay document in 12-point Courier with standard margins: scene heading, action, character, parenthetical, dialogue, transition and shot. Tab changes the element, Enter moves to the next one, typing INT. or EXT. starts a scene. Exports set capitals, and Word gets the standard indents. Fountain (`.fountain`) files import and export.
@@ -29,6 +25,16 @@ The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download
 - **More versatile tables.** More in the table bar: align a column left, center or right; merge cells right or down and split them again; sort by a column (numbers, percentages and negatives in parentheses as numbers, names alphabetically, the header kept); choose a look (grid, lines above, below and under the header, plain, or striped rows); add a note under the table. All of it carries into Word, PDF and HTML.
 - **More versatile captions.** Label a figure Figure, Map, Chart, Diagram, Photo, Plate, Illustration or Exhibit, and a table Table or Exhibit, each label numbered in its own sequence (Exhibits shared by tables and figures). Put a caption above or below. Number figures and tables by chapter (Figure 2.3) for the whole project. Cross-references, lists of figures, the permissions log and every export follow.
 - **Writing patterns** (Writing record): when in the day you write most, by hour and by day of the week; how many sessions you've had, how long they run and how many words they add; your pace while typing; and when you'd reach the project's target at your last two weeks' pace. Recorded from this version on, as dates and numbers only.
+
+## [3.0.0-alpha.1] — test build
+
+The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.
+
+### Added
+- **The .anabasis project file.** One file per project: the project as a SQLite database inside a zip, with a manifest and checksum, and a plain Markdown copy of every document so the writing can be read without Anabasis. Pictures are stored as pictures. 2.x `.json` projects open as before.
+- **Merge another copy of this project.** Edits from another device or a co-author merge by themselves, down to the word. If both copies rewrote the same sentence, both versions are kept, outlined, so you choose; a paragraph deleted in one copy but edited in the other comes back.
+- **The Alpha button.** What this build is, what to try, how much of the browser's storage it's using, and Report a problem, which fills in the version, browser, device, storage and recent error messages, and nothing from your project.
+- **A warning before the browser's space runs out**, at four-fifths full.
 
 ## [2.12.0] — 2026-11-28
 
