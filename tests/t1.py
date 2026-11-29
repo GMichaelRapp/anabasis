@@ -1,6 +1,7 @@
 import asyncio, json, sys
 from playwright.async_api import async_playwright
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from projfile import load_project
 from env import URL, HTTP, OUT, FX, AXE
 URL=URL
 async def main():
@@ -55,7 +56,7 @@ async def main():
     # save
     async with pg.expect_download() as d: await pg.click('#btnSave')
     dl=await d.value; path=OUT + '/proj.json'; await dl.save_as(path)
-    j=json.load(open(path)); print('saved', len(j['docs']), len(j['notes']), len(j['sources']), j['sources'][-1]['csl'])
+    j=load_project(path); print('saved', len(j['docs']), len(j['notes']), len(j['sources']), j['sources'][-1]['csl'])
     # md export
     await pg.click('#btnExport')
     async with pg.expect_download() as d: await pg.click('[data-x=md]')

@@ -59,6 +59,17 @@ def fonts_css():
     return '/*! Atkinson Hyperlegible Next | SIL Open Font License 1.1 | Braille Institute of America */\n/*! Alegreya | SIL Open Font License 1.1 | Juan Pablo del Peral, Huerta Tipográfica */\n' + faces + contour
 
 
+def sqlite_classic():
+    """SQLite's WebAssembly build ships as an ES module that fetches its .wasm file. Anabasis is one offline file, so the
+    module becomes an ordinary script (the page hands it the WebAssembly bytes directly, from the sqlite-wasm block)
+    that sets sqlite3InitModule (on the page, or in a worker) and nothing else."""
+    t = read(ROOT / 'vendor/sqlite/sqlite3.mjs')
+    end = 'export { sqlite3InitModule as default, sqlite3Worker1Promiser$1 as sqlite3Worker1Promiser };'
+    if t.count(end) != 1 or 'import ' in t.split('\n', 1)[0]: sys.exit('the SQLite module has changed shape; update sqlite_classic() in build.py')
+    t = t.replace(end, 'globalThis.sqlite3InitModule = sqlite3InitModule;').replace('import.meta.url', '"https://anabasis.invalid/"')  # a base for URLs it never fetches
+    return '/*! SQLite 3.54.1 WebAssembly | SQLite: public domain; Emscripten: MIT/NCSA; package: Apache-2.0 */(function(){' + t + '\n})();'
+
+
 def build(desktop=False):
     shell, doc_css, app = read(SRC / 'shell.html'), read(SRC / 'doc.css'), read(SRC / 'app.js')
     if desktop:  # the desktop bridge runs first, so the app finds native open and save already in place
@@ -106,6 +117,10 @@ def build(desktop=False):
     lazy += '<script type="text/plain" id="lib-react-dom">/*! ReactDOM 18.3.1 | MIT | (c) Meta Platforms, Inc. */' + nocmt(read(EX / 'react-dom.production.min.js')) + '</script>\n'
     lazy += '<script type="text/plain" id="lib-excal-vendor">/*! Excalidraw 0.17.6 (vendor chunk) | MIT | excalidraw.com */' + nocmt(read(EX / 'excalidraw-vendor.js')) + '</script>\n'
     lazy += '<script type="text/plain" id="lib-excal">/*! Excalidraw 0.17.6 | MIT | excalidraw.com; fonts Virgil, Cascadia Code, Assistant | SIL OFL 1.1 */' + nocmt(exc) + '</script>\n'
+    # 3.0 alpha: the project package (a zip holding a SQLite database). Both load only when a package is opened or saved.
+    lazy += '<script type="text/plain" id="lib-fflate">/*! fflate 0.8.3 | MIT | github.com/101arrowz/fflate */' + nocmt(read(VJ / 'fflate.umd.js')) + '</script>\n'
+    lazy += '<script type="text/plain" id="lib-sqlite">' + nocmt(sqlite_classic()) + '</script>\n'
+    lazy += '<script type="application/octet-stream" id="sqlite-wasm">' + base64.b64encode((ROOT / 'vendor/sqlite/sqlite3.wasm').read_bytes()).decode() + '</script>\n'
     lazy += '<script type="text/plain" id="lib-paged">/*! Paged.js 0.4.3 | MIT | pagedjs.org */' + read(VJ / 'paged.min.js') + '</script>\n'
     lazy += f'<script type="text/plain" id="csl-locale">{read(CSL / "locales-en-US.xml")}</script>\n'
     for f in sorted(CSL.glob('locales-*.xml')):  # 2.7: citation terms for documents written in other languages

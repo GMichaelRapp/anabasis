@@ -68,6 +68,7 @@ SUITES = {
     't61': '2.12: themes and contrast, drafting colors, code snippets, task lists for any part of the work, the notecard converter, Excalidraw sketches, Project home you arrange, workspaces, Socrates’ grammar, the Oracle’s manners',
     't62': '2.12 load test: 300,000 words, 1,500 sources, 3,000 notes, colors throughout, 780 task lists, 25 large sketches; open, switch, home, save and typing within budget',
     't63': '3.0 alpha desktop bridge: native open and save, autosave, recent files, exports, files opened from the Finder (Rust side stood in)',
+    't64': '3.0 alpha project package: SQLite inside a zip, round trip, readable copy, search, tampering and hostile packages refused, locked packages',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

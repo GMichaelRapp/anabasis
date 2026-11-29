@@ -415,19 +415,18 @@ function download(name, text, type) {
 }
 function projectJSON() { syncEditor(); qmFlush(); return JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO() }), null, 2); }
 async function saveProject(saveAs = false) {
-  let text; try { text = await projectFileText(); } catch (e) { toast(e.message); return; }
-  const types = [{ description: 'Anabasis project', accept: { 'application/json': ['.json'] } }];
   if (!fileHandle && pendingHandle && !saveAs) { try { if (!pendingHandle.requestPermission || (await pendingHandle.requestPermission({ mode: 'readwrite' })) === 'granted') fileHandle = pendingHandle; } catch (e) {} }
   if (window.showSaveFilePicker && (saveAs || !fileHandle)) {
-    try { fileHandle = await window.showSaveFilePicker({ suggestedName: fileSafe(P.title) + '.json', types }); }
+    try { fileHandle = await window.showSaveFilePicker({ suggestedName: fileSafe(P.title) + '.anabasis', types: PKG_TYPES }); }
     catch (e) { if (e.name === 'AbortError') return; fileHandle = null; }
   }
+  let text; try { text = await projectFileData(fileHandle ? fileHandle.name : '.anabasis'); } catch (e) { toast(e.message); return; }
   if (fileHandle) {
     try { const w = await fileHandle.createWritable(); await w.write(text); await w.close(); await verifyWritten(fileHandle, text); pendingHandle = null; autoFailed = false; afterSave(fileHandle.name, 'Saved to ' + fileHandle.name + (LOCK ? ' (locked)' : '') + (PREFS.fileAutosave ? '. Autosave is on.' : '')); return; }
     catch (e) { console.warn(e); if (e.verify) toast(e.message); fileHandle = null; }
   }
-  const name = fileSafe(P.title) + '.json';
-  download(name, text, 'application/json');
+  const name = fileSafe(P.title) + '.anabasis';
+  download(name, text, 'application/x-anabasis');
   afterSave(name, 'Project downloaded as ' + name);
 }
 function afterSave(name, msg) { setTimeout(() => ghAfterSave(false), 50); rememberRecent(fileHandle, name); dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = name; persistLocal(); updateSaveState(); toast(msg); }
@@ -435,14 +434,17 @@ async function openProject() {
   if (dirtyFile && !(await ask('Open another project?', 'Your current project has changes that aren’t saved to a file. They stay in this browser’s autosave only until the new project replaces them.', 'Open anyway'))) return;
   if (window.showOpenFilePicker) {
     try {
-      const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/json': ['.json'] } }] });
-      const f = await h.getFile(); loadProjectText(await f.text(), h, f.name); return;
+      const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'], 'application/json': ['.json'] } }] });
+      const f = await h.getFile(); loadProjectFile(f, h); return;
     } catch (e) { if (e.name === 'AbortError') return; }
   }
   $('#fileOpen').click();
 }
 async function verifyWritten(h, text) { // read the file back; a mismatch means the disk copy can't be trusted
-  try { const back = await (await h.getFile()).text(); if (back === text) return; } catch (e) { return; } // browsers that can't read back: trust the write
+  try {
+    const f = await h.getFile();
+    if (typeof text === 'string' ? (await f.text()) === text : f.size === text.size && (await sha256Hex(await f.arrayBuffer())) === (await sha256Hex(await text.arrayBuffer()))) return;
+  } catch (e) { return; } // browsers that can't read back: trust the write
   const err = new Error('The saved file didn’t match what Anabasis wrote, so a copy was downloaded instead. Keep that copy.'); err.verify = true; throw err;
 }
 function repairJSON(text) { // fix the damage that's common in files that were cut off, hand-edited or synced badly
@@ -2666,7 +2668,7 @@ if (PREFS.sideHidden) document.body.classList.add('side-hidden');
 $('#btnSave').addEventListener('click', () => saveProject(false));
 $('#btnOpen').addEventListener('click', openProject);
 $('#btnNewProj').addEventListener('click', () => openNewProject());
-$('#fileOpen').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadProjectText(await f.text(), null, f.name); });
+$('#fileOpen').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadProjectFile(f); });
 function fillHelpTips() { const h = $('#helpTips'); if (h && !h.childElementCount) h.innerHTML = Object.values(TIPS).map(t => `<details><summary>${esc(t.label)}</summary><ul>${t.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join(''); }
 $('#btnHelp').addEventListener('click', () => { fillHelpTips(); $('#helpDlg').showModal(); });
 $('#helpClose').addEventListener('click', () => $('#helpDlg').close());
@@ -6899,7 +6901,7 @@ async function openRecent(i) {
     try {
       let perm = r.handle.queryPermission ? await r.handle.queryPermission({ mode: 'readwrite' }) : 'granted';
       if (perm !== 'granted' && r.handle.requestPermission) perm = await r.handle.requestPermission({ mode: 'readwrite' });
-      if (perm === 'granted') { const f = await r.handle.getFile(); dirtyFile = false; await loadProjectText(await f.text(), r.handle, f.name); return; }
+      if (perm === 'granted') { const f = await r.handle.getFile(); dirtyFile = false; await loadProjectFile(f, r.handle); return; }
     } catch (e) { console.warn(e); }
   }
   toast(`Choose “${r.name}” to reopen it.`);
@@ -8867,7 +8869,7 @@ const fileAutosave = debounce(async () => {
   const h = fileHandle; if (!h) { updateAutoState(); return; }
   if (await permOf(h) !== 'granted') { pendingHandle = h; updateAutoState(); return; }
   try {
-    const text = await projectFileText();
+    const text = await projectFileData(h.name);
     const w = await h.createWritable(); await w.write(text); await w.close();
     dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = h.name; autoFailed = false;
     persistLocal(); updateSaveState(); ghAfterSave(true);
@@ -18980,6 +18982,127 @@ function v212Export(tmp) {
 const INK_DOCX = { b: '1F5FA8', g: '2E7D32', a: '8A5A00', r: 'B3261E', p: '6A3FA0', s: '5F6368' };
 
 /* ==== 2.12 end ==== */
+/* ================================================================
+   Project packages (3.0 alpha). An .anabasis file is a zip holding:
+     manifest.json        what's inside, with a SHA-256 of the project data
+     project.sqlite       the project as a SQLite database; or, for a locked project, project.sealed.json, the same
+                          encrypted envelope a locked .json file holds, so nothing readable is in the package
+     readable/            each document as Markdown, so the writing can be read without Anabasis (unlocked only)
+   Opening one treats every part as hostile: only those names are read, sizes are capped, the checksum must match,
+   and the database may hold only the tables Anabasis makes before anything is read from it. What comes out then
+   goes through the same checks as any project file (normalize). Projects in .json files open and save as before.
+   ================================================================ */
+const PKG_EXT = /\.anabasis$/i, PKG_MAX = 512 * 1024 * 1024, PKG_VERSION = 1;
+const PKG_TYPES = [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'] } }, { description: 'Anabasis 2.x project', accept: { 'application/json': ['.json'] } }];
+const isZip = u8 => u8.length > 3 && u8[0] === 0x50 && u8[1] === 0x4b && u8[2] === 3 && u8[3] === 4;
+let SQ = null;
+async function sqliteReady() {
+  if (SQ) return SQ;
+  useLib('lib-sqlite');
+  SQ = await window.sqlite3InitModule({ wasmBinary: b64ToBytes($('#sqlite-wasm').textContent.trim()), print: () => {}, printErr: () => {} });
+  return SQ;
+}
+function fflateReady() { useLib('lib-fflate'); return window.fflate; }
+const PKG_SCHEMA = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE docs(id TEXT PRIMARY KEY, ord INTEGER NOT NULL, title TEXT, html TEXT, rest TEXT NOT NULL);
+CREATE TABLE items(coll TEXT NOT NULL, ord INTEGER NOT NULL, id TEXT, data TEXT NOT NULL, PRIMARY KEY(coll, ord));
+CREATE TABLE assets(id TEXT PRIMARY KEY, mime TEXT, bytes BLOB, rest TEXT NOT NULL);
+CREATE VIRTUAL TABLE search USING fts5(kind, ref, title, body);`;
+const PKG_TABLES = new Set(['meta', 'docs', 'items', 'assets', 'search', 'search_data', 'search_idx', 'search_content', 'search_docsize', 'search_config']);
+const PKG_SEARCHED = { notes: 'note', sources: 'source' };
+/* the project, as the object a .json file holds, into a SQLite database (bytes) */
+async function projectToSqlite(o) {
+  const sq = await sqliteReady(), db = new sq.oo1.DB(':memory:'), sts = [];
+  const st = sql => { const s = db.prepare(sql); sts.push(s); return vals => s.bind(vals).stepReset(); };
+  try {
+    db.exec(PKG_SCHEMA); db.exec('BEGIN');
+    const meta = st('INSERT INTO meta VALUES (?,?)'), docs = st('INSERT INTO docs VALUES (?,?,?,?,?)'), items = st('INSERT INTO items VALUES (?,?,?,?)'), assets = st('INSERT INTO assets VALUES (?,?,?,?)'), fts = st('INSERT INTO search VALUES (?,?,?,?)');
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (k === 'docs' && Array.isArray(v)) v.forEach((d, i) => {
+        const { id, title, html, ...rest } = d || {};
+        docs([String(id ?? 'doc-' + i), i, title == null ? null : String(title), html == null ? null : String(html), JSON.stringify(rest)]);
+        fts(['doc', String(id ?? ''), String(title || ''), htmlToText(String(html || ''))]);
+      });
+      else if (k === 'assets' && v && typeof v === 'object' && !Array.isArray(v)) Object.entries(v).forEach(([id, a]) => {
+        const m = /^data:([\w/+.-]+);base64,([A-Za-z0-9+/]*=*)$/.exec((a && a.data) || '');
+        const { data, ...rest } = a || {};
+        assets([id, m ? m[1] : null, m ? b64ToBytes(m[2]) : null, JSON.stringify(m ? rest : (a || {}))]);
+      });
+      else if (Array.isArray(v) && !v.length) meta([k, '[]']); // an empty list is still a list
+      else if (Array.isArray(v)) v.forEach((x, i) => {
+        items([k, i, x && x.id != null ? String(x.id) : null, JSON.stringify(x)]);
+        if (PKG_SEARCHED[k] && x) fts([PKG_SEARCHED[k], String(x.id ?? ''), String(x.title || x.name || ''), x.html ? htmlToText(String(x.html)) : String(x.text || x.note || x.abstract || '')]);
+      });
+      else meta([k, JSON.stringify(v)]);
+    }
+    sts.forEach(s => s.finalize()); sts.length = 0;
+    db.exec('COMMIT');
+    return sq.capi.sqlite3_js_db_export(db.pointer);
+  } finally { sts.forEach(s => { try { s.finalize(); } catch (e) {} }); db.close(); }
+}
+/* a database from a package back into that object; every table is checked before anything is read */
+async function sqliteToProject(bytes) {
+  const sq = await sqliteReady(), capi = sq.capi, db = new sq.oo1.DB();
+  try {
+    const p = sq.wasm.allocFromTypedArray(bytes);
+    if (capi.sqlite3_deserialize(db.pointer, 'main', p, bytes.length, bytes.length, capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_READONLY)) throw new Error('The project inside this package isn’t a database Anabasis can read.');
+    capi.sqlite3_db_config(db.pointer, capi.SQLITE_DBCONFIG_DEFENSIVE, 1, 0);
+    db.exec('PRAGMA trusted_schema=OFF');
+    for (const [type, name] of db.selectArrays('SELECT type, name FROM sqlite_schema')) {
+      if (!((type === 'table' && PKG_TABLES.has(name)) || (type === 'index' && /^sqlite_autoindex_(meta|docs|items|assets)_\d+$/.test(name)))) throw new Error('This package holds something Anabasis didn’t put there, so it wasn’t opened.');
+    }
+    if (db.selectValue('PRAGMA quick_check') !== 'ok') throw new Error('The project database in this package is damaged.');
+    const o = Object.create(null), j = s => JSON.parse(s);
+    db.selectArrays('SELECT key, value FROM meta').forEach(([k, v]) => { o[k] = j(v); });
+    o.docs = db.selectArrays('SELECT id, title, html, rest FROM docs ORDER BY ord').map(([id, title, html, rest]) => Object.assign({ id, title, html }, j(rest)));
+    db.selectArrays('SELECT coll, data FROM items ORDER BY coll, ord').forEach(([c, d]) => { if (c === 'docs' || c === 'assets') return; if (!Array.isArray(o[c])) o[c] = []; o[c].push(j(d)); });
+    o.assets = Object.create(null);
+    db.selectArrays('SELECT id, mime, bytes, rest FROM assets').forEach(([id, mime, b, rest]) => { const a = j(rest); if (b && mime) a.data = `data:${mime};base64,${bytesToB64(b)}`; o.assets[id] = a; });
+    return o;
+  } finally { db.close(); }
+}
+/* the whole package, as bytes */
+async function projectPackage() {
+  const ff = fflateReady(), enc = new TextEncoder(), files = {};
+  const man = { app: 'Anabasis', package: PKG_VERSION, format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), locked: !!LOCK, files: {} };
+  if (LOCK) files['project.sealed.json'] = enc.encode(await projectFileText());
+  else {
+    const o = JSON.parse(projectJSON());
+    files['project.sqlite'] = await projectToSqlite(o);
+    man.title = o.title || '';
+    P.docs.forEach((d, i) => { try { files[`readable/${String(i + 1).padStart(3, '0')} ${fileSafe(d.title || 'Untitled').slice(0, 60)}.md`] = enc.encode(exportMarkdown(d).replace(/!\[([^\]]*)\]\(data:[^)]*\)/g, (m, alt) => `[Image${alt ? ': ' + alt : ''}]`)); } catch (e) {} }); // pictures stay in the database, not twice
+  }
+  for (const [n, u8] of Object.entries(files)) if (!n.startsWith('readable/')) man.files[n] = { bytes: u8.length, sha256: await sha256Hex(u8) };
+  return ff.zipSync(Object.assign({ 'manifest.json': enc.encode(JSON.stringify(man, null, 2)) }, files), { level: 6 });
+}
+/* a package's bytes to the text a .json project file would hold, ready for loadProjectText */
+async function packageToText(u8) {
+  if (u8.length > PKG_MAX) throw new Error('This package is too large to open.');
+  const ff = fflateReady(), want = /^(manifest\.json|project\.sqlite|project\.sealed\.json)$/;
+  let total = 0, z;
+  try { z = ff.unzipSync(u8, { filter: f => want.test(f.name) && f.originalSize <= PKG_MAX && (total += f.originalSize) <= PKG_MAX }); }
+  catch (e) { throw new Error('This package is damaged and can’t be unpacked.'); }
+  let man = null; try { man = JSON.parse(new TextDecoder().decode(z['manifest.json'])); } catch (e) {}
+  if (!man || man.app !== 'Anabasis' || typeof man.files !== 'object' || !man.files) throw new Error('This isn’t an Anabasis project package, or its manifest is damaged.');
+  if (+man.package > PKG_VERSION) throw new Error(`This package was saved by a newer Anabasis (${String(man.appVersion || '').slice(0, 20)}). Update Anabasis to open it.`);
+  const name = z['project.sealed.json'] ? 'project.sealed.json' : z['project.sqlite'] ? 'project.sqlite' : '';
+  const exp = name && man.files[name];
+  if (!exp || exp.sha256 !== await sha256Hex(z[name])) throw new Error('The project inside this package doesn’t match its checksum, so it may be damaged. Open a backup or an earlier copy.');
+  if (name === 'project.sealed.json') return new TextDecoder().decode(z[name]);
+  return JSON.stringify(await sqliteToProject(z[name]));
+}
+/* every way a project file comes in: a package or a .json file */
+async function loadProjectFile(f, handle = null) {
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (!isZip(u8)) return loadProjectText(new TextDecoder().decode(u8), handle, f.name);
+  let text;
+  try { text = await packageToText(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
+  return loadProjectText(text, handle, f.name);
+}
+/* what Save writes: a package for .anabasis, the familiar text for .json */
+async function projectFileData(name) { return PKG_EXT.test(name || '') ? new Blob([await projectPackage()], { type: 'application/x-anabasis' }) : projectFileText(); }
+
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {
   return new Promise(res => {
@@ -19038,7 +19161,7 @@ async function desktopOpened() {
     let hs; try { hs = await ANB_DESKTOP.takeOpened(); } catch (e) { return; }
     const h = hs[hs.length - 1]; if (!h) return;
     if (dirtyFile && !(await ask('Open another project?', `“${P.title}” has changes that aren’t saved to a file. Save first, or they’ll be replaced.`, 'Open anyway'))) return;
-    try { const f = await h.getFile(); await loadProjectText(await f.text(), h, f.name); } catch (e) { toast('Couldn’t open “' + h.name + '”: ' + (e.message || e)); }
+    try { const f = await h.getFile(); await loadProjectFile(f, h); } catch (e) { toast('Couldn’t open “' + h.name + '”: ' + (e.message || e)); }
   };
   ANB_DESKTOP.onOpened(take);
   take();

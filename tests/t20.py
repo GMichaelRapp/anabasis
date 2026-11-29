@@ -1,6 +1,7 @@
 import xml.dom.minidom, asyncio, json, zipfile, io, re, subprocess
 from playwright.async_api import async_playwright
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from projfile import load_project
 from env import URL, HTTP, OUT, FX, AXE
 URL=URL; FX=FX + '/'
 async def m():
@@ -120,7 +121,7 @@ async def m():
     print('browser copy:', rec, '| badge:', await pg.is_visible('#lockBadge'))
     async with pg.expect_download() as dl: await pg.evaluate("saveProject(false)")
     d = await dl.value; lp=OUT + '/locked.json'; await d.save_as(lp)
-    lj=json.load(open(lp)); print('saved file encrypted:', lj.get('encrypted'), '| plaintext leaks:', 'Figures test' in open(lp).read())
+    lj=load_project(lp); print('saved file encrypted:', lj.get('encrypted'), '| plaintext leaks:', b'Figures test' in open(lp, 'rb').read())
     await pg.reload(); await pg.wait_for_timeout(800)
     print('unlock dlg on boot:', await pg.evaluate("$('#pwDlg').open"))
     await pg.fill('#pw1','wrong password'); await pg.click('#pwOk'); await pg.wait_for_timeout(2000)
