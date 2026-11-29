@@ -111,7 +111,7 @@ let noteTagFilter = null;
 let homeOn = false;      // project home dashboard showing
 
 function blankProject() {
-  return { app: 'Anabasis', format: FORMAT, id: uid('p'), title: 'Untitled project', created: nowISO(), modified: nowISO(), parts: [], piles: [], docs: [], notes: [], sources: [], entities: [], threads: [], claims: [], reviewKeys: [], journal: { design: {}, hypotheses: [], log: [], searches: [] }, events: [], scratch: '', trash: [], datasets: [], dashboards: [], stats: { days: {}, base: {} }, indexTerms: [], indexOpts: { names: false }, plan: { items: [], hoist: '' }, goal: { kind: '', target: 0, deadline: '', started: '' }, assets: {} };
+  return { app: 'Anabasis', format: FORMAT, id: uid('p'), title: 'Untitled project', created: nowISO(), modified: nowISO(), parts: [], piles: [], docs: [], notes: [], sources: [], entities: [], threads: [], claims: [], reviewKeys: [], journal: { design: {}, hypotheses: [], log: [], searches: [], known: [] }, events: [], scratch: '', trash: [], datasets: [], dashboards: [], stats: { days: {}, base: {} }, indexTerms: [], indexOpts: { names: false }, plan: { items: [], hoist: '' }, goal: { kind: '', target: 0, deadline: '', started: '' }, assets: {} };
 }
 function newDoc(title = 'Untitled document', html = '<p><br></p>') {
   return { id: uid('d'), title, html, style: DEFAULT_STYLE, created: nowISO(), modified: nowISO(), partId: '', order: 0, target: 0,
@@ -204,6 +204,9 @@ function normalize(p) {
         history: (Array.isArray(h.history) ? h.history : []).filter(x => x && typeof x === 'object').map(x => ({ at: rstr(x.at) || nowISO(), from: HS.includes(x.from) ? x.from : 'untested', to: HS.includes(x.to) ? x.to : 'untested', note: rstr(x.note) })),
         created: rstr(h.created) || nowISO(), modified: rstr(h.modified) || nowISO() })),
       log: arr(J.log).map(e => ({ id: String(e.id), date: dayOk(e.date) || todayISOof(e.created), kind: LK.includes(e.kind) ? e.kind : 'did', text: rstr(e.text), tags: (Array.isArray(e.tags) ? e.tags : []).map(rstr).filter(Boolean).slice(0, 12), links: links(e.links), done: e.kind === 'next' && !!e.done, doneAt: e.kind === 'next' && e.done ? rstr(e.doneAt) : '', created: rstr(e.created) || nowISO(), modified: rstr(e.modified) || nowISO() })).filter(e => e.text),
+      known: arr(J.known).filter(k => k && typeof k === 'object').slice(0, 5000).map(k => ({ id: String(k.id || uid('k')), text: rstr(k.text).slice(0, 4000), how: rstr(k.how).slice(0, 4000), state: Object.prototype.hasOwnProperty.call(K_ST, k.state) ? k.state : 'unknown',
+        history: (Array.isArray(k.history) ? k.history : []).filter(x => x && typeof x === 'object').slice(-200).map(x => ({ at: rstr(x.at) || nowISO(), from: Object.prototype.hasOwnProperty.call(K_ST, x.from) ? x.from : 'unknown', to: Object.prototype.hasOwnProperty.call(K_ST, x.to) ? x.to : 'unknown', note: rstr(x.note).slice(0, 2000) })),
+        created: rstr(k.created) || nowISO(), modified: rstr(k.modified) || nowISO() })),
       searches: arr(J.searches).map(x => ({ id: String(x.id), date: dayOk(x.date) || todayISOof(x.created), where: rstr(x.where), terms: rstr(x.terms), filters: rstr(x.filters), results: num(x.results), kept: num(x.kept), notes: rstr(x.notes), created: rstr(x.created) || nowISO() })),
     };
     { const c = J.checks; out.journal.checks = c && typeof c === 'object' && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [asStr(k), Object.fromEntries(Object.entries(v).map(([i, d]) => [asStr(i), asStr(d)]))])) : {}; }
@@ -10997,6 +11000,7 @@ const WHATS_NEW = {
     'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
     'Research: the station shows where the research stands, from question to draft, and the next step; Connections draws your notes and sources as a graph of what links to what; and a key to research abbreviations (cf., ibid., s.v., fl. and forty more) says what each means and inserts it.',
     'Note text on a citation can now go before the citation (“On the route, see Xenophon…”) as well as after it.',
+    'The research journal has a Known and unknown section: what you know (and how), what you only think, and what you don’t know yet. Change something’s state as you learn, and Anabasis dates it, logs it, and counts what you learned this week.',
     'Co-authors can work in Word or on a PDF: Export → Import a review now takes their Word document (comments and tracked changes) or annotated PDF (highlights, notes, strike-throughs), and puts each comment in the margin under their name and each change in as a suggestion, on your original chapter.',
     'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
@@ -13583,6 +13587,9 @@ function aboutDoc() {
    desk. Research questions are the question items in Plan, shared.
    ================================================================ */
 const H_ST = { untested: 'Untested', supported: 'Supported', mixed: 'Mixed evidence', weakened: 'Weakened', refuted: 'Refuted' };
+/* known and unknown (3.0): what you know, what you only think, what you don't know yet, and what turned out wrong */
+const K_ST = { know: 'I know', think: 'I think so', unknown: 'I don’t know yet', wrong: 'Turned out wrong' };
+const K_HOW = { know: 'How you know: a source, a note, a document, or your own reasoning', think: 'Why you think so, and what would settle it', unknown: 'Where you might find out', wrong: 'What showed it was wrong' };
 // Journal prompts for the research process (2.5.1), stage by stage from first idea to peer feedback. Each sets the
 // kind of entry and tags it with its stage, so the row of stages shows which you've written about.
 const J_PROMPTS = [
@@ -13656,13 +13663,13 @@ function deskJournal() {
   const J = jr(), sec = PREFS.jSec || 'design';
   const hs = J.hypotheses, counts = Object.keys(H_ST).map(k => [k, hs.filter(h => h.status === k).length]).filter(x => x[1]);
   const nOpen = J.log.filter(e => e.kind === 'next' && !e.done).length;
-  const nav = [['week', 'This week', nOpen ? nOpen + ' to do' : ''], ['design', 'Research design', ''], ['hyp', 'Hypotheses', hs.length || ''], ['log', 'Log', J.log.length || ''], ['search', 'Searches', J.searches.length || ''], ['guide', 'Research guide', gdChecksLeft() || ''], ['trans', 'Translation', (P.journal.trans && P.journal.trans.glossary.length) || '']];
+  const nav = [['week', 'This week', nOpen ? nOpen + ' to do' : ''], ['design', 'Research design', ''], ['hyp', 'Hypotheses', hs.length || ''], ['known', 'Known and unknown', (J.known || []).length || ''], ['log', 'Log', J.log.length || ''], ['search', 'Searches', J.searches.length || ''], ['guide', 'Research guide', gdChecksLeft() || ''], ['trans', 'Translation', (P.journal.trans && P.journal.trans.glossary.length) || '']];
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => journalDoc('memo'))}" title="A document summing up the research so far">Research memo</button><button data-j="${DJ(() => journalDoc('appendix'))}" title="Methods, sources, searches and limitations, as back matter">Methods appendix</button>`;
   const side = `<aside class="desk-side j-side"><button class="primary j-today" data-j="${DJ(() => jSection('log', true))}">＋ Today’s entry</button>
     <ul class="desk-list" role="tablist" aria-label="Journal sections">${nav.map(([k, l, n]) => `<li role="tab" aria-selected="${k === sec}" class="${k === sec ? 'on' : ''}" data-j="${DJ(() => jSection(k))}"><span class="t">${l}</span><em>${n}</em></li>`).join('')}</ul>
     ${hs.length ? `<p class="small muted j-sum">${counts.map(([k, n]) => `<span class="h-chip h-${k}">${n} ${H_ST[k].toLowerCase()}</span>`).join(' ')}</p>` : ''}
     ${J.log.length ? `<p class="small muted">Last entry ${esc(relDay(J.log.reduce((a, e) => (e.date > a ? e.date : a), '')))}</p>` : ''}</aside>`;
-  const main = { week: jWeek, design: jDesign, hyp: jHyps, log: jLogView, search: jSearches, guide: jGuide, trans: jTrans }[sec] || jDesign;
+  const main = { week: jWeek, design: jDesign, hyp: jHyps, known: jKnown, log: jLogView, search: jSearches, guide: jGuide, trans: jTrans }[sec] || jDesign;
   $('#deskBody').innerHTML = `<div class="desk-split">${side}<div class="desk-main j-main">${main()}</div></div>`;
   jWire(sec); if (sec === 'trans') trWire();
 }
@@ -13834,6 +13841,51 @@ function jHyps() {
   return `<div class="j-head"><h5>Hypotheses</h5><button class="primary" data-j="${DJ(() => { const h = { id: uid('h'), text: '', rationale: '', status: 'untested', questionId: '', links: [], history: [], created: nowISO(), modified: nowISO() }; jr().hypotheses.push(h); markDirty(); renderDesk(); setTimeout(() => $(`[data-h="${h.id}"] textarea`)?.focus(), 30); })}">+ Hypothesis</button></div>
     ${hs.length ? hs.map(card).join('') : `<div class="desk-empty"><p><b>Write down what you think is true, then test it.</b></p><p>A hypothesis is a claim you could be wrong about. Give each one a status (untested, supported, mixed, weakened, refuted) and link the claims, notes and sources that support or challenge it. Every change of status is dated, with your reason, so you can show how your thinking moved.</p></div>`}`;
 }
+function kAdd(state, text = '') { const k = { id: uid('k'), text, how: '', state, history: [], created: nowISO(), modified: nowISO() }; (jr().known = jr().known || []).push(k); markDirty(); return k; }
+function kSince(days) { // learned, overturned and confirmed in the last days
+  const t = Date.now() - days * 864e5, moves = (jr().known || []).flatMap(k => k.history.filter(x => new Date(x.at) >= t).map(x => ({ k, x })));
+  return { learned: moves.filter(m => m.x.from === 'unknown' && m.x.to === 'know').length, confirmed: moves.filter(m => m.x.from === 'think' && m.x.to === 'know').length, wrong: moves.filter(m => m.x.to === 'wrong').length };
+}
+function jKnown() {
+  const K = jr().known || [], by = st => K.filter(k => k.state === st), w = kSince(7);
+  const card = k => `<article class="h-card k-card k-${k.state}" data-k="${esc(k.id)}">
+      <header><textarea data-kf="text" rows="1" aria-label="${esc(K_ST[k.state])}" placeholder="${k.state === 'unknown' ? 'Something you don’t know yet' : 'Something you know or believe'}">${esc(k.text)}</textarea></header>
+      <div class="h-st" role="radiogroup" aria-label="Where this stands">${Object.entries(K_ST).map(([s, l]) => `<label class="h-chip k-${s} ${k.state === s ? 'on' : ''}"><input type="radio" name="kst-${esc(k.id)}" value="${s}" ${k.state === s ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>
+      <textarea data-kf="how" rows="1" class="small" aria-label="${esc(K_HOW[k.state])}" placeholder="${esc(K_HOW[k.state])}">${esc(k.how)}</textarea>
+      ${k.history.length ? `<details class="h-hist"><summary class="small">How this changed (${k.history.length})</summary><ul class="small">${k.history.slice().reverse().map(x => `<li><b>${esc(fmtDay(new Date(x.at)))}</b> ${esc(K_ST[x.from])} → ${esc(K_ST[x.to])}${x.note ? ': ' + esc(x.note) : ''}</li>`).join('')}</ul></details>` : ''}
+      <footer><button class="ghost small danger" data-j="${DJ(async () => { if (await ask('Remove this?', 'It comes off the list; anything it changed in the log stays.', 'Remove')) { jr().known = jr().known.filter(x => x !== k); markDirty(); renderDesk(); } })}">Remove</button></footer>
+    </article>`;
+  const col = (st, blurb) => `<section class="k-col"><h6 class="k-h k-${st}">${esc(K_ST[st])} <span class="badge">${by(st).length}</span></h6><p class="small muted">${blurb}</p>${by(st).map(card).join('')}<button class="small" data-j="${DJ(() => { kAdd(st); renderDesk(); setTimeout(() => $$('#deskBody .k-' + st + ' [data-kf=text]').pop()?.focus(), 30); })}">＋ ${esc(K_ST[st])}</button></section>`;
+  const sum = K.length ? `${by('know').length} known, ${by('think').length} believed but not checked, ${by('unknown').length} not known yet${by('wrong').length ? `, ${by('wrong').length} turned out wrong` : ''}.${w.learned + w.confirmed + w.wrong ? ` This week: ${[w.learned && `learned ${w.learned}`, w.confirmed && `confirmed ${w.confirmed}`, w.wrong && `${w.wrong} turned out wrong`].filter(Boolean).join(', ')}.` : ''}` : '';
+  return `<div class="j-head"><h5>Known and unknown</h5><button data-j="${DJ(() => knownDoc())}" title="A document: what's known, what's believed, and what isn't known yet" ${K.length ? '' : 'disabled'}>As a document</button></div>
+    <p class="small muted">Keep track of what you know, what you only think you know, and what you don’t know yet. When something changes, change its state: Anabasis dates it, and the log and your week show what you learned. ${esc(sum)}</p>
+    <div class="row k-quick"><input id="kQuick" placeholder="Add a line: something you know, think, or don’t know yet" aria-label="Add to known and unknown"><select id="kQuickSt" aria-label="Which">${Object.entries(K_ST).filter(([s]) => s !== 'wrong').map(([s, l]) => `<option value="${s}" ${s === (PREFS.kSt || 'unknown') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><button class="primary" id="kQuickGo">Add</button></div>
+    <div class="k-cols">${col('know', 'With how you know it.')}${col('think', 'Assumptions: believed, not yet checked.')}${col('unknown', 'Gaps: what you’d need to find out.')}${by('wrong').length ? col('wrong', 'Kept, so you remember what fooled you.') : ''}</div>`;
+}
+function kWire(B) {
+  const go = () => { const t = $('#kQuick').value.trim(); if (!t) { $('#kQuick').focus(); return; } const st = $('#kQuickSt').value; PREFS.kSt = st; savePrefs(); kAdd(st, t); renderDesk(); setTimeout(() => $('#kQuick')?.focus(), 30); };
+  $('#kQuickGo')?.addEventListener('click', go);
+  $('#kQuick')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  $$('.k-card', B).forEach(card => {
+    const k = (jr().known || []).find(x => x.id === card.dataset.k); if (!k) return;
+    $$('[data-kf]', card).forEach(f => f.addEventListener('change', () => { k[f.dataset.kf] = f.value.trim(); k.modified = nowISO(); markDirty(); }));
+    $$('.h-st input', card).forEach(r => r.addEventListener('change', async () => {
+      const from = k.state, to = r.value; if (from === to) return;
+      const note = await ask(`${K_ST[from]} → ${K_ST[to]}`, to === 'know' ? 'How do you know now? (optional; it goes in the history and the log)' : 'What changed? (optional; it goes in the history and the log)', 'Save', '');
+      if (note === null) { renderDesk(); return; }
+      k.history.push({ at: nowISO(), from, to, note: note.trim() }); k.state = to; k.modified = nowISO();
+      if (to === 'know' && note.trim() && !k.how) k.how = note.trim();
+      const verb = from === 'unknown' && to === 'know' ? 'Learned' : from === 'think' && to === 'know' ? 'Confirmed' : to === 'wrong' ? 'Turned out wrong' : to === 'unknown' ? 'No longer sure' : 'Changed';
+      jLog('auto', `${verb}: “${(k.text || 'Untitled').slice(0, 140)}”${note.trim() ? ` (${note.trim().slice(0, 200)})` : ''}`);
+      markDirty(); renderDesk();
+    }));
+  });
+}
+function knownDoc() {
+  const K = (jr().known || []).filter(k => k.text), sec = (st, h, lead) => { const ks = K.filter(k => k.state === st); return ks.length ? `<h2>${h}</h2>${lead ? `<p><i>${lead}</i></p>` : ''}<ul>${ks.map(k => `<li>${esc(k.text)}${k.how ? ` <i>(${esc(k.how)})</i>` : ''}</li>`).join('')}</ul>` : ''; };
+  const d = newDoc('What we know, and what we don’t', `<p>As of ${esc(fmtDay(new Date()))}.</p>` + sec('know', 'What we know') + sec('think', 'What we believe but haven’t confirmed', 'Assumptions to check.') + sec('unknown', 'What we don’t know yet', 'Gaps, and where the answers might be.') + sec('wrong', 'What turned out to be wrong'));
+  addDoc(d); renderDocList(); closeDesk && closeDesk(); openDoc(d.id); toast('A document of what’s known and what isn’t, from the journal.');
+}
 function jLogView() {
   const J = jr(), f = PREFS.jKind || '', ft = PREFS.jTag || '', fq = (PREFS.jQ || '').toLowerCase();
   const tags = [...new Set(J.log.flatMap(e => e.tags))].sort();
@@ -13879,6 +13931,7 @@ function jSearches() {
 }
 function jWire(sec) {
   const B = $('#deskBody');
+  if (sec === 'known') kWire(B);
   $$('[data-qdone]', B).forEach(cb => cb.addEventListener('change', () => { const i = plItem(cb.dataset.qdone); if (!i) return; i.status = cb.checked ? 'answered' : 'open'; jLog('auto', `Question ${cb.checked ? 'answered' : 'reopened'}: “${i.title || 'Untitled'}”`, { links: [{ k: 'q', id: i.id }] }); markDirty(); rmRefresh(); }));
   $$('[data-jd]', B).forEach(t => t.addEventListener('change', () => { jr().design[t.dataset.jd] = t.value; markDirty(); }));
   $('#jTplGo')?.addEventListener('click', () => { const v = $('#jTpl').value; if (v) jApplyTpl(v); else $('#jTpl').focus(); });
@@ -13976,7 +14029,7 @@ function researchLoose() {
 }
 
 COMMANDS.push(
-  ['Journal: today’s entry', () => openJournal('log', true)], ['Beside the writing: notes', () => splitOpen('notes')], ['Beside the writing: sources', () => splitOpen('sources')], ['Beside the writing: research desk', () => splitOpen('desk')], ['Beside the writing: another document', () => splitOpen('doc')], ['New window: notes', () => popOut('notes')], ['New window: sources', () => popOut('sources')], ['New window: research desk', () => popOut('desk', { dv: deskView })], ['Data and dashboards', () => openDesk('data')], ['Update from data: redraw figures, tables and numbers', () => refreshFromData()], ['Journal: this week (weekly review)', () => openJournal('week')], ['Journal: make a summary of this week', () => weekDoc(0)], ['Journal: research design', () => openJournal('design')], ['Journal: hypotheses', () => openJournal('hyp')], ['Journal: log a search', () => openJournal('search')],
+  ['Journal: today’s entry', () => openJournal('log', true)], ['Journal: known and unknown (what you know, think, and don’t know yet)', () => openJournal('known')], ['Beside the writing: notes', () => splitOpen('notes')], ['Beside the writing: sources', () => splitOpen('sources')], ['Beside the writing: research desk', () => splitOpen('desk')], ['Beside the writing: another document', () => splitOpen('doc')], ['New window: notes', () => popOut('notes')], ['New window: sources', () => popOut('sources')], ['New window: research desk', () => popOut('desk', { dv: deskView })], ['Data and dashboards', () => openDesk('data')], ['Update from data: redraw figures, tables and numbers', () => refreshFromData()], ['Journal: this week (weekly review)', () => openJournal('week')], ['Journal: make a summary of this week', () => weekDoc(0)], ['Journal: research design', () => openJournal('design')], ['Journal: hypotheses', () => openJournal('hyp')], ['Journal: log a search', () => openJournal('search')],
   ['Journal: make a research memo', () => journalDoc('memo')], ['Journal: make a methods appendix', () => journalDoc('appendix')],
   ['Open an example project: thesis chapter', () => openStarter('thesis')], ['Open an example project: long-form article', () => openStarter('article')], ['Open an example project: white paper', () => openStarter('whitepaper')],
   ['Open an example project: book proposal', () => openStarter('proposal')], ['Open an example project: investigative piece', () => openStarter('investigation')],

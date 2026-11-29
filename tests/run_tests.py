@@ -73,6 +73,7 @@ SUITES = {
     't67': '3.0 alpha templates and matter: paper details in every export, the parts library, screenplays with Tab and Enter, Fountain out and in, script cues, new kinds of project, hostile input',
     't68': '3.0 alpha research tools: note text before or after the citation, the key to research abbreviations, the research station, connections (the notes graph)',
     't69': '3.0 alpha co-author input: Word comments and tracked changes, PDF highlights, notes and strike-throughs, onto the original chapter; a Word round trip; damaged and hostile files',
+    't70': '3.0 alpha research journal, known and unknown: know, think, don’t know yet, turned out wrong; changes dated and logged; the week; a document; crafted files',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
