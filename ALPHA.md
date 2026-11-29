@@ -35,11 +35,16 @@ To build it yourself: `python build.py`, then open `dist/anabasis.html`.
 - **The storage probe.** `python tools/probe/probe.py` builds `dist/probe.html`, which checks what a browser allows
   for keeping a database in its private storage. The Storage probe workflow runs it in Chromium, Firefox and WebKit
   on every change; open it yourself in real Safari and on an iPad.
+- **Merging copies (prototype).** Each package now carries a merge record for every document. If you edit the
+  same project on two devices, or send a copy to a co-author, open the command palette and choose *Merge another
+  copy of this project*. Edits to different paragraphs, and to different sentences of one paragraph, simply combine.
+  If you both rewrote the same sentence, both versions are kept one after the other with a dashed outline, yours
+  first, so you choose. A paragraph one of you deleted and the other edited comes back, outlined. New notes and
+  sources from either copy come in, and a safety copy of each document is kept before anything changes.
 
 ## What's next on this branch
 
-The CRDT prototype (text that merges itself across devices and co-authors), the stress tests, then the work folded
-in from 2.13. The plan lives in the design document, *Anabasis 3.0: User Guide and Design*.
+The stress tests (merging included), then the work folded in from 2.13. The plan lives in the design document, *Anabasis 3.0: User Guide and Design*.
 
 ## How the project package is put together
 
@@ -50,6 +55,18 @@ in from 2.13. The plan lives in the design document, *Anabasis 3.0: User Guide a
   triggers, no views) before a single row is read. Then the usual project checks run, as for any file.
 - `tests/projfile.py` reads a package with nothing but Python's own zip and SQLite modules: proof the format stays
   open. `tests/t64.py` is the package's own test suite.
+
+## How merging works
+
+- `src/app.js`, section "CRDT": each document gets a Yjs record (`crNewDoc`). At each save, `crSync()` compares the
+  document with what the record last held and records only the difference, down to the letter. Formatting rides
+  on each letter as the stack of tags around it, and footnotes, citations and pictures ride as single pieces.
+- `crMergeDoc()` combines two records, then reads from the records themselves which paragraphs each copy changed
+  (`crSide`) and, for a paragraph both changed, which sentences (`crSentencesTouched`). Different sentences merge;
+  the same sentence is kept twice.
+- Records start with a random origin, so two projects that were never one are told apart and refused.
+- `tests/t65.py` covers fidelity, every merge case, a merge through real packages in two browser profiles, and the
+  timings for a 300,000-word book.
 
 ## Reporting problems
 
