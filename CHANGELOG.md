@@ -18,6 +18,10 @@ The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download
 - **Screenplays.** A screenplay document in 12-point Courier with standard margins: scene heading, action, character, parenthetical, dialogue, transition and shot. Tab changes the element, Enter moves to the next one, typing INT. or EXT. starts a scene. Exports set capitals, and Word gets the standard indents. Fountain (`.fountain`) files import and export.
 - **Script cues** in Insert for video and podcast scripts: VO, SOT, B-roll, graphic, lower third, on-screen text, music, sound effect, and more in the command search.
 - **New kinds of project**: journal article or paper, thesis chapter, grant proposal, book review, memoir or personal essay, how-to guide, podcast script and screenplay, each with an outline to start the plan.
+- **Note text before or after the citation.** In the citation dialog, your own words in a note can go after the citation, as before, or before it: “On the route to the sea, see Xenophon, *Anabasis*, IV.7.” Chicago and the other note styles, and OSINT.
+- **The research station** (Research tab): six stages, question, find, read, note, argue and draft, with what each holds from the project, where the gaps are, and the next step, each a click from the tool for it.
+- **Connections** (Research tab): notes linked by `[[titles]]`, by the source they came from and, if you like, by shared tags, drawn as a graph; click a note to open it. It names the most connected notes and counts the ones that connect to nothing.
+- **A key to research abbreviations** (Research tab): forty abbreviations from c. and cf. to s.v., fl. and fol., with what each means, how styles treat it, and Insert.
 
 ## [2.12.0] — 2026-11-28
 
