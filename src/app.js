@@ -2946,7 +2946,7 @@ const COMMANDS = [
   ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
-  ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['Share a usage summary (counts only, shown before sending)…', () => openUsage()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
+  ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['About this copy: is it official? Check a copy against the releases', () => openCopyInfo()], ['Share a usage summary (counts only, shown before sending)…', () => openUsage()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
 ];
 let palItems = [], palIdx = 0;
 function snippetAround(text, q, n = 60) {
@@ -11387,6 +11387,65 @@ $('#usageGitHub').addEventListener('click', () => {
 });
 $('#usageClose').addEventListener('click', () => $('#usageDlg').close());
 $('#helpUsage').addEventListener('click', () => openUsage());
+
+/* ---------- About this copy (3.0): where this copy is running from, and Check a copy against the releases ----------
+   The official addresses are fixed here. A copy anywhere else may be fine (someone hosting it for a class), but it
+   isn't the publisher's: say so plainly. Check a copy hashes a file on this device and compares the fingerprint
+   with the digests GitHub keeps for every release asset; only the release list is fetched. */
+const OFFICIAL_HOSTS = { 'anabasis.zerohistory.net': 'the official web address', 'alpha.zerohistory.net': 'the official address for test builds', 'zerohistory.net': 'the earlier official address', 'gmichaelrapp.github.io': 'the official GitHub Pages copy' };
+const CP_ICON = { ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M12 8v5M12 16.5v.01"/></svg>',
+  file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>' };
+function copyWhere(loc = location) {
+  const host = loc.hostname, path = loc.pathname;
+  if (loc.protocol === 'file:') return { kind: 'file', head: 'A downloaded file', text: 'This copy is a file on this computer. To check it’s exactly as released, choose Check a file below and pick it.' };
+  const official = loc.protocol === 'https:' && OFFICIAL_HOSTS[host] && (host !== 'gmichaelrapp.github.io' || path.startsWith('/anabasis/')) && (host !== 'zerohistory.net' || path.startsWith('/anabasis/'));
+  if (official) return { kind: 'ok', head: 'Official copy', text: `Served from ${OFFICIAL_HOSTS[host]}, ${host}, over a secure connection.` };
+  if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(host)) return { kind: 'file', head: 'A copy on this computer', text: 'Served from this computer (localhost), as when you build Anabasis yourself.' };
+  return { kind: 'warn', head: 'Not an official address', text: `This copy is served from ${host}, which isn’t one of Zero History’s addresses. It may be a copy someone you trust runs for you; if not, use the official one at anabasis.zerohistory.net. Your projects here stay in this browser, for this address only.` };
+}
+const cpBox = (w, extra = '') => `<div class="copy-where ${w.kind}">${CP_ICON[w.kind]}<div><p><b>${esc(w.head)}</b></p><p class="small">${esc(w.text)}</p>${extra}</div></div>`;
+function openCopyInfo() {
+  const w = copyWhere();
+  $('#copyWhere').outerHTML = `<div id="copyWhere" role="status">${cpBox(w, `<p class="small muted">Anabasis ${esc(APP_VERSION)}${IS_ALPHA ? ', a test build' : ''}${IS_HOSTED && matchMedia('(display-mode: standalone)').matches ? ', installed as an app' : ''}.</p>`)}</div>`;
+  $('#copyResult').innerHTML = ''; $$('dialog[open]').forEach(d => d.id !== 'copyDlg' && d.close()); $('#copyDlg').showModal();
+}
+async function sha256Hex(buf) { const h = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function releaseDigests() { // every published release's anabasis.html, by fingerprint
+  const out = new Map();
+  for (let page = 1; page <= 5; page++) {
+    const r = await netFetch(`https://api.github.com/repos/gmichaelrapp/anabasis/releases?per_page=100&page=${page}`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status === 403 ? 'GitHub is limiting requests from this network for now. Try again in an hour.' : `GitHub answered ${r.status}.`);
+    const list = await r.json(); if (!Array.isArray(list)) throw new Error('GitHub sent something unexpected.');
+    list.forEach(rel => { if (!rel || rel.draft) return; (Array.isArray(rel.assets) ? rel.assets : []).forEach(a => {
+      const m = /^sha256:([0-9a-f]{64})$/.exec(String(a && a.digest || ''));
+      if (m && a.name === 'anabasis.html') out.set(m[1], { tag: String(rel.tag_name || '').replace(/^v/, '').slice(0, 40), date: String(rel.published_at || '').slice(0, 10), pre: !!rel.prerelease });
+    }); });
+    if (list.length < 100) break;
+  }
+  return out;
+}
+async function checkCopyFile(f) {
+  const R = $('#copyResult');
+  if (!f) return;
+  if (f.size > 160 * 1048576) { R.innerHTML = cpBox({ kind: 'warn', head: 'Not an Anabasis release', text: 'This file is far larger than any release of Anabasis.' }); return; }
+  R.innerHTML = '<p class="small muted">Working out the fingerprint…</p>';
+  let fp;
+  try { fp = await sha256Hex(await f.arrayBuffer()); } catch (e) { R.innerHTML = cpBox({ kind: 'warn', head: 'Couldn’t read the file', text: String(e.message || e) }); return; }
+  const fpLine = `<p class="copy-fp">SHA-256 ${fp}</p>`;
+  R.innerHTML = `<p class="small muted">Comparing it with the releases on GitHub…</p>${fpLine}`;
+  let known;
+  try { known = await releaseDigests(); }
+  catch (e) { R.innerHTML = cpBox({ kind: 'file', head: 'Couldn’t reach GitHub to compare', text: `${e.message || e} You can compare the fingerprint below with the SHA256SUMS.txt file on the release’s page yourself.` }, fpLine); return; }
+  const hit = known.get(fp);
+  R.innerHTML = hit ? cpBox({ kind: 'ok', head: `Anabasis ${hit.tag}, exactly as released`, text: `This file matches the ${hit.pre ? 'test build' : 'release'} published on GitHub${hit.date ? ' on ' + fmtDay(new Date(hit.date + 'T12:00')) : ''}, byte for byte.${vcmp(hit.tag, APP_VERSION) < 0 ? ` A newer version (${APP_VERSION}) is the one you’re using now.` : ''}` }, fpLine)
+    : cpBox({ kind: 'warn', head: 'Doesn’t match any release', text: `This file isn’t exactly any of the ${known.size} releases on GitHub. It may have been changed, saved again by a browser, or built by someone else from the source. Don’t trust it with private work unless you know where it came from; download a fresh copy from anabasis.zerohistory.net.` }, fpLine);
+}
+$('#copyPick').addEventListener('click', () => { $('#copyFile').value = ''; $('#copyFile').click(); });
+$('#copyFile').addEventListener('change', () => checkCopyFile($('#copyFile').files[0]));
+$('#copyClose').addEventListener('click', () => $('#copyDlg').close());
+$('#helpCopy').addEventListener('click', () => openCopyInfo());
+{ const w = copyWhere(); if (w.kind !== 'file') { $('#helpCopy').innerHTML = `${CP_ICON[w.kind]}${w.kind === 'ok' ? 'Official copy' : 'Not an official address'}`; $('#helpCopy').classList.add('copy-badge', w.kind); } } // the official-copy badge
 
 /* ---------- the alpha: a badge, what to try, and a warning before the browser's space runs out ---------- */
 async function openAlpha() {

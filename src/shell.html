@@ -465,6 +465,11 @@ ul.cols2{columns:2;padding-left:18px}
 .rec-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
 .rec-stats div{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
 .rec-stats b{display:block;font-size:22px} .rec-stats span{font-size:11px;color:var(--muted)}
+.copy-where{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.copy-where svg{flex:none;width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.copy-where.ok{border-color:#2e7d4f}.copy-where.ok svg{color:#2e7d4f}.copy-where.warn{border-color:#b26a00}.copy-where.warn svg{color:#b26a00}
+.copy-where p{margin:0 0 4px}.copy-result{margin-top:10px}.copy-badge{display:inline-flex;align-items:center;gap:5px}.copy-badge svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.copy-badge.ok svg{color:#2e7d4f}.copy-badge.warn{color:#9a5b00}.copy-result .copy-where{margin-top:6px}.copy-fp{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;color:var(--muted)}
+[data-theme=dark] .copy-where.ok{border-color:#5fbf86}[data-theme=dark] .copy-where.ok svg{color:#5fbf86}[data-theme=dark] .copy-where.warn{border-color:#e0a03a}[data-theme=dark] .copy-where.warn svg{color:#e0a03a}
 .usage-text{max-height:46vh;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0 10px}
 .rec-chart{width:100%;height:auto;stroke:none} .rec-chart rect{fill:var(--accent)} .rec-chart .goal{stroke:#d97706;stroke-dasharray:4 3} .rec-chart .axis{stroke:var(--line)} .rec-chart text{font:10px var(--ui);fill:var(--muted)}
 table.rec input[type=date]{width:auto;padding:3px 6px} table.rec select{width:auto;padding:3px 4px}
@@ -4091,6 +4096,19 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <footer><button id="usageClose">Close</button><button id="usageClear" class="ghost">Clear the counts</button><span class="spacer"></span><button id="usageCopy">Copy</button><button id="usageGitHub" class="primary">Open on GitHub</button></footer>
 </div></dialog>
 
+<!-- about this copy (3.0): where this copy came from, and a check of any copy against the releases -->
+<dialog id="copyDlg"><div class="dlg">
+  <h3>About this copy</h3>
+  <div class="body">
+    <div id="copyWhere" class="copy-where" role="status"></div>
+    <h4>Check a copy</h4>
+    <p class="small" style="margin-top:0">Pick an <code>anabasis.html</code> file, such as one someone sent you or this one if you downloaded it. Anabasis works out its fingerprint (SHA-256) on this device and compares it with every release on GitHub. Only the list of releases is fetched; the file never leaves your computer.</p>
+    <div class="row"><button id="copyPick" class="primary">Check a file…</button><input type="file" id="copyFile" accept=".html,.htm,text/html" class="hidden"></div>
+    <div id="copyResult" class="copy-result" aria-live="polite"></div>
+  </div>
+  <footer><span class="spacer"></span><button id="copyClose">Close</button></footer>
+</div></dialog>
+
 <!-- quick print (3.0) -->
 <dialog id="qpDlg" class="wide"><div class="dlg">
   <h3>Print or save as PDF</h3>
@@ -4161,9 +4179,9 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <h3>Anabasis <span class="muted small" style="font-weight:500">version <span id="aboutVersion"></span></span> — help &amp; about</h3>
   <div class="body help">
     <blockquote class="help-epigraph" lang="en"><p><span lang="grc">θάλαττα θάλαττα</span></p><p>Presently they could hear the soldiers shouting and passing on the joyful word, “The sea! the sea!”</p><footer>Xenophon, <cite>Anabasis</cite> IV.7, translated by H. G. Dakyns</footer></blockquote>
-    <div class="help-top"><button id="helpTour" class="primary">Take the two-minute tour</button><a href="https://github.com/gmichaelrapp/anabasis/blob/main/docs/quick-start.md" target="_blank" rel="noopener">Quick-start guide</a><button id="helpFeedback">Send feedback</button><button id="helpUsage">Share a usage summary</button><button id="helpNew">What’s new</button><button id="helpUpd">Check for a newer version</button></div>
+    <div class="help-top"><button id="helpTour" class="primary">Take the two-minute tour</button><a href="https://github.com/gmichaelrapp/anabasis/blob/main/docs/quick-start.md" target="_blank" rel="noopener">Quick-start guide</a><button id="helpFeedback">Send feedback</button><button id="helpUsage">Share a usage summary</button><button id="helpCopy">About this copy</button><button id="helpNew">What’s new</button><button id="helpUpd">Check for a newer version</button></div>
     <h4>Your privacy</h4>
-    <p>Anabasis has no account, no server and no tracking. Your project lives in two places only: the .json file you save, and a working copy in this browser (IndexedDB) so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: looking up a source by DOI (doi.org, Crossref, DataCite), ISBN (Open Library) or web address (Wikipedia’s citation service), checking sources for retractions (Crossref, which receives only the DOIs), checking links (the Internet Archive), backing up to GitHub, or checking for a newer version; <b>Work offline</b> in Settings turns all of those off. <b>Send feedback</b> includes only what you write plus the version, browser and device. Anabasis counts which of its tools you open, on this device; <b>Share a usage summary</b> shows you every line of those counts, and they go nowhere unless you send them. A locked project is encrypted (AES-256-GCM) before it is saved or backed up. Anything a project file contains is cleaned on opening, so a file someone sends you can’t run code or call out to the web. Pictures lose their location and camera details when you add them.</p>
+    <p>Anabasis has no account, no server and no tracking. Your project lives in two places only: the .json file you save, and a working copy in this browser (IndexedDB) so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: looking up a source by DOI (doi.org, Crossref, DataCite), ISBN (Open Library) or web address (Wikipedia’s citation service), checking sources for retractions (Crossref, which receives only the DOIs), checking links (the Internet Archive), backing up to GitHub, checking for a newer version, or checking a copy against the releases (GitHub receives only a request for the list of releases); <b>Work offline</b> in Settings turns all of those off. <b>Send feedback</b> includes only what you write plus the version, browser and device. Anabasis counts which of its tools you open, on this device; <b>Share a usage summary</b> shows you every line of those counts, and they go nowhere unless you send them. A locked project is encrypted (AES-256-GCM) before it is saved or backed up. Anything a project file contains is cleaned on opening, so a file someone sends you can’t run code or call out to the web. Pictures lose their location and camera details when you add them.</p>
     <p>A project holds <b>documents</b>, <b>notes</b> and <b>sources</b>. It autosaves in this browser as you work, but the real copy is the <b>.json file</b> you save. Keep that file somewhere backed up (a synced folder or a private GitHub repo).</p>
     <h4>Where things are</h4>
     <ul class="help-map">

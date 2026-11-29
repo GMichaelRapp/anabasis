@@ -45,6 +45,7 @@ Only when you ask it to, and only to these addresses:
 | Check for retractions (Sources tab → Tools) | api.crossref.org | the DOIs of your sources, one at a time |
 | Back up to GitHub, or open a backup | api.github.com | your project file and your access token, sent to a repository you choose |
 | Check for a newer version (Help, or the weekly check you can switch on in Settings) | api.github.com | nothing but the request for the latest release number |
+| Check a copy (Help → About this copy) | api.github.com | nothing but the request for the list of releases; the file you check is fingerprinted on your computer and never sent |
 
 **Work offline** (Settings) turns off every one of these at once: Anabasis then never goes online.
 
