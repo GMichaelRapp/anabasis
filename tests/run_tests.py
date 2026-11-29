@@ -74,6 +74,7 @@ SUITES = {
     't68': '3.0 alpha research tools: note text before or after the citation, the key to research abbreviations, the research station, connections (the notes graph)',
     't69': '3.0 alpha co-author input: Word comments and tracked changes, PDF highlights, notes and strike-throughs, onto the original chapter; a Word round trip; damaged and hostile files',
     't70': '3.0 alpha research journal, known and unknown: know, think, don’t know yet, turned out wrong; changes dated and logged; the week; a document; crafted files',
+    't71': '3.0 alpha ease of use: quick print of the selection, margin notes, drafts, notes and cards, sources, the plan, the log, known and unknown, the scratch pad; walkthroughs',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

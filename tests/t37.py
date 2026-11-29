@@ -29,6 +29,8 @@ async def main():
         await pg.evaluate("() => switchTab('notes')")
         check('the sidebar says where the notes went, and still shows the list beside the writing', 'open beside the writing' in await pg.inner_text('#sidebar .sp-stub') and await pg.locator('#spBody #noteList li').count() == 3)
         await pg.evaluate("() => { editor.focus(); const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); saveSelectionNow(); $$('#spBody #noteList li')[1].querySelector('button[data-a=ins]').click(); }"); await pg.wait_for_timeout(300)
+        try: await pg.wait_for_function("() => $('#editor').innerText.includes('Engels works out daily needs')", timeout=3000)  # a busy machine can take longer than 300 ms
+        except Exception: pass
         check('insert a note into the draft from beside it', 'Engels works out daily needs' in await pg.inner_text('#editor'))
         await pg.click('#spTabs [data-sv=sources]'); await pg.wait_for_timeout(200)
         check('switch to sources; notes go home', await pg.locator('#spBody #sourceList li').count() == 4 and await pg.locator('#sidebar #noteList').count() == 1 and await pg.locator('#sidebar .sp-stub[data-pane=sources]').count() == 1)

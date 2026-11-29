@@ -445,6 +445,16 @@ ul.cols2{columns:2;padding-left:18px}
 .gr-svg .gr-n circle{fill:var(--accent);stroke:var(--page);stroke-width:1.5}.gr-svg .gr-n rect{fill:var(--warn,#B8860B);stroke:var(--page);stroke-width:1.5}
 .gr-svg .gr-n{cursor:pointer}.gr-svg .gr-n:focus{outline:none}.gr-svg .gr-n:focus circle,.gr-svg .gr-n:focus rect,.gr-svg .gr-n:hover circle,.gr-svg .gr-n:hover rect{stroke:var(--ink);stroke-width:2.5}
 .gr-svg text{font-size:11px;fill:var(--ink);paint-order:stroke;stroke:var(--page);stroke-width:3px}.gr-svg .gr-empty{font-size:14px;fill:var(--muted);stroke:none}
+.qp-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-bottom:12px}
+.qp-k{display:flex!important;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:0!important;cursor:pointer;position:relative}
+.qp-k input{position:absolute;opacity:0}.qp-k span{font-size:11.5px;color:var(--muted)}.qp-k:has(input:checked){border:2px solid var(--accent);background:var(--accent-soft)}.qp-k:focus-within{outline:2px solid var(--accent);outline-offset:2px}.qp-k.off{opacity:.45;cursor:default}
+#qpDlg .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}#qpDlg .row label{margin:0}
+#printRoot .qp{font:11.5pt/1.5 Georgia,"Times New Roman",serif;color:#000}#printRoot .qp-title{font-size:20pt;margin:0}#printRoot .qp-sub,#printRoot .qp-meta{color:#555;font-size:9.5pt;margin:2pt 0 10pt}
+#printRoot .qp-note,#printRoot .qp-mg,#printRoot .qp-log{break-inside:avoid;border-bottom:.5pt solid #bbb;padding:6pt 0}#printRoot .qp-note h3,#printRoot .qp-card h3{font-size:12pt;margin:0 0 3pt}
+#printRoot .qp-mg blockquote{margin:0 0 4pt;padding-left:8pt;border-left:2pt solid #999;font-style:italic;color:#333}
+#printRoot .qp-cards{display:grid;grid-template-columns:1fr 1fr;gap:.25in}#printRoot .qp-card{border:1pt solid #000;height:3in;overflow:hidden;padding:.15in;break-inside:avoid;font-size:10.5pt}
+#printRoot .qp-src{padding-left:2em;text-indent:-2em;margin:0 0 4pt}#printRoot .qp-ann{margin:0 0 8pt 2em;font-size:10.5pt}#printRoot .qp-plan,#printRoot .qp-plan ul{padding-left:1.2em}#printRoot .qp-pl{margin:3pt 0}
+.help-walks{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
 .gr-top{columns:2;margin:4px 0 0;padding-left:1.4em}
 .gr-opts{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}.gr-opts label{margin:0}
 .tpl{min-width:0;white-space:normal}.tpl b,.tpl span{overflow-wrap:break-word;white-space:normal}
@@ -2596,6 +2606,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <button data-x="pandoc">Pandoc / Quarto package (.md + .bib + style)</button>
       <button data-x="latex">LaTeX package (.tex + .bib)</button>
       <button data-x="notesmd">All notes as Markdown</button>
+      <button data-x="qprint">Quick print or PDF: notes, drafts, margin notes…</button>
       <button data-x="rvsend">For a reviewer: comments and suggestions in any browser…</button>
       <button data-x="rvimport">Import a review: Anabasis, Word or PDF…</button>
       <button data-x="annot">Annotated bibliography (new document)</button>
@@ -4058,6 +4069,19 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <p class="small muted">Open on GitHub needs a free GitHub account. Without one, choose Copy and paste it into an email or a message.</p>
   </div>
   <footer><button id="fbClose">Cancel</button><span class="spacer"></span><button id="fbCopy">Copy</button><button id="fbGitHub" class="primary">Open on GitHub</button></footer>
+</div></dialog>
+
+<!-- quick print (3.0) -->
+<dialog id="qpDlg" class="wide"><div class="dlg">
+  <h3>Print or save as PDF</h3>
+  <div class="body">
+    <div class="qp-kinds" id="qpKinds" role="radiogroup" aria-label="What to print"></div>
+    <div class="row hidden" id="qpDraftRow"><label for="qpDraft">Which draft</label><select id="qpDraft"></select></div>
+    <div class="row hidden" id="qpFilterRow"><label for="qpFilter">Which notes</label><select id="qpFilter"></select></div>
+    <div class="row hidden" id="qpSrcRow"><label for="qpSrc">Which sources</label><select id="qpSrc"><option value="all">All, in this document’s citation style</option><option value="toread">The reading list (to read and being read)</option></select><label class="inline"><input type="checkbox" id="qpAnn" checked> With annotations</label></div>
+    <p class="small muted">The print window opens next. To make a PDF, choose <b>Save as PDF</b> as the printer or destination.</p>
+  </div>
+  <footer><button id="qpCancel">Cancel</button><span class="spacer"></span><button id="qpGo" class="primary">Print or save as PDF…</button></footer>
 </div></dialog>
 
 <!-- research tools (3.0) -->
