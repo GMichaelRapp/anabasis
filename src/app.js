@@ -407,6 +407,7 @@ function netFetch(url, opt) {
 }
 function download(name, text, type) {
   if (type === 'text/html' && typeof text === 'string') text = pageCSP(text);
+  if (window.ANB_DESKTOP) { ANB_DESKTOP.download(name, text, type).catch(e => toast('Couldn’t save “' + name + '”: ' + (e.message || e))); return; } // 3.0: the desktop app asks where to save
   const blob = text instanceof Blob ? text : new Blob([text], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
@@ -6880,7 +6881,7 @@ const fmtDay = d => d.toLocaleDateString([], { weekday: 'short', month: 'short',
 const nf = n => Math.round(n).toLocaleString();
 
 /* ---------- recent files (handles kept in IndexedDB where the browser allows) ---------- */
-async function recentList() { try { const v = await idb.get('recent'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+async function recentList() { try { const v = await idb.get('recent'); return Array.isArray(v) ? (window.ANB_DESKTOP ? v.map(r => r && r.handle ? Object.assign({}, r, { handle: ANB_DESKTOP.rehydrate(r.handle) }) : r) : v) : []; } catch (e) { return []; } }
 async function rememberRecent(handle, name) {
   if (!P || !name) return;
   try {
@@ -10778,7 +10779,7 @@ function pkCards() {
 $('#pkCands').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; $('#pkQuote').value = $('#pkCands')._c[+b.dataset.s]; drawCard(); });
 ['#pkQuote', '#pkWho', '#pkHandle'].forEach(s => $(s).addEventListener('input', debounce(() => { PREFS.pubHandle = $('#pkHandle').value.trim(); savePrefs(); drawCard(); }, 120)));
 ['#pkSize', '#pkTheme'].forEach(s => $(s).addEventListener('change', drawCard));
-$('#pkDl').addEventListener('click', () => { drawCard(); const a = document.createElement('a'); a.href = $('#pkCanvas').toDataURL('image/png'); a.download = fileSafe(curDoc().title || 'quote') + ' - quote card.png'; document.body.append(a); a.click(); a.remove(); });
+$('#pkDl').addEventListener('click', () => { drawCard(); const a = document.createElement('a'); a.href = $('#pkCanvas').toDataURL('image/png'); a.download = fileSafe(curDoc().title || 'quote') + ' - quote card.png'; if (window.ANB_DESKTOP) { $('#pkCanvas').toBlob(b => download(a.download, b, 'image/png')); return; } document.body.append(a); a.click(); a.remove(); });
 function openPromo(tab = 'thread') { syncEditor(); $('#pkDlg').showModal(); pkTab(tab); pkRefresh(); pkSubstack(); pkCards(); }
 function pkTab(t) { $$('#pkTabs [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('#pkDlg .pk-pane').forEach(p => p.classList.toggle('hidden', p.dataset.p !== t)); if (t === 'card') drawCard(); }
 $('#pkTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) pkTab(b.dataset.t); });
@@ -19029,4 +19030,16 @@ function sendClip(to, clip) {
   if (rec && rec.project && dirtyFile && !clip) toast('Restored your unsaved work from this browser.');
   if (clip) handleClip(clip);
   else { setTimeout(() => ghCheckNewer(true), 1500); wnCheck(); setTimeout(updMaybe, 4000); }
+  if (window.ANB_DESKTOP) desktopOpened();
 })();
+/* 3.0 alpha: a project opened from the Finder or Explorer (double-click, "Open with", the Dock icon) */
+async function desktopOpened() {
+  const take = async () => {
+    let hs; try { hs = await ANB_DESKTOP.takeOpened(); } catch (e) { return; }
+    const h = hs[hs.length - 1]; if (!h) return;
+    if (dirtyFile && !(await ask('Open another project?', `“${P.title}” has changes that aren’t saved to a file. Save first, or they’ll be replaced.`, 'Open anyway'))) return;
+    try { const f = await h.getFile(); await loadProjectText(await f.text(), h, f.name); } catch (e) { toast('Couldn’t open “' + h.name + '”: ' + (e.message || e)); }
+  };
+  ANB_DESKTOP.onOpened(take);
+  take();
+}

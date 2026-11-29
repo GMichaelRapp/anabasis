@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Everything the page may ask the desktop side for: the six file commands, and hearing that a file was opened from the Finder or Explorer. Nothing else: no general file access, no shell, no network.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-pick-open",
+    "allow-pick-save",
+    "allow-read-file",
+    "allow-write-file",
+    "allow-known",
+    "allow-take-opened"
+  ]
+}

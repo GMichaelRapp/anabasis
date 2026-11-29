@@ -3,6 +3,7 @@
 
     python build.py            writes dist/anabasis.html
     python build.py --check    also verifies every vendored file against vendor/manifest.json
+    python build.py --desktop  writes desktop/dist/index.html, the same app with the desktop bridge (3.0 alpha)
 
 Needs only the Python standard library. Every third-party file is committed under vendor/, data/ and
 assets/ with its version, license and SHA-256 recorded in vendor/manifest.json, so the build never
@@ -12,7 +13,8 @@ import argparse, base64, hashlib, html.parser, json, pathlib, re, sys, urllib.pa
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SRC, VJ, CSL, DATA, ASSETS, DIST = (ROOT / d for d in ('src', 'vendor/js', 'vendor/csl', 'data', 'assets', 'dist'))
-BUDGET = 50 * 1024 * 1024  # the whole app must stay under 50 MB
+BUDGET = 125 * 1024 * 1024  # 3.0: the hard cap; the build refuses anything bigger
+AIM = 100 * 1024 * 1024     # 3.0: the target; going over it prints a warning
 STYLES = sorted(p.stem for p in (ROOT / 'vendor/csl').glob('*.csl'))  # every vendored CSL style is bundled
 EAGER = ['purify.min.js', 'citeproc.min.js', 'marked.min.js', 'turndown.min.js', 'osint.js', 'docx.min.js', 'mammoth.min.js', 'diff.min.js']
 
@@ -57,8 +59,13 @@ def fonts_css():
     return '/*! Atkinson Hyperlegible Next | SIL Open Font License 1.1 | Braille Institute of America */\n/*! Alegreya | SIL Open Font License 1.1 | Juan Pablo del Peral, Huerta Tipográfica */\n' + faces + contour
 
 
-def build():
+def build(desktop=False):
     shell, doc_css, app = read(SRC / 'shell.html'), read(SRC / 'doc.css'), read(SRC / 'app.js')
+    if desktop:  # the desktop bridge runs first, so the app finds native open and save already in place
+        app = read(SRC / 'desktop.js') + '\n' + app
+        before = 'connect-src data: blob:'
+        if shell.count(before) != 1: sys.exit('the content security policy has changed shape: expected exactly one ' + before)
+        shell = shell.replace(before, 'connect-src ipc: http://ipc.localhost data: blob:', 1)  # Tauri's messages to the app's own Rust side
     lazy = ''.join(f'<script type="text/plain" id="csl-{s}">{read(CSL / (s + ".csl"))}</script>\n' for s in STYLES)
     lazy += '<script type="text/plain" id="lib-pdfjs">/*! PDF.js 6.5.438 | Apache-2.0 | (c) Mozilla Foundation | github.com/mozilla/pdf.js */' + read(VJ / 'pdf.min.mjs') + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-pdfworker">/*! PDF.js 6.5.438 worker | Apache-2.0 */' +
@@ -145,12 +152,15 @@ def pin_scripts(html):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--check', action='store_true', help='verify vendored files against vendor/manifest.json')
-    ap.add_argument('--out', default=str(DIST / 'anabasis.html'))
+    ap.add_argument('--desktop', action='store_true', help='build the desktop app\'s page (with the native bridge) into desktop/dist/')
+    ap.add_argument('--out', default=None)
     a = ap.parse_args()
     if a.check: check_manifest()
-    out = pin_scripts(build())
+    a.out = a.out or str(ROOT / 'desktop/dist/index.html' if a.desktop else DIST / 'anabasis.html')
+    out = pin_scripts(build(desktop=a.desktop))
     size = len(out.encode('utf-8'))
-    if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB budget')
+    if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB hard cap')
+    if size > AIM: print(f'warning: {size / 1048576:.2f} MB is over the {AIM / 1048576:.0f} MB aim')
     version = re.search(r"const APP_VERSION = '([^']+)'", read(SRC / 'app.js')).group(1)
     p = pathlib.Path(a.out); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(out, encoding='utf-8')
     print(f'Anabasis {version}: {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p} ({size / 1048576:.2f} MB of {BUDGET / 1048576:.0f} MB)')
