@@ -80,6 +80,7 @@ svg:not(mjx-container svg){width:16px;height:16px;vertical-align:-3px;fill:none;
 .alpha-badge.fresh{position:relative}.alpha-badge.fresh::after{content:"";position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:50%;background:var(--warn,#B8860B)}
 @media (max-width:400px){.alpha-badge{font-size:0;padding:2px 7px;margin-right:2px}.alpha-badge::before{content:"α";font-size:14px;line-height:1}}
 @media (max-width:340px){.alpha-badge{display:none}} /* the smallest phones: About this alpha is in the command search */
+.paper-fields textarea,.paper-fields input{width:100%}
 #alphaDlg ol{padding-left:1.3em;margin:.4em 0}#alphaDlg li{margin:.25em 0}
 .brand{display:flex;align-items:center;gap:7px;border:0;background:none;padding:4px 6px;font:inherit;font-weight:650;color:var(--ink)}
 .brand:hover{background:var(--line2)}
@@ -433,6 +434,8 @@ ul.cols2{columns:2;padding-left:18px}
 .tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
 .tpl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;text-align:left;border-radius:8px}
 .tpl span{font-size:11px;color:var(--muted)}
+.tpl{min-width:0;white-space:normal}.tpl b,.tpl span{overflow-wrap:break-word;white-space:normal}
+.tpl-h{margin:14px 0 6px;font-size:13px}.tpl-h:first-child{margin-top:0}
 .tpl:hover{border-color:var(--accent)}
 .rec-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
 .rec-stats div{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
@@ -2679,6 +2682,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <div class="doc-bar pbar" id="docBar">
       <input id="docTitle" class="doc-title" aria-label="Document title" data-minw="190">
       <select id="docStyle" aria-label="Citation style" data-minw="130"></select>
+      <select id="spEl" class="hidden" aria-label="Screenplay element" title="Screenplay element (Tab changes it)"><option value="scene">Scene heading</option><option value="action">Action</option><option value="char">Character</option><option value="paren">Parenthetical</option><option value="dial">Dialogue</option><option value="trans">Transition</option><option value="shot">Shot</option></select>
       <div class="spacer pb-flex"></div>
       <span class="tgt hidden" id="tgtBar"><i id="tgtFill"></i></span>
       <button id="qmBadge" class="qm-badge hidden" data-nomenu type="button" aria-label="Quartermaster ledger"><i aria-hidden="true"></i><span>Ledger</span></button>
@@ -2968,14 +2972,14 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 <dialog id="setupDlg"><div class="dlg">
   <h3>Page setup</h3>
   <div class="body">
-    <div class="radio-row"><label><input type="checkbox" id="suTitleBlock"> Show title block</label><button type="button" class="small" id="suAbstract">Abstract and keywords…</button></div>
+    <div class="radio-row"><label><input type="checkbox" id="suTitleBlock"> Show title block</label><button type="button" class="small" id="suAbstract">Abstract and keywords…</button><button type="button" class="small" id="suPaperBtn">Paper details…</button></div>
     <div class="grid2">
       <div><label>Author</label><input id="suAuthor"></div>
       <div><label>Date</label><input id="suDate" placeholder="e.g. November 20, 2026"></div>
     </div>
     <label>Subtitle / course / publication line</label><input id="suSubtitle">
     <div class="grid3">
-      <div><label>Font</label><select id="suFont"><option value="book">Book serif</option><option value="times">Times</option><option value="sans">Sans-serif</option></select></div>
+      <div><label>Font</label><select id="suFont"><option value="book">Book serif</option><option value="times">Times</option><option value="sans">Sans-serif</option><option value="courier">Courier (screenplays)</option></select></div>
       <div><label>Size</label><select id="suSize"><option>11</option><option>12</option><option>13</option></select></div>
       <div><label>Line spacing</label><select id="suSpacing" aria-describedby="suSpNote"><option value="1.25">Single</option><option value="1.5">1.5</option><option value="2">Double</option></select><div class="small muted" id="suSpNote">For PDF, Word and print. On screen, Settings decides.</div></div>
     </div>
@@ -3413,7 +3417,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 <!-- templates -->
 <dialog id="tplDlg" class="wide"><div class="dlg">
   <h3>Templates</h3>
-  <div class="body"><p class="small muted" style="margin-top:0">Each starts a new document with its manuscript role set, so Compile manuscript puts it in the right place.</p><div class="tpl-grid" id="tplList"></div></div>
+  <div class="body"><p class="small muted" style="margin-top:0">Front and back matter start a new document with its manuscript role set, so Compile manuscript puts it in the right place. Sections marked “At the cursor” go into the document you’re in.</p><div id="tplList"></div></div>
   <footer><button id="tplClose">Close</button></footer>
 </div></dialog>
 
@@ -4035,6 +4039,16 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <p class="small muted">Open on GitHub needs a free GitHub account. Without one, choose Copy and paste it into an email or a message.</p>
   </div>
   <footer><button id="fbClose">Cancel</button><span class="spacer"></span><button id="fbCopy">Copy</button><button id="fbGitHub" class="primary">Open on GitHub</button></footer>
+</div></dialog>
+
+<!-- paper details: affiliation, author note, running head -->
+<dialog id="paperDlg"><div class="dlg">
+  <h3>Paper details</h3>
+  <div class="body">
+    <p class="small" style="margin-top:0">For a title page. Leave out anything you don’t need. Affiliation can take one line per author or institution. The running head goes at the top of each page in PDF and Word.</p>
+    <div id="paperFields" class="paper-fields"></div>
+  </div>
+  <footer><button id="paperCancel">Cancel</button><span class="spacer"></span><button id="paperOk" class="primary">Save</button></footer>
 </div></dialog>
 
 <!-- the alpha: what it is and what to try -->
