@@ -5,7 +5,7 @@ This page covers opening Anabasis for the first time, starting a project, and fi
 Anabasis is one HTML file. You can use it in either of two ways, and they behave the same:
 
 - **Download it.** Get `anabasis.html` from the [latest release](https://github.com/gmichaelrapp/anabasis/releases/latest) and open it in your browser. It runs from your disk, with no internet connection needed. Each release lists a SHA-256 checksum if you want to confirm the file is the one that was published.
-- **Use the hosted copy** at [zerohistory.net/anabasis/app/](https://zerohistory.net/anabasis/app/). It’s the same file served from a web address. Your work still stays in your browser; nothing you write is sent to the site. The hosted copy updates itself when a new version comes out, and it’s the one to use for the web clipper and for adding Anabasis to a phone’s home screen.
+- **Use the hosted copy** at [anabasis.zerohistory.net/app/](https://anabasis.zerohistory.net/app/). It’s the same file served from a web address. Your work still stays in your browser; nothing you write is sent to the site. The hosted copy updates itself when a new version comes out, and it’s the one to use for the web clipper and for adding Anabasis to a phone’s home screen.
 
 A browser keeps a separate working copy for each address it opens Anabasis from. A downloaded file, the hosted copy and a home-screen app each have their own. To move work between them, save your project file in one and open it in the other.
 
@@ -17,7 +17,7 @@ Current desktop **Chrome**, **Edge**, **Brave** or another Chromium browser work
 
 ### Installing it as an app
 
-The hosted copy, [zerohistory.net/anabasis/app](https://zerohistory.net/anabasis/app/), installs like an app, the way many web tools do. It then opens in its own window with an icon in your Dock, Start menu or app list, and works offline.
+The hosted copy, [anabasis.zerohistory.net/app](https://anabasis.zerohistory.net/app/), installs like an app, the way many web tools do. It then opens in its own window with an icon in your Dock, Start menu or app list, and works offline.
 
 - **Chrome or Edge**: choose the install icon at the right of the address bar, or **Settings → This browser → Install Anabasis** inside Anabasis.
 - **Safari on a Mac**: **File → Add to Dock**.

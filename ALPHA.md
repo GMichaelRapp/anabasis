@@ -28,7 +28,7 @@ try and opens **Report a problem**.
 **Publishing a test build:** set `APP_VERSION` in `src/app.js` to the next test version (`3.0.0-alpha.2`), add a
 `## [3.0.0-alpha.2]` section to `CHANGELOG.md`, merge into `v3-alpha`, then push the tag `v3.0.0-alpha.2` on that
 commit. The Release workflow runs the full suite and publishes a **pre-release**, never marked latest. The 2.12
-download, the GitHub Pages copy and zerohistory.net/anabasis/app/ stay as they are, and zerohistory.net rebuilds so
+download, the GitHub Pages copy and the hosted 2.12 app stay as they are, and zerohistory.net rebuilds so
 alpha.zerohistory.net picks up the new build.
 
 **Between test builds:** every push builds the app. On GitHub, open **Actions → CI**, choose the most recent run with a green check, and

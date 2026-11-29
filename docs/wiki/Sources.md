@@ -34,7 +34,7 @@ Choose **+ New** and fill in the form on the right:
 
 ### From the web: the clipper
 
-**Web clipper** gives you a bookmark button for your browser’s bookmarks bar. On any web page, click it to send the page into Anabasis as a source, along with any passage you’ve selected as a quote note. The clipper needs Anabasis open at a web address, such as the [hosted copy](https://zerohistory.net/anabasis/app/), rather than as a file opened from your disk. Keep Anabasis open in one tab; clips go to that tab.
+**Web clipper** gives you a bookmark button for your browser’s bookmarks bar. On any web page, click it to send the page into Anabasis as a source, along with any passage you’ve selected as a quote note. The clipper needs Anabasis open at a web address, such as the [hosted copy](https://anabasis.zerohistory.net/app/), rather than as a file opened from your disk. Keep Anabasis open in one tab; clips go to that tab.
 
 ### From a PDF
 

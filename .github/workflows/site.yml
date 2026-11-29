@@ -1,6 +1,6 @@
 name: Update zerohistory.net
 
-# zerohistory.net/anabasis is built by the zerohistory repo's Netlify site, which pulls this
+# anabasis.zerohistory.net is built by the zerohistory repo's Netlify site, which pulls this
 # repo's product page (web/) and the latest release. This asks Netlify to rebuild after a release
 # or a change to the page. Set the repository secret NETLIFY_BUILD_HOOK to the Netlify build hook URL.
 on:
