@@ -14,7 +14,8 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '2.12.0';
+const APP_VERSION = '3.0.0-alpha.1';
+const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labelled reports, alpha updates
 /* File-format migrations. Each step takes a project at version n and returns it at n + 1.
    Add a step here whenever the shape of the saved file changes, and bump FORMAT. */
 const MIGRATIONS = {
@@ -346,7 +347,7 @@ async function loadLocal() {
   if (a && b) return (b.stamp || 0) > (a.stamp || 0) ? b : a;
   return a || b;
 }
-function markDirty() { if (POPOUT) { if (P) P.modified = nowISO(); popPush(); return; } if (typeof requestPersist === 'function') requestPersist(); if (!dirtyFile || !dirtySince) { dirtyFile = true; dirtySince = dirtySince || Date.now(); } P.modified = nowISO(); updateSaveState(); autosave(); popSync(); if (SPLIT.on && SPLIT.view === 'doc') splitDocRefresh(); }
+function markDirty() { if (POPOUT) { if (P) P.modified = nowISO(); popPush(); return; } if (typeof requestPersist === 'function') requestPersist(); if (typeof storageWatch === 'function') storageWatch(); if (!dirtyFile || !dirtySince) { dirtyFile = true; dirtySince = dirtySince || Date.now(); } P.modified = nowISO(); updateSaveState(); autosave(); popSync(); if (SPLIT.on && SPLIT.view === 'doc') splitDocRefresh(); }
 function updateSaveState() {
   const el = $('#saveState');
   if (dirtyFile) { el.textContent = autosaveOk ? 'Unsaved changes · kept in browser' : 'Unsaved changes'; el.dataset.s = 'Unsaved'; el.classList.add('dirty'); }
@@ -2872,7 +2873,7 @@ const COMMANDS = [
   ['Add a comment on the selection', () => addComment()], ['Templates: front & back matter', () => openTemplates()], ['Chronology from dated notes', () => chronologyDoc()],
   ['Annotated bibliography', () => annotatedBibliography()], ['Literature grid: sources against your questions and themes', () => openDesk('lit')], ['Draft a literature review from the literature grid', () => lgReview()], ['Codes: the codebook and every coded passage', () => openDesk('codes')], ['Code the selected passage', () => openCodePick()], ['Check sources for retractions and corrections (Crossref)', () => openRetractions()], ['Find duplicate sources', () => openDups()], ['Research guide: stages, checklists, methods, glossary', () => openGuide()], ['Checklist: before you submit', () => openGuide('checks')], ['Glossary of research terms', () => openGuide('terms')], ['Reading list: sources to read', () => { srcSTFilter = 'rd:toread'; switchTab('sources'); renderSourceList(); }], ['Archive photos: box and folder, transcription, notes', () => openPhotos()], ['Interview transcript → quote notes', () => openTranscript()], ['Timeline of dated notes', () => { PREFS.boardGroup = 'timeline'; savePrefs(); openBoard(); }],
   ['Read a PDF or ePub beside the draft', () => $('#btnReader').click()], ['Reading list: what you’re reading, with how far you’ve got', () => { showReader(true); if (!R.doc) rdEmpty(); rdSideOpen(true, 'lib'); }], ['Mark an index entry', () => openIndexMark()], ['Index terms & preview', () => openIndexManager()], ['Start fresh (blank project or erase everything)', () => openFresh()],
-  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
+  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
   ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
@@ -10879,6 +10880,10 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
+  '3.0.0-alpha.1': ['This is a test build of Anabasis 3.0. Keep your 2.12 project files, and keep backups of anything you write here.',
+    'Projects save as one .anabasis file: the project as a small SQLite database, with a plain Markdown copy of every document inside, so your writing can be read without Anabasis. 2.x .json projects open as before.',
+    'Merge another copy of this project (command palette): edit a copy on another device, or send one to a co-author, then bring the two together. If you both rewrote the same sentence, both versions are kept, outlined, so you choose.',
+    'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
     'Workspaces: any part full screen with another beside it, smaller (notes large and sources small, sources large and the writing small). And Project home is yours to arrange, with new cards for tasks, pinned notes, a question from Socrates and a quick note.',
     'Tasks for a chapter or a section, with due dates and reminders (the checklist button in the document bar). Drafting colors for passages, with a key of what each color means. Code snippets, kept as typed and never run.',
@@ -10967,11 +10972,23 @@ const WHATS_NEW = {
     'The fact-check sheet records who checked each claim, with page numbers.'],
   '1.4.0': ['The research journal: research design, hypotheses tracked against evidence, a dated log and a search log, with a research memo and a methods appendix.'],
 };
-const vcmp = (a, b) => { const x = String(a).replace(/^v/, '').split('.').map(Number), y = String(b).replace(/^v/, '').split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; };
+const vcmp = (a, b) => { // 2.12.0 < 3.0.0-alpha.1 < 3.0.0-alpha.2 < 3.0.0-beta.1 < 3.0.0
+  const [ca, pa = ''] = String(a).replace(/^v/, '').split('-'), [cb, pb = ''] = String(b).replace(/^v/, '').split('-');
+  const x = ca.split('.').map(Number), y = cb.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  if (pa === pb) return 0; if (!pa) return 1; if (!pb) return -1;
+  const u = pa.split('.'), v = pb.split('.');
+  for (let i = 0; i < Math.max(u.length, v.length); i++) {
+    if (u[i] === v[i]) continue; if (u[i] == null) return -1; if (v[i] == null) return 1;
+    const m = Number(u[i]), n = Number(v[i]);
+    if (!isNaN(m) && !isNaN(n)) return m > n ? 1 : -1; return u[i] > v[i] ? 1 : -1;
+  }
+  return 0;
+};
 function showWhatsNew(since) {
   // the newest versions, always reaching back to the feature release they patch (so 2.7.3 still shows what 2.7 brought)
   const all = Object.keys(WHATS_NEW).filter(v => !since || vcmp(v, since) > 0).sort((a, b) => vcmp(b, a));
-  const minor = all.length ? all[0].split('.').slice(0, 2).join('.') + '.' : '';
+  const minor = all.length ? all[0].split('-')[0].split('.').slice(0, 2).join('.') + '.' : '';
   const vs = all.filter((v, i) => i < 3 || v.startsWith(minor));
   if (!vs.length) vs.push(Object.keys(WHATS_NEW).sort((a, b) => vcmp(b, a))[0]);
   $('#wnTitle').textContent = since ? `What’s new in Anabasis ${APP_VERSION}` : 'What’s new';
@@ -10994,33 +11011,65 @@ function envInfo() {
     || (/Chrome\/(\d+)/.exec(ua) && ['Chrome', RegExp.$1]) || (/Version\/([\d.]+).*Safari/.exec(ua) && ['Safari', RegExp.$1]) || ['Unknown browser', ''];
   const os = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? (/iPhone/.test(ua) ? 'iPhone' : 'iPad') : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'unknown';
   const where = document.querySelector('meta[name=anabasis-installable]') ? (matchMedia('(display-mode: standalone)').matches ? 'installed app' : 'hosted copy') : location.protocol === 'file:' ? 'downloaded file' : 'web page';
-  return [`Anabasis ${APP_VERSION}`, `${b[0]} ${b[1]} on ${os}`.trim(), `${where}, window ${innerWidth}×${innerHeight}, ${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'} theme`];
+  const out = [`Anabasis ${APP_VERSION}`, `${b[0]} ${b[1]} on ${os}`.trim(), `${where}, window ${innerWidth}×${innerHeight}, ${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'} theme`];
+  const st = FB_STORAGE; if (st && st.supported) out.push(`storage ${st.persisted ? 'protected' : 'not protected'}${st.quota ? `, ${fmtBytes(st.usage)} of ${fmtBytes(st.quota)}` : ''}`);
+  if (IS_ALPHA && RECENT_ERRORS.length) out.push('recent errors: ' + RECENT_ERRORS.slice(-3).join(' | '));
+  return out;
 }
+let FB_STORAGE = null;
+const RECENT_ERRORS = []; // the last few error messages, for an alpha report: messages only, shown to you before anything is sent
+window.addEventListener('error', e => { RECENT_ERRORS.push(String((e && e.message) || 'error').replace(/^Uncaught (Error: )?/, '').slice(0, 160)); if (RECENT_ERRORS.length > 10) RECENT_ERRORS.shift(); });
+window.addEventListener('unhandledrejection', e => { RECENT_ERRORS.push(String((e && e.reason && (e.reason.message || e.reason)) || 'rejection').slice(0, 160)); if (RECENT_ERRORS.length > 10) RECENT_ERRORS.shift(); });
 const FB_KINDS = { bug: 'Something went wrong', idea: 'An idea', q: 'A question' };
 function fbText() {
   const kind = $('#fbKind').value, msg = $('#fbMsg').value.trim();
-  return { kind, msg, title: `${kind === 'bug' ? 'Problem' : kind === 'idea' ? 'Idea' : 'Question'}: ${(msg.split('\n')[0] || FB_KINDS[kind]).slice(0, 80)}`,
+  return { kind, msg, title: `${IS_ALPHA ? '[3.0 alpha] ' : ''}${kind === 'bug' ? 'Problem' : kind === 'idea' ? 'Idea' : 'Question'}: ${(msg.split('\n')[0] || FB_KINDS[kind]).slice(0, 80)}`,
     body: `${msg || '(Describe what happened, or what would help.)'}\n\n---\n${envInfo().map(x => '- ' + x).join('\n')}` };
 }
-function openFeedback() {
+async function openFeedback() {
+  try { FB_STORAGE = await storageStatus(); } catch (e) {}
   $('#fbEnv').textContent = envInfo().join(' · ');
   $('#helpDlg').open && $('#helpDlg').close(); $('#fbDlg').showModal(); $('#fbMsg').focus();
 }
 $('#fbCopy').addEventListener('click', async () => { const f = fbText(); const t = `${f.title}\n\n${f.body}`; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into an email or message.'); } catch (e) { $('#fbMsg').value = t; $('#fbMsg').select(); toast('Select and copy the text in the box.'); } });
 $('#fbGitHub').addEventListener('click', () => {
-  const f = fbText(), u = `https://github.com/gmichaelrapp/anabasis/issues/new?title=${encodeURIComponent(f.title)}&body=${encodeURIComponent(f.body)}&labels=${f.kind === 'bug' ? 'bug' : f.kind === 'idea' ? 'enhancement' : 'question'}`;
+  const f = fbText(), u = `https://github.com/gmichaelrapp/anabasis/issues/new?title=${encodeURIComponent(f.title)}&body=${encodeURIComponent(f.body)}&labels=${(f.kind === 'bug' ? 'bug' : f.kind === 'idea' ? 'enhancement' : 'question') + (IS_ALPHA ? ',alpha' : '')}`;
   window.open(u, '_blank', 'noopener'); $('#fbDlg').close();
 });
 $('#fbClose').addEventListener('click', () => $('#fbDlg').close());
+
+/* ---------- the alpha: a badge, what to try, and a warning before the browser's space runs out ---------- */
+async function openAlpha() {
+  $('#alphaVer').textContent = APP_VERSION.replace(/^(\d+\.\d+)\.0-([a-z]+)\.(\d+)$/, '$1 $2 $3'); // 3.0 alpha 1
+  const st = await storageStatus().catch(() => ({ supported: false }));
+  $('#alphaStorage').textContent = !st.supported ? 'This browser doesn’t report its storage.' : (st.persisted ? 'Storage in this browser is protected' : 'Storage in this browser isn’t protected yet (it usually is once you install the app or use it a few times)') + (st.quota ? `; using ${fmtBytes(st.usage)} of ${fmtBytes(st.quota)}.` : '.');
+  $('#alphaDlg').showModal();
+}
+if (IS_ALPHA) {
+  $('#alphaBadge').classList.remove('hidden');
+  if (PREFS.alphaSeen !== APP_VERSION) $('#alphaBadge').classList.add('fresh'); // a dot until you've looked, rather than a dialog in your way
+  $('#alphaBadge').addEventListener('click', () => { $('#alphaBadge').classList.remove('fresh'); PREFS.alphaSeen = APP_VERSION; savePrefs(); openAlpha(); });
+  $('#alphaClose').addEventListener('click', () => $('#alphaDlg').close());
+  $('#alphaNew').addEventListener('click', () => { $('#alphaDlg').close(); showWhatsNew(''); });
+  $('#alphaReport').addEventListener('click', () => { $('#alphaDlg').close(); $('#fbKind').value = 'bug'; openFeedback(); });
+}
+let storageWarned = false, storageAt = 0;
+async function storageWatch() { // once a session, when this browser's space for Anabasis is four-fifths used
+  if (storageWarned || Date.now() - storageAt < 300000) return; storageAt = Date.now();
+  const st = await storageStatus().catch(() => null);
+  if (st && st.quota && st.usage / st.quota > 0.8) { storageWarned = true; toast(`This browser’s space for Anabasis is nearly full (${fmtBytes(st.usage)} of ${fmtBytes(st.quota)}). Save your project file, and remove pictures or saved pages you no longer need.`, { label: 'Save now', fn: () => saveProject() }); }
+}
 
 /* ---------- Is there a newer version? (downloaded copies only, and only if you say so) ---------- */
 const IS_HOSTED = !!document.querySelector('meta[name=anabasis-installable]');
 async function updCheck(manual) {
   if (IS_HOSTED && !manual) return null;
   try {
-    const r = await netFetch('https://api.github.com/repos/gmichaelrapp/anabasis/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    const r = await netFetch('https://api.github.com/repos/gmichaelrapp/anabasis/releases' + (IS_ALPHA ? '?per_page=20' : '/latest'), { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
-    const j = await r.json(), tag = String(j.tag_name || '').replace(/^v/, '');
+    let j = await r.json();
+    if (IS_ALPHA) j = (Array.isArray(j) ? j : []).filter(x => !x.draft && String(x.tag_name || '').startsWith('v' + APP_VERSION.split('.')[0] + '.')).sort((a, b) => vcmp(b.tag_name, a.tag_name))[0] || {}; // the newest build of this major version, test builds included
+    const tag = String(j.tag_name || '').replace(/^v/, '');
     PREFS.updAt = Date.now(); savePrefs();
     if (tag && vcmp(tag, APP_VERSION) > 0) { $('#updMsg').textContent = `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`; $('#updBar').classList.remove('hidden'); return tag; }
     if (manual) toast(`You have the newest version (${APP_VERSION}).`);
