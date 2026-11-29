@@ -109,3 +109,11 @@ mjx-container[jax="SVG"]{direction:ltr}mjx-container[jax="SVG"]>svg{overflow:vis
 .docbody.screenplay p.sp-paren{margin:0 0 0 16ch;max-width:19ch}
 .docbody.screenplay p.sp-dial{margin:0 0 0 10ch;max-width:35ch}
 .docbody.screenplay p.sp-trans{text-align:right}
+
+/* table looks and notes (3.0) */
+.docbody table.tb-lines{border-top:1.5px solid currentColor;border-bottom:1.5px solid currentColor}
+.docbody table.tb-lines th,.docbody table.tb-lines td,.docbody table.tb-plain th,.docbody table.tb-plain td{border:0}
+.docbody table.tb-lines th,.docbody table.tb-plain th{background:none}
+.docbody table.tb-lines thead tr:last-child > *,.docbody table.tb-lines > tbody:first-child > tr:first-child > th{border-bottom:1px solid currentColor}
+.docbody table.tb-striped tbody tr:nth-child(even) td{background:color-mix(in srgb,currentColor 6%,transparent)}
+.docbody figure.tbl p.tbl-note{font-size:.85em;line-height:1.35;margin:.35em 0 0;text-indent:0}
