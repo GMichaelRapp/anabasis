@@ -439,7 +439,7 @@ async function saveProject(saveAs = false) {
   let text; try { text = await projectFileData(fileHandle ? fileHandle.name : '.anabasis'); } catch (e) { toast(e.message); return; }
   const bkExt = /\.json$/i.test(fileHandle ? fileHandle.name : '') ? '.json' : '.anabasis'; setTimeout(() => bkToFolder(text, bkExt), 0);
   if (fileHandle) {
-    try { const w = await fileHandle.createWritable(); await w.write(text); await w.close(); await verifyWritten(fileHandle, text); pendingHandle = null; autoFailed = false; afterSave(fileHandle.name, 'Saved to ' + fileHandle.name + (LOCK ? ' (locked)' : '') + (PREFS.fileAutosave ? '. Autosave is on.' : '')); return; }
+    try { const w = await fileHandle.createWritable(); await w.write(text); await w.close(); await verifyWritten(fileHandle, text); await syncNote(fileHandle); pendingHandle = null; autoFailed = false; afterSave(fileHandle.name, 'Saved to ' + fileHandle.name + (LOCK ? ' (locked)' : '') + (PREFS.fileAutosave ? '. Autosave is on.' : '')); return; }
     catch (e) { console.warn(e); if (e.verify) toast(e.message); fileHandle = null; }
   }
   const name = fileSafe(P.title) + '.anabasis';
@@ -3114,7 +3114,7 @@ document.addEventListener('selectionchange', debounce(focusTrack, 30));
 /* ---------- settings ---------- */
 function openSettings() {
   $('#stRemind').value = String(PREFS.remindMins); $('#stGoal').value = PREFS.sessionGoal || '';
-  $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the .json file a few seconds after you stop typing, once you’ve saved it there.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
+  $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the project file a few seconds after you stop typing, once you’ve saved it there. Keep it in a folder Drive, iCloud or OneDrive syncs, and what you write on another device merges in by itself.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
   $('#stOrcManner').value = orcManner(); installRender(); holdRender();
   $('#settingsDlg').showModal(); renderStorageStatus();
 }
@@ -9273,13 +9273,69 @@ $('#fileMdDir').addEventListener('change', e => { const f = [...e.target.files];
 let pendingHandle = null, autoFailed = false;
 const canFileAutosave = () => !!window.showSaveFilePicker;
 async function permOf(h) { try { return h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }) : 'granted'; } catch (e) { return 'denied'; } }
+/* ---------- Sync folders (3.0): keep the project file in a folder Drive, iCloud or OneDrive syncs, and edits from
+   another device merge in by themselves. With autosave to the file on (Chrome and Edge), Anabasis notes the file's
+   size and time each time it writes or reads it. If the file has changed since (the sync service brought in another
+   device's save), it reads it and merges it through the merge record, the same as Merge another copy, before writing,
+   and checks every 15 seconds while you're looking. A file it can't merge (a locked project, a 2.x .json file) is
+   never written over: it asks. ---------- */
+let syncSeen = null, syncBusy = false, syncHeld = false;
+async function syncNote(h) { try { const f = await h.getFile(); syncSeen = { h, lastModified: f.lastModified, size: f.size }; } catch (e) {} }
+const syncChanged = (f, h) => !!(syncSeen && syncSeen.h === h && (f.lastModified !== syncSeen.lastModified || f.size !== syncSeen.size));
+// where the cursor is, as a paragraph and a place in it, so an edit merged in above it doesn't move it
+function caretOffset() { try { const sel = getSelection(); if (!sel.rangeCount || !editor.contains(sel.anchorNode)) return null; let b = sel.anchorNode; while (b && b.parentNode !== editor) b = b.parentNode; if (!b) return null; const r = document.createRange(); r.selectNodeContents(b); r.setEnd(sel.anchorNode, sel.anchorOffset); return { i: [...editor.children].indexOf(b), o: r.toString().length, t: (b.textContent || '').slice(0, 40) }; } catch (e) { return null; } }
+function caretRestore(c) {
+  if (!c) return; const kids = [...editor.children]; let b = kids.find(k => c.t && (k.textContent || '').startsWith(c.t)) || kids[Math.min(c.i, kids.length - 1)]; if (!b) return;
+  let n = c.o; const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let t, last = null;
+  while ((t = w.nextNode())) { last = t; if (n <= t.data.length) break; n -= t.data.length; }
+  if (!last) return; const r = document.createRange(); r.setStart(t || last, Math.min(n, (t || last).data.length)); r.collapse(true); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
+async function syncMergeIn(h, f) { // 'merged', 'same' or 'conflict'
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (!PKG_EXT.test(h.name) || !isZip(u8)) return 'conflict';
+  let pk; try { pk = await packageOpen(u8); } catch (e) { return 'conflict'; }
+  if (mergeRefusal(pk, h.name)) return 'conflict';
+  const had = dirtyFile, at = caretOffset(), st = mergeFromPackage(pk);
+  syncSeen = { h, lastModified: f.lastModified, size: f.size };
+  const n = st.docs + st.newDocs + st.notes + st.sources;
+  if (!n) return 'same';
+  const keepFocus = document.activeElement === editor;
+  openDoc(curDocId, true); renderAll(); caretRestore(at); setTimeout(() => { if (keepFocus) editor.focus({ preventScroll: true }); caretRestore(at); }, 60);
+  if (had) markDirty(); else { dirtyFile = false; dirtySince = null; updateSaveState(); persistLocal(); } // your own unsaved edits still need writing; theirs are already in the file
+  toast(`Merged changes made on another device: ${mergeSummary(st)[0]}${st.review ? ' Some paragraphs changed in both places are outlined.' : ''}`);
+  return 'merged';
+}
+async function syncConflict(h, f) {
+  if (syncHeld) return; syncHeld = true;
+  const locked = /"encrypted"|project\.sealed/.test(await f.slice(0, 4096).text().catch(() => ''));
+  const go = await ask('The project file changed on another device', `“${h.name}” was saved somewhere else since this copy last saved it, and ${locked ? 'a locked project can’t be merged automatically yet' : 'this kind of file can’t be merged automatically'}. Open that version (a backup of this one is kept first), or keep this one and save over it.`, 'Open that version');
+  if (go) { await bkTake('before'); dirtyFile = false; await loadProjectFile(await h.getFile(), h); await syncNote(h); }
+  else { syncSeen = { h, lastModified: f.lastModified, size: f.size }; markDirty(); }
+  syncHeld = false;
+}
+async function syncPoll() {
+  const h = fileHandle;
+  if (!PREFS.fileAutosave || !h || !syncSeen || syncBusy || syncHeld || POPOUT || document.hidden) return;
+  if (await permOf(h) !== 'granted') return;
+  const f = await h.getFile().catch(() => null); if (!f || !syncChanged(f, h)) return;
+  syncBusy = true;
+  try { const r = await syncMergeIn(h, f); if (r === 'conflict') await syncConflict(h, f); else if (dirtyFile) fileAutosave(); }
+  catch (e) { console.warn('sync', e); } finally { syncBusy = false; }
+}
+setInterval(syncPoll, 15000);
+addEventListener('focus', () => setTimeout(syncPoll, 300));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(syncPoll, 300); });
 const fileAutosave = debounce(async () => {
-  if (!PREFS.fileAutosave || !canFileAutosave() || !dirtyFile) return;
+  if (!PREFS.fileAutosave || !canFileAutosave() || !dirtyFile || syncHeld) return;
   const h = fileHandle; if (!h) { updateAutoState(); return; }
   if (await permOf(h) !== 'granted') { pendingHandle = h; updateAutoState(); return; }
   try {
+    if (syncSeen && syncSeen.h === h && !syncBusy) { // someone else wrote it first: merge theirs in before writing ours
+      const f = await h.getFile().catch(() => null);
+      if (f && syncChanged(f, h)) { syncBusy = true; let r; try { r = await syncMergeIn(h, f); } finally { syncBusy = false; } if (r === 'conflict') { syncConflict(h, f); return; } }
+    }
     const text = await projectFileData(h.name);
-    const w = await h.createWritable(); await w.write(text); await w.close();
+    const w = await h.createWritable(); await w.write(text); await w.close(); await syncNote(h);
     dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = h.name; autoFailed = false;
     persistLocal(); updateSaveState(); ghAfterSave(true);
   } catch (e) { console.warn('autosave', e); autoFailed = true; updateAutoState(); }
@@ -9299,7 +9355,7 @@ async function restoreAutosaveHandle() {
   if (!PREFS.fileAutosave || !canFileAutosave() || fileHandle) return;
   const r = (await recentList()).find(x => x.pid === P.id && x.handle);
   if (!r) return;
-  if (await permOf(r.handle) === 'granted') { fileHandle = r.handle; if (dirtyFile) fileAutosave(); }
+  if (await permOf(r.handle) === 'granted') { fileHandle = r.handle; await syncNote(r.handle); if (dirtyFile) fileAutosave(); setTimeout(syncPoll, 500); }
   else pendingHandle = r.handle;
   updateAutoState();
 }
@@ -19965,6 +20021,7 @@ async function loadProjectFile(f, handle = null) {
   try { pk = await packageOpen(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
   const r = await loadProjectText(pk.text, handle, f.name);
   if (pk.crdt && pk.o && P.id === pk.o.id) { try { crAdopt(P.id, pk.crdt); } catch (e) { console.warn('merge record not read', e); } }
+  if (handle && P && pk.o && P.id === pk.o.id) await syncNote(handle);
   return r;
 }
 /* what Save writes: a package for .anabasis, the familiar text for .json */
@@ -20191,9 +20248,27 @@ async function mergeCopy(f) {
   const u8 = new Uint8Array(await f.arrayBuffer());
   if (!isZip(u8)) return fail('Only .anabasis files saved by Anabasis 3.0 can be merged this way. For a 2.x copy, use Take changes back.');
   let pk; try { pk = await packageOpen(u8); } catch (e) { return fail(e.message); }
-  if (!pk.o) return fail('That copy is locked. Unlock it, save it, and merge again.');
-  if (pk.o.id !== P.id) return fail(`“${f.name}” is a different project, not a copy of “${P.title}”.`);
-  if (!pk.crdt) return fail('That copy has no merge record yet. Open it, save it once, and merge again.');
+  const why = mergeRefusal(pk, f.name); if (why) return fail(why);
+  const st = mergeFromPackage(pk);
+  markDirty(); openDoc(curDocId, true); renderAll();
+  await ask('Copies merged', mergeSummary(st).join(' '), 'OK');
+  return st;
+}
+function mergeRefusal(pk, name) {
+  if (!pk.o) return 'That copy is locked. Unlock it, save it, and merge again.';
+  if (pk.o.id !== P.id) return `“${name}” is a different project, not a copy of “${P.title}”.`;
+  if (!pk.crdt) return 'That copy has no merge record yet. Open it, save it once, and merge again.';
+  return '';
+}
+function mergeSummary(st) {
+  const lines = [`${st.docs} document${st.docs === 1 ? '' : 's'} merged${st.newDocs ? `, ${st.newDocs} new` : ''}; ${st.notes} note${st.notes === 1 ? '' : 's'} and ${st.sources} source${st.sources === 1 ? '' : 's'} brought in.`];
+  if (st.review) lines.push(`${st.review} paragraph${st.review === 1 ? ' was' : 's were'} changed in both copies and ${st.review === 1 ? 'is' : 'are'} outlined in the text: read ${st.review === 1 ? 'it' : 'them'} over.`);
+  if (st.rescued) lines.push(`${st.rescued} paragraph${st.rescued === 1 ? '' : 's'} deleted in one copy but edited in the other came back, outlined, so nothing is lost.`);
+  if (st.unrelated) lines.push(`${st.unrelated} document${st.unrelated === 1 ? '' : 's'} couldn’t merge because the copies were started separately; use Take changes back for those.`);
+  lines.push('A safety copy of each merged document is in its drafts.');
+  return lines;
+}
+function mergeFromPackage(pk) { // the merge itself, with no questions asked: merging copies by hand, and sync folders
   syncEditor();
   const theirs = normalize(JSON.parse(pk.text)), mine = crSyncAll(JSON.parse(projectJSON()));
   const st = { docs: 0, review: 0, rescued: 0, newDocs: 0, unrelated: 0, notes: 0, sources: 0 };
@@ -20214,13 +20289,6 @@ async function mergeCopy(f) {
     theirs[k].forEach(x => { const i = P[k].findIndex(y => y.id === x.id); if (i < 0) { P[k].push(x); st[k]++; } else if (String(x.modified || '') > String(P[k][i].modified || '')) { P[k][i] = x; st[k]++; } });
   });
   if (st.sources) srcVersion++;
-  markDirty(); openDoc(curDocId, true); renderAll();
-  const lines = [`${st.docs} document${st.docs === 1 ? '' : 's'} merged${st.newDocs ? `, ${st.newDocs} new` : ''}; ${st.notes} note${st.notes === 1 ? '' : 's'} and ${st.sources} source${st.sources === 1 ? '' : 's'} brought in.`];
-  if (st.review) lines.push(`${st.review} paragraph${st.review === 1 ? ' was' : 's were'} changed in both copies and ${st.review === 1 ? 'is' : 'are'} outlined in the text: read ${st.review === 1 ? 'it' : 'them'} over.`);
-  if (st.rescued) lines.push(`${st.rescued} paragraph${st.rescued === 1 ? '' : 's'} deleted in one copy but edited in the other came back, outlined, so nothing is lost.`);
-  if (st.unrelated) lines.push(`${st.unrelated} document${st.unrelated === 1 ? '' : 's'} couldn’t merge because the copies were started separately; use Take changes back for those.`);
-  lines.push('A safety copy of each merged document is in its drafts.');
-  await ask('Copies merged', lines.join(' '), 'OK');
   return st;
 }
 
