@@ -18751,7 +18751,7 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 /* 2.9: install from inside the app, the way Chrome and Edge offer it in the address bar. Only the hosted copy can be
    installed: browsers install apps from a website, never from a file on your computer. */
 var installEvt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installRender(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installRender(); setTimeout(installNudge, 1500); });
 addEventListener('appinstalled', () => { installEvt = null; installRender(); toast('Anabasis is installed. Open it from your Dock, Start menu or home screen, even offline.'); });
 const HOSTED_URL = 'https://anabasis.zerohistory.net/app/';
 // 3.0 moved to its own address. A browser keeps each address's projects apart, so someone arriving here for the
@@ -18772,6 +18772,23 @@ function installRender() {
   else if (safari) el.innerHTML = 'In Safari: <b>File → Add to Dock</b> (or Share → Add to Dock).';
   else el.innerHTML = 'In Chrome or Edge, choose the install icon at the right of the address bar, or ⋮ → <b>Cast, save and share → Install page as app</b>. Firefox doesn’t install web apps.';
 }
+/* 3.0: the one-click install, offered once you've come back. Only where the browser can install it in one click
+   (Chrome, Edge and other Chromium browsers, which fire beforeinstallprompt), never on a first visit, never over the
+   tour or a dialog, and never again once you say so. Not now asks again in two weeks. */
+function installNudge() {
+  const bar = $('#instBar');
+  if (!bar || !installEvt || isStandalone() || PREFS.instNever || Date.now() < (+PREFS.instLater || 0)) return;
+  if (FIRST_VISIT || (PREFS.useCount !== false && (+PREFS.useDays || 0) < 2)) return; // the second day you open it (or, with counting off, any later visit)
+  if (!$('#tour').classList.contains('hidden') || document.querySelector('dialog[open]')) { setTimeout(installNudge, 4000); return; }
+  bar.classList.remove('hidden');
+}
+$('#instBar').addEventListener('click', async e => {
+  const k = e.target.closest('[data-ib]')?.dataset.ib; if (!k) return;
+  $('#instBar').classList.add('hidden');
+  if (k === 'later') { PREFS.instLater = Date.now() + 14 * 864e5; savePrefs(); }
+  if (k === 'never') { PREFS.instNever = true; savePrefs(); toast('It won’t ask again. Settings → Install has it whenever you want it.'); }
+  if (k === 'go' && installEvt) { const ev = installEvt; installEvt = null; ev.prompt(); try { const r = await ev.userChoice; if (r && r.outcome !== 'accepted') { PREFS.instLater = Date.now() + 14 * 864e5; savePrefs(); } } catch (err) {} installRender(); }
+});
 document.addEventListener('click', async e => {
   if (e.target.id !== 'stInstallGo' || !installEvt) return;
   const ev = installEvt; installEvt = null; ev.prompt();
