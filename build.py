@@ -162,7 +162,7 @@ def main():
     if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB hard cap')
     if size > AIM: print(f'warning: {size / 1048576:.2f} MB is over the {AIM / 1048576:.0f} MB aim')
     version = re.search(r"const APP_VERSION = '([^']+)'", read(SRC / 'app.js')).group(1)
-    p = pathlib.Path(a.out); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(out, encoding='utf-8')
+    p = pathlib.Path(a.out); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(out, encoding='utf-8', newline='')  # exactly these bytes: the script fingerprints in the page depend on them
     print(f'Anabasis {version}: {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p} ({size / 1048576:.2f} MB of {BUDGET / 1048576:.0f} MB)')
     print('sha256', hashlib.sha256(out.encode('utf-8')).hexdigest())
 
