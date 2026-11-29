@@ -2666,6 +2666,7 @@ $('#exportMenu').addEventListener('click', e => {
   if (x === 'book') openBook();
   if (x === 'subpkg') openSubPackage();
   if (x === 'rvimport') openReviewImport();
+  if (x === 'qprint') openQuickPrint();
   if (x === 'osintlist') download(fileSafe(P.title) + ' - OSINT sources.json', exportOsintList(), 'application/json');
   if (x === 'csl') download(fileSafe(P.title) + ' - sources.json', toCSLJSON(), 'application/json');
   if (x === 'refs') openRefExport();
@@ -2723,7 +2724,7 @@ $('#btnTheme').addEventListener('click', () => setTheme(document.documentElement
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(e.shiftKey); }
-  if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPDF(); }
+  if (mod && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPDF(); }
   const k = e.key.toLowerCase(), dlgOpen = !!document.querySelector('dialog[open]');
   if (mod && !e.shiftKey && !e.altKey && k === 'k') { e.preventDefault(); if (!dlgOpen) openPalette(); }
   if (mod && !e.shiftKey && !e.altKey && k === 'f') { e.preventDefault(); if (!dlgOpen) openFind(); }
@@ -11000,6 +11001,8 @@ const WHATS_NEW = {
     'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
     'Research: the station shows where the research stands, from question to draft, and the next step; Connections draws your notes and sources as a graph of what links to what; and a key to research abbreviations (cf., ibid., s.v., fl. and forty more) says what each means and inserts it.',
     'Note text on a citation can now go before the citation (“On the route, see Xenophon…”) as well as after it.',
+    'Quick print (Export menu, or ⌘/Ctrl Alt P): the selection, margin notes, an earlier draft, notes as a list or as index cards, sources as a reading list or annotated bibliography, the plan, the research log, known and unknown, or the scratch pad, to paper or PDF.',
+    'Help has six walkthroughs on the real buttons: start a project, cite a source, check your claims, work with a co-author, finish a manuscript, keep your work safe.',
     'The research journal has a Known and unknown section: what you know (and how), what you only think, and what you don’t know yet. Change something’s state as you learn, and Anabasis dates it, logs it, and counts what you learned this week.',
     'Co-authors can work in Word or on a PDF: Export → Import a review now takes their Word document (comments and tracked changes) or annotated PDF (highlights, notes, strike-throughs), and puts each comment in the margin under their name and each change in as a suggestion, on your original chapter.',
     'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
@@ -11216,22 +11219,23 @@ const TOUR = [
 ];
 let tourAt = -1;
 function tourVisible(sel) { const el = sel && $(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(el).visibility !== 'hidden' ? el : null; }
-function startTour() {
+function startTour() { TOUR_STEPS = null; TOUR_DONE = 'Start writing';
   if (homeOn) closeHome(); if (boardOn) closeBoard(); if (planOn) closePlan();
   tourAt = -1; $('#tour').classList.remove('hidden'); tourGo(1);
 }
-function endTour() { $('#tour').classList.add('hidden'); tourAt = -1; PREFS.toured = true; savePrefs(); editor.focus({ preventScroll: true }); }
+function endTour() { $('#tour').classList.add('hidden'); tourAt = -1; TOUR_STEPS = null; TOUR_DONE = 'Start writing'; PREFS.toured = true; savePrefs(); editor.focus({ preventScroll: true }); }
 function tourGo(dir) {
   let i = tourAt;
-  do { i += dir; } while (i > 0 && i < TOUR.length && TOUR[i].sel && !tourVisible(TOUR[i].sel));
-  if (i < 0) i = 0; if (i >= TOUR.length) { endTour(); return; }
+  const T = TOUR_STEPS || TOUR;
+  do { i += dir; } while (i > 0 && i < T.length && T[i].sel && !tourVisible(T[i].sel));
+  if (i < 0) i = 0; if (i >= T.length) { endTour(); return; }
   tourAt = i; tourPlace();
 }
 function tourPlace() {
-  const st = TOUR[tourAt], el = tourVisible(st.sel), box = $('#tourBox'), spot = $('#tourSpot');
+  const T = TOUR_STEPS || TOUR, st = T[tourAt], el = tourVisible(st.sel), box = $('#tourBox'), spot = $('#tourSpot');
   $('#tourTitle').textContent = st.t; $('#tourText').textContent = st.x;
-  $('#tourStep').textContent = `${tourAt + 1} of ${TOUR.length}`;
-  $('#tourBack').disabled = tourAt === 0; $('#tourNext').textContent = tourAt === TOUR.length - 1 ? 'Start writing' : 'Next';
+  $('#tourStep').textContent = `${tourAt + 1} of ${T.length}`;
+  $('#tourBack').disabled = tourAt === 0; $('#tourNext').textContent = tourAt === T.length - 1 ? TOUR_DONE : 'Next';
   const W = innerWidth, H = innerHeight, bw = Math.min(360, W - 24);
   box.style.width = bw + 'px';
   if (!el) { spot.style.display = 'none'; box.style.left = (W - bw) / 2 + 'px'; box.style.top = Math.max(24, H / 2 - 120) + 'px'; }
@@ -19985,6 +19989,129 @@ async function importFeedbackFile(f) {
   return true;
 }
 COMMANDS.push(['Bring in comments and changes from Word or a PDF…', () => openReviewImport()]);
+
+/* ================================================================
+   Quick print (3.0): anything in the project to paper or PDF in two clicks: this document, the selection, its
+   margin notes, an earlier draft, notes (all, or by tag, pile or source) as a list or as index cards, sources as a
+   reading list, the plan, the journal, known and unknown, the scratch pad. The browser's print window does the rest,
+   and Save as PDF is a destination there.
+   ================================================================ */
+const QP_KINDS = [
+  ['doc', 'This document', 'With its notes and bibliography, as Ctrl/Cmd+P prints it'],
+  ['sel', 'The selection', 'Just the passage you’ve selected'],
+  ['margin', 'Margin notes', 'This document’s margin notes, each with the passage it’s on'],
+  ['draft', 'An earlier draft', 'A saved draft or safety copy of this document'],
+  ['notes', 'Notes', 'As a list, with their sources and tags'],
+  ['cards', 'Notes as index cards', 'Card-sized, six to a page, for sorting by hand'],
+  ['sources', 'Sources', 'A reading list or annotated bibliography'],
+  ['plan', 'The plan', 'Your outline, with synopses'],
+  ['journal', 'The research log', 'Journal entries, newest first'],
+  ['known', 'Known and unknown', 'What you know, think and don’t know yet'],
+  ['scratch', 'The scratch pad', ''],
+];
+let qpSel = '';
+function openQuickPrint(kind) {
+  const s = getSelection(); qpSel = s.rangeCount && editor.contains(s.anchorNode) && !s.isCollapsed ? (() => { const d = document.createElement('div'); d.append(s.getRangeAt(0).cloneContents()); return d.innerHTML; })() : '';
+  const d = curDoc(), drafts = (d && d.snapshots) || [];
+  $('#qpKinds').innerHTML = QP_KINDS.map(([k, t, sub]) => {
+    const off = (k === 'sel' && !qpSel) || (k === 'margin' && !(d && d.comments && d.comments.length)) || (k === 'draft' && !drafts.length) || ((k === 'notes' || k === 'cards') && !P.notes.length) || (k === 'sources' && !P.sources.length) || (k === 'plan' && !((P.plan || {}).items || []).length) || (k === 'journal' && !jr().log.length) || (k === 'known' && !(jr().known || []).length) || (k === 'scratch' && !String(P.scratch || '').trim());
+    return `<label class="qp-k${off ? ' off' : ''}"><input type="radio" name="qpk" value="${k}" ${off ? 'disabled' : ''}><b>${esc(t)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</label>`;
+  }).join('');
+  $('#qpDraft').innerHTML = drafts.map((v, i) => `<option value="${i}">${esc(v.name)} · ${esc(fmtDay(new Date(v.date)))} · ${nf(v.words || 0)} words</option>`).join('');
+  $('#qpFilter').innerHTML = '<option value="">All notes</option>' + allTags().map(t => `<option value="t:${esc(t)}">Tagged ${esc(t)}</option>`).join('') + P.piles.map(p => `<option value="p:${esc(p.id)}">In the pile ${esc(p.name)}</option>`).join('') + sortedSources().filter(s => P.notes.some(n => n.sourceId === s.id)).map(s => `<option value="s:${esc(s.id)}">From ${esc(sourceLabel(s).title.slice(0, 60))}</option>`).join('');
+  const first = kind || PREFS.qpKind || 'doc', pick = $(`#qpKinds input[value=${first}]:not([disabled])`) || $('#qpKinds input:not([disabled])');
+  if (pick) pick.checked = true; qpOpts(); $('#qpDlg').showModal();
+}
+function qpKind() { return ($('#qpKinds input:checked') || {}).value || 'doc'; }
+function qpOpts() { const k = qpKind(); $('#qpDraftRow').classList.toggle('hidden', k !== 'draft'); $('#qpFilterRow').classList.toggle('hidden', k !== 'notes' && k !== 'cards'); $('#qpSrcRow').classList.toggle('hidden', k !== 'sources'); }
+$('#qpKinds').addEventListener('change', qpOpts);
+function qpNotes() {
+  const f = $('#qpFilter').value, [t, v] = [f.slice(0, 1), f.slice(2)];
+  return P.notes.filter(n => !f || (t === 't' && n.tags.includes(v)) || (t === 'p' && n.pile === v) || (t === 's' && n.sourceId === v)).sort(boardSort);
+}
+const qpSrc = n => { const s = n.sourceId && P.sources.find(x => x.id === n.sourceId); if (!s) return ''; const l = sourceLabel(s); return [l.who, l.title].filter(Boolean).join(', ') + (n.locator ? `, ${n.locator}` : ''); };
+function qpBuild() {
+  const k = qpKind(), d = curDoc(), title = s => `<h1 class="qp-title">${esc(s)}</h1><p class="qp-sub">${esc(P.title || '')} · ${esc(fmtDay(new Date()))}</p>`;
+  if (k === 'sel') return { name: (d.title || 'Selection') + ' (selection)', html: title(d.title || 'Selection') + `<div class="qp-body">${scrubHTML(qpSel)}</div>` };
+  if (k === 'margin') {
+    const box = document.createElement('div'); box.innerHTML = stripCp(d.html);
+    const rows = d.comments.map(c => { const sp = box.querySelector(`.cmt[data-cmt="${CSS.escape(c.id)}"]`); return `<div class="qp-mg">${sp && sp.textContent.trim() ? `<blockquote>${esc(sp.textContent.trim().slice(0, 600))}</blockquote>` : ''}<p>${esc(c.text)}</p><p class="qp-meta">${esc([c.author, c.date ? fmtDay(new Date(c.date)) : ''].filter(Boolean).join(' · '))}</p></div>`; });
+    return { name: d.title + ' (margin notes)', html: title(`Margin notes: ${d.title}`) + rows.join('') };
+  }
+  if (k === 'draft') { const v = d.snapshots[+$('#qpDraft').value || 0]; return { name: `${d.title} (${v.name})`, html: title(`${d.title}: ${v.name}`) + `<p class="qp-meta">${esc(fmtDay(new Date(v.date)))} · ${nf(v.words || 0)} words${v.note ? ' · ' + esc(v.note) : ''}</p><div class="qp-body">${scrubHTML(stripCp(v.html))}</div>` }; }
+  if (k === 'notes' || k === 'cards') {
+    const ns = qpNotes(), lab = $('#qpFilter').selectedOptions[0]?.textContent || 'All notes';
+    const one = n => `<div class="${k === 'cards' ? 'qp-card' : 'qp-note'}"><h3>${esc(noteTitle(n))}</h3><div class="qp-nb">${mdNote(n.body)}</div>${qpSrc(n) ? `<p class="qp-meta">${esc(qpSrc(n))}</p>` : ''}${n.tags.length ? `<p class="qp-meta">${n.tags.map(t => '#' + esc(t)).join(' ')}</p>` : ''}</div>`;
+    return { name: `${P.title} – ${k === 'cards' ? 'cards' : 'notes'}`, html: title(`${k === 'cards' ? 'Notecards' : 'Notes'}: ${lab.toLowerCase()} (${ns.length})`) + `<div class="${k === 'cards' ? 'qp-cards' : ''}">${ns.map(one).join('')}</div>` };
+  }
+  if (k === 'sources') {
+    const which = $('#qpSrc').value, ss = sortedSources().filter(s => which === 'all' || (which === 'toread' ? s.read === 'toread' || s.read === 'reading' : true));
+    const style = (d && d.style) || DEFAULT_STYLE; let entries = [];
+    if (STYLES[style].custom) entries = ss.map(s => ({ id: s.id, html: osintCluster([{ id: s.id }], new Set()) }));
+    else { const e = makeEngine(style); e.updateItems(ss.map(s => s.id)); const bb = e.makeBibliography(); entries = bb[0].entry_ids.map((x, i) => ({ id: x[0], html: bb[1][i].replace(/^\s*<div class="csl-entry">|<\/div>\s*$/g, '') })); }
+    const ann = $('#qpAnn').checked;
+    return { name: `${P.title} – sources`, html: title(which === 'toread' ? 'Reading list' : 'Sources') + entries.map(en => { const s = P.sources.find(x => x.id === en.id); return `<p class="qp-src">${en.html}</p>${ann && s.annotation ? `<p class="qp-ann">${esc(s.annotation)}</p>` : ''}${which === 'toread' ? `<p class="qp-meta">${esc(READ_NAME[s.read || ''] || '')}</p>` : ''}`; }).join('') };
+  }
+  if (k === 'plan') {
+    const walk = (pid, lvl) => plKids(pid).map(it => `<li class="qp-pl qp-${esc(it.type)}"><b>${esc(it.title || 'Untitled')}</b>${it.type && it.type !== 'section' ? ` <span class="qp-meta">${esc(it.type)}</span>` : ''}${it.synopsis ? `<div>${esc(it.synopsis)}</div>` : ''}${plKids(it.id).length ? `<ul>${walk(it.id, lvl + 1)}</ul>` : ''}</li>`).join('');
+    return { name: `${P.title} – plan`, html: title('Plan') + `<ul class="qp-plan">${walk('', 0)}</ul>` };
+  }
+  if (k === 'journal') { const L = jr().log.slice().sort((a, b) => (b.date + b.created).localeCompare(a.date + a.created)); return { name: `${P.title} – research log`, html: title('Research log') + L.map(e => `<div class="qp-log"><p class="qp-meta">${esc(fmtDay(new Date(e.date + 'T12:00')))} · ${esc(e.kind)}</p><p>${esc(e.text)}</p></div>`).join('') }; }
+  if (k === 'known') { const K = jr().known || [], sec = st => { const ks = K.filter(x => x.state === st && x.text); return ks.length ? `<h2>${esc(K_ST[st])}</h2><ul>${ks.map(x => `<li>${esc(x.text)}${x.how ? ` <i>(${esc(x.how)})</i>` : ''}</li>`).join('')}</ul>` : ''; }; return { name: `${P.title} – known and unknown`, html: title('Known and unknown') + ['know', 'think', 'unknown', 'wrong'].map(sec).join('') }; }
+  if (k === 'scratch') return { name: `${P.title} – scratch pad`, html: title('Scratch pad') + `<div class="qp-body">${mdNote(P.scratch || '')}</div>` };
+  return null;
+}
+function quickPrint() {
+  const k = qpKind(); PREFS.qpKind = k; savePrefs();
+  if (k === 'doc') { $('#qpDlg').close(); exportPDF(curDoc()); return; }
+  const b = qpBuild(); if (!b) return; $('#qpDlg').close();
+  $('#printRoot').innerHTML = `<article class="qp ${k === 'cards' ? 'qp-cardsheet' : ''}">${b.html}</article>`;
+  $('#pageRule').textContent = `@page{size:${(curDoc() && curDoc().layout.paper === 'A4') ? 'A4' : 'letter'};margin:${k === 'cards' ? '0.5in' : '0.8in'};@bottom-center{content:counter(page);font:9pt Georgia,serif}}`;
+  const prev = document.title; document.title = fileSafe(b.name);
+  const done = () => { document.title = prev; $('#printRoot').innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } catch (e) { toast('Printing isn’t available here.'); done(); }
+}
+$('#qpGo').addEventListener('click', quickPrint);
+$('#qpCancel').addEventListener('click', () => $('#qpDlg').close());
+COMMANDS.push(['Quick print or PDF: notes, drafts, margin notes, sources, the plan… (⌘/Ctrl Alt P)', () => openQuickPrint()]);
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === 'p' || e.key === 'P' || e.code === 'KeyP')) { e.preventDefault(); openQuickPrint(); } });
+
+/* walkthroughs (3.0): short guided tours of a task, on the real buttons, using the tour */
+const GUIDES = {
+  start: ['Start a project', [
+    { t: 'Start a project', x: 'A project holds one piece of work: a book, a paper, a report, a screenplay. Its documents, notes, sources and research record travel together in one file.' },
+    { sel: '#btnNewProj', t: 'New project', x: 'Choose New, then the kind of work. Each kind sets a citation style, a word target and an outline to start the plan from. You can change any of it later.' },
+    { sel: '#btnNewDoc', t: 'Documents', x: 'Add chapters or sections here. Templates (below it) adds front and back matter, report sections, a screenplay and more.' },
+    { sel: '#btnPageSetup', t: 'Page setup', x: 'The title block, paper details (affiliation, author note, running head), the font, spacing and the bibliography for this document.' },
+    { sel: '#btnSave', t: 'Save the file', x: 'Save writes the whole project to one .anabasis file. Keep it in a folder that’s backed up or synced: Drive, iCloud, OneDrive or Dropbox.' }]],
+  cite: ['Cite a source', [
+    { sel: '#btnCite', t: 'Put the cursor where the citation goes', x: 'Then choose Cite. Find a source you’ve added, or add one by DOI, ISBN or web address, and give the page.' },
+    { sel: '#docStyle', t: 'The citation style', x: 'Notes, author-date or the OSINT Style Guide. Change it at any time: every citation and the bibliography reformat.' },
+    { sel: '.tabs button[data-tab=sources]', t: 'Your sources', x: 'Every source in the project, with its details, your notes on it, how far you’ve read it and an annotation for an annotated bibliography.' },
+    { t: 'Your own words in a note', x: 'In the citation window, Note text adds your words to the same footnote, before the citation (“On the route, see…”) or after it.' }]],
+  claims: ['Check your claims', [
+    { sel: '#btnMark', t: 'Mark a claim', x: 'Select a sentence your argument rests on, then Mark → Claim. Marks never print.' },
+    { sel: '.tabs button[data-tab=research]', t: 'The Research tab', x: 'Claims in this document, threads, questions and what’s due for review. The research desk checks each claim against your evidence.' },
+    { sel: '#btnStation', t: 'Where the research stands', x: 'The station shows each stage, from question to draft, and the next thing to do.' }]],
+  coauthor: ['Work with a co-author', [
+    { sel: '#btnExport', t: 'Send them the chapter', x: 'Export as Word, as a PDF, or as a review page they open in any browser. Or Send a copy of the project if they use Anabasis too.' },
+    { sel: '#btnSuggest', t: 'Suggest mode', x: 'Your own edits as suggestions to accept or reject, as in Word.' },
+    { sel: '#btnExport', t: 'Bring their comments back', x: 'Export → Import a review takes the review file, their Word document with comments and tracked changes, or their annotated PDF. Each comment goes in the margin under their name, on your chapter as it is now.' },
+    { sel: '#btnMargin', t: 'Margin notes', x: 'Show or hide the margin. Reply to a note, resolve it, or turn it into a task.' }]],
+  book: ['Finish a manuscript', [
+    { sel: '#btnTemplates', t: 'Front and back matter', x: 'Dedication, preface, a note on sources, appendix, glossary, about the author: each a document with its place in the book.' },
+    { sel: '#btnManuscript', t: 'Compile', x: 'All the chapters, parts and matter in order, as one manuscript: Word, PDF, ePub or a book-style PDF with footnotes at the foot of each page.' },
+    { sel: '#btnRecord', t: 'Your progress', x: 'Words each day, your streak, each chapter’s status and deadline.' }]],
+  safe: ['Keep your work safe', [
+    { sel: '#btnSave', t: 'Save to a file', x: 'Anabasis keeps a working copy in this browser as you type, but the real copy is the file you save. Save often; Settings can save it for you every few minutes.' },
+    { sel: '#btnSettings', t: 'Settings → This browser', x: 'Ask the browser to protect Anabasis’s storage, see how much space it’s using, install it as an app, and turn on saving to the file automatically.' },
+    { t: 'More than one copy', x: 'Keep the project file in a synced folder, or back it up to a private GitHub repository (in the command search). A locked project is encrypted before it is saved or backed up.' }]],
+};
+let TOUR_STEPS = null, TOUR_DONE = 'Start writing';
+function startGuide(k) { const w = GUIDES[k]; if (!w) return; $('#helpDlg').open && $('#helpDlg').close(); closePanel && closePanel(); TOUR_STEPS = w[1]; TOUR_DONE = 'Done'; if (homeOn) closeHome(); if (boardOn) closeBoard(); if (planOn) closePlan(); tourAt = -1; $('#tour').classList.remove('hidden'); tourGo(1); }
+COMMANDS.push(...Object.entries(GUIDES).map(([k, w]) => [`Walkthrough: ${w[0].toLowerCase()}`, () => startGuide(k)]));
+{ const top = $('#helpDlg .help-top'); if (top) { const box = document.createElement('div'); box.className = 'help-walks'; box.innerHTML = '<span class="small muted">Walkthroughs:</span>' + Object.entries(GUIDES).map(([k, w]) => `<button class="small" data-wt="${k}">${esc(w[0])}</button>`).join(''); top.after(box); box.addEventListener('click', e => { const b = e.target.closest('[data-wt]'); if (b) startGuide(b.dataset.wt); }); } }
 
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {
