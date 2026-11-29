@@ -6,7 +6,7 @@ name: Storage probe
 
 on:
   push:
-    branches: [v3-alpha]
+    branches: [v3-alpha, 'alpha/**']
     paths: ['tools/probe/**', 'vendor/sqlite/**', 'build.py', '.github/workflows/probe.yml']
   pull_request:
     branches: [v3-alpha]

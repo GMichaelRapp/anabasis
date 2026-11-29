@@ -6,7 +6,7 @@ name: Desktop alpha
 
 on:
   push:
-    branches: [v3-alpha]
+    branches: [v3-alpha, 'alpha/**']
   pull_request:
     branches: [v3-alpha]
   workflow_dispatch:
