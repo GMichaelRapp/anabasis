@@ -79,6 +79,7 @@ SUITES = {
     't73': '3.0 at its own address: the website built for anabasis.zerohistory.net (front page, app, headers for the address and the folder, host redirects), the path build unchanged, the one-time notice about projects at the old address',
     't74': '3.0 usage summary: tools counted on this device, the whole summary shown first, counts only (nothing you wrote, even from a hostile project), GitHub or copy, clear, turn off',
     't75': '3.0 matter, second round: the annotated bibliography option (current as annotations change, grouped, in Word), half title, copyright page, note on usage, pull quote, section break, colophon',
+    't76': '3.0 Explain it plainly (the Feynman test): the plain-language check, gaps into Known and unknown, dated attempts, the document, saved with the project, hostile values',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
