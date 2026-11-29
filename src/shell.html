@@ -224,7 +224,8 @@ dialog::backdrop{background:rgba(20,22,26,.45)}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .pop{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:8px;max-width:420px;font-size:13px}
 .pop .ptext{font-family:Georgia,serif;margin-bottom:8px}
-.pop .pbtns{display:flex;gap:6px}
+.pop .pbtns{display:flex;gap:6px;flex-wrap:wrap}
+.tbl-more{max-width:460px}.tbl-more .small.muted{margin:8px 0 4px}.tbl-more .small.muted:first-child{margin-top:0}
 #printRoot{display:none}
 
 /* ---------- binder ---------- */
@@ -454,6 +455,7 @@ ul.cols2{columns:2;padding-left:18px}
 #printRoot .qp-mg blockquote{margin:0 0 4pt;padding-left:8pt;border-left:2pt solid #999;font-style:italic;color:#333}
 #printRoot .qp-cards{display:grid;grid-template-columns:1fr 1fr;gap:.25in}#printRoot .qp-card{border:1pt solid #000;height:3in;overflow:hidden;padding:.15in;break-inside:avoid;font-size:10.5pt}
 #printRoot .qp-src{padding-left:2em;text-indent:-2em;margin:0 0 4pt}#printRoot .qp-ann{margin:0 0 8pt 2em;font-size:10.5pt}#printRoot .qp-plan,#printRoot .qp-plan ul{padding-left:1.2em}#printRoot .qp-pl{margin:3pt 0}
+.rec-pattern h5{margin:12px 0 2px;font-size:12.5px}.rec-lines{margin:4px 0;padding-left:1.2em}.rec-lines li{margin:3px 0}.rec-pattern .rec-chart rect{fill:color-mix(in srgb,var(--accent) 45%,transparent)}.rec-pattern .rec-chart rect.hi{fill:var(--accent)}
 .help-walks{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
 .gr-top{columns:2;margin:4px 0 0;padding-left:1.4em}
 .gr-opts{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}.gr-opts label{margin:0}
@@ -463,7 +465,7 @@ ul.cols2{columns:2;padding-left:18px}
 .rec-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
 .rec-stats div{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
 .rec-stats b{display:block;font-size:22px} .rec-stats span{font-size:11px;color:var(--muted)}
-.rec-chart{width:100%;height:auto} .rec-chart rect{fill:var(--accent)} .rec-chart .goal{stroke:#d97706;stroke-dasharray:4 3} .rec-chart .axis{stroke:var(--line)} .rec-chart text{font:10px var(--ui);fill:var(--muted)}
+.rec-chart{width:100%;height:auto;stroke:none} .rec-chart rect{fill:var(--accent)} .rec-chart .goal{stroke:#d97706;stroke-dasharray:4 3} .rec-chart .axis{stroke:var(--line)} .rec-chart text{font:10px var(--ui);fill:var(--muted)}
 table.rec input[type=date]{width:auto;padding:3px 6px} table.rec select{width:auto;padding:3px 4px}
 .role-tag{font:600 9px var(--ui);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:5px;vertical-align:1px}
 .st{font-size:10px;border-radius:4px;padding:0 5px;text-transform:uppercase;letter-spacing:.3px;font-weight:600}
@@ -2900,7 +2902,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <div class="scroller" id="scroller" tabindex="0" aria-label="Document page">
       <article class="page docbody" id="page">
         <aside class="margin" id="margin" aria-label="Margin notes"></aside>
-        <div class="tblbar hidden" id="tblBar" role="toolbar" aria-label="Table"><button data-t="row" title="Add a row below">+ Row</button><button data-t="col" title="Add a column to the right">+ Column</button><button data-t="delrow" title="Delete this row">− Row</button><button data-t="delcol" title="Delete this column">− Column</button><button data-t="head" title="Header row on or off">Header</button><button data-t="cred" title="Credit line and permission for this table">Credit…</button><button data-t="dlup" class="dl-only hidden" title="Redraw this table from its dataset">Update from data</button><button data-t="dlun" class="dl-only hidden" title="Keep the table as it is and stop following the dataset">Unlink</button><button data-t="del" class="danger" title="Delete the table">Delete</button></div>
+        <div class="tblbar hidden" id="tblBar" role="toolbar" aria-label="Table"><button data-t="row" title="Add a row below">+ Row</button><button data-t="col" title="Add a column to the right">+ Column</button><button data-t="delrow" title="Delete this row">− Row</button><button data-t="delcol" title="Delete this column">− Column</button><button data-t="head" title="Header row on or off">Header</button><button data-t="cred" title="Credit line and permission for this table">Credit…</button><button data-t="dlup" class="dl-only hidden" title="Redraw this table from its dataset">Update from data</button><button data-t="dlun" class="dl-only hidden" title="Keep the table as it is and stop following the dataset">Unlink</button><button data-t="del" class="danger" title="Delete the table">Delete</button><button data-t="more" aria-haspopup="menu" title="Align, merge, sort, style, a note, the caption">More ▾</button></div>
         <header class="title-block" id="titleBlock"></header>
         <div id="editor" contenteditable="true" spellcheck="true"></div>
         <aside class="tip-card hidden" id="tipCard" aria-label="Getting-started tips"></aside>
@@ -3458,6 +3460,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <div class="rec-stats" id="recStats"></div>
     <div id="recChart"></div>
     <p class="small muted">Words added per day, last 30 days. Pastes and imports of more than 250 words at once don’t count. Set a daily goal in Settings to track a streak.</p>
+    <h4>When and how you write</h4><div id="recPattern" class="rec-pattern"></div>
     <table class="audit rec"><thead><tr><th>Document</th><th>Status</th><th>Deadline</th><th>Words</th><th></th></tr></thead><tbody id="recDocs"></tbody></table>
   </div>
   <footer><button id="recClose" class="primary">Done</button></footer>

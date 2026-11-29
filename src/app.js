@@ -188,6 +188,10 @@ function normalize(p) {
   const pl = out.plan && typeof out.plan === 'object' ? out.plan : {};
   out.plan = { hoist: pl.hoist || '', items: Array.isArray(pl.items) ? pl.items.filter(i => i && i.id).map((i, k) => ({ id: i.id, parent: i.parent || '', order: typeof i.order === 'number' ? i.order : k, title: i.title || '', type: i.type in { section: 1, claim: 1, evidence: 1, counter: 1, question: 1, idea: 1 } ? i.type : 'section', synopsis: i.synopsis || '', status: i.status || '', target: +i.target || 0, notes: Array.isArray(i.notes) ? i.notes : [], sources: Array.isArray(i.sources) ? i.sources : [], docId: i.docId || '', collapsed: !!i.collapsed })) : [] };
   out.stats = out.stats && typeof out.stats === 'object' ? out.stats : {}; out.stats.days = out.stats.days || {}; out.stats.base = out.stats.base || {};
+  if (out.figByChapter !== true) delete out.figByChapter; // 3.0: Figure 2.3
+  { const H = out.stats.hours, S = out.stats.sess, n = v => Math.max(0, Math.min(1e6, Math.round(+v) || 0)); // 3.0 writing patterns, kept to numbers and dates
+    out.stats.hours = H && typeof H === 'object' && !Array.isArray(H) ? Object.fromEntries(Object.entries(H).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(v)).slice(-400).map(([k, v]) => [k, Array.from({ length: 24 }, (_, i) => n(v[i]))])) : {};
+    out.stats.sess = (Array.isArray(S) ? S : []).filter(x => x && typeof x === 'object' && !isNaN(new Date(x.s)) && !isNaN(new Date(x.e))).slice(-1500).map(x => ({ s: new Date(x.s).toISOString(), e: new Date(x.e).toISOString(), w: n(x.w), m: n(x.m) })); }
   const arr = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object' && x.id), hexOk = c => /^#[0-9a-f]{6}$/i.test(c || ''), dayOk = v => (/^\d{4}-\d\d-\d\d$/.test(v || '') ? v : '');
   const rstr = v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
   out.threads = arr(out.threads).map((t, i) => ({ id: String(t.id), name: rstr(t.name) || 'Thread', color: hexOk(t.color) ? t.color : TH_COLORS[i % TH_COLORS.length], note: rstr(t.note), hidden: !!t.hidden, created: rstr(t.created) || nowISO() }));
@@ -2544,7 +2548,7 @@ function buildExport(doc, mode = 'html', opt = {}) {
   if (doc.form === 'screenplay') spExportPrep(tmp);
   $$('.qlink', tmp).forEach(q => q.replaceWith(...q.childNodes));
   $$('[data-qn]', tmp).forEach(q => q.removeAttribute('data-qn'));
-  const figs = prepExportFigures(tmp); prepExportNavs(tmp); prepExportParaNums(tmp, mode, doc); prepExportXrefs(tmp, mode, doc); prepExportMath(tmp, opt.texMath ? 'substack' : mode); fillAbbreviations(tmp);
+  tmp.setAttribute('data-docid', doc.id); const figs = prepExportFigures(tmp); prepExportNavs(tmp); prepExportParaNums(tmp, mode, doc); prepExportXrefs(tmp, mode, doc); prepExportMath(tmp, opt.texMath ? 'substack' : mode); fillAbbreviations(tmp);
   const mgWant = doc.layout.marginalia || 'word';
   const mg = mgWant === 'page' && mode !== 'substack' ? collectMarginalia(tmp, mode) : [];
   if (mode !== 'docx' || mgWant !== 'word') $$('.cmt', tmp).forEach(c => c.replaceWith(...c.childNodes));
@@ -5005,6 +5009,15 @@ function trackWords() {
   const delta = now - base; if (!delta || delta > 250) return; // big jumps are pastes/imports, not writing
   const k = todayKey(), day = P.stats.days[k] || (P.stats.days[k] = { a: 0, n: 0 });
   if (delta > 0) day.a += delta; day.n += delta;
+  if (delta > 0) trackPattern(k, delta);
+}
+/* 3.0: when you write (words by hour) and in what sessions (ten quiet minutes end one); from here on, never back-filled */
+function trackPattern(k, delta) {
+  const now = new Date(), hrs = P.stats.hours || (P.stats.hours = {}), h = hrs[k] || (hrs[k] = Array(24).fill(0)); h[now.getHours()] += delta;
+  const S = P.stats.sess || (P.stats.sess = []), last = S[S.length - 1], min = Math.floor(now / 60000);
+  if (last && now - new Date(last.e) < 600000) { last.e = now.toISOString(); last.w += delta; if (last.lm !== min) { last.m = (last.m || 0) + 1; last.lm = min; } }
+  else { S.push({ s: now.toISOString(), e: now.toISOString(), w: delta, m: 1, lm: min }); if (S.length > 1500) S.splice(0, S.length - 1500); }
+  const keys = Object.keys(hrs); if (keys.length > 400) keys.sort().slice(0, keys.length - 400).forEach(x => delete hrs[x]);
 }
 function streak() {
   const goal = PREFS.dailyGoal || 1; let n = 0; const d = new Date();
@@ -5025,6 +5038,7 @@ function openRecord() {
   const today = days[29].a, week = days.slice(23).reduce((n, x) => n + x.a, 0), total = P.docs.reduce((n, d) => n + docWords(d), 0);
   $('#recStats').innerHTML = `<div><b>${today.toLocaleString()}</b><span>today${PREFS.dailyGoal ? ' / ' + PREFS.dailyGoal.toLocaleString() : ''}</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${week.toLocaleString()}</b><span>last 7 days</span></div><div><b>${total.toLocaleString()}</b><span>words in project</span></div>`;
   $('#recChart').innerHTML = svg;
+  $('#recPattern').innerHTML = patternsHTML();
   const ST = ['', 'idea', 'drafting', 'revising', 'final'];
   $('#recDocs').innerHTML = binderOrder().map(d => { const w = docWords(d); return `<tr data-d="${d.id}"><td>${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role}</span>` : ''}${esc(d.title || 'Untitled')}</td>
     <td><select data-r="status">${ST.map(s => `<option value="${s}" ${s === d.status ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></td>
@@ -5033,6 +5047,39 @@ function openRecord() {
 }
 $('#recDocs').addEventListener('change', e => { const tr = e.target.closest('tr'); const d = P.docs.find(x => x.id === tr.dataset.d); d[e.target.dataset.r] = e.target.value; markDirty(); renderDocList(); tr.lastElementChild.innerHTML = dueLabel(d); });
 $('#recClose').addEventListener('click', () => $('#recDlg').close());
+/* writing patterns (3.0): when you write, how long you keep at it, and what that means for the deadline */
+function patternData(now = new Date()) {
+  const key = d => todayKey(d), back = n => { const d = new Date(now); d.setDate(d.getDate() - n); return d; };
+  const H = P.stats.hours || {}, hours = Array(24).fill(0); for (let i = 0; i < 30; i++) { const h = H[key(back(i))]; if (h) h.forEach((v, j) => { hours[j] += v; }); }
+  const wd = Array(7).fill(0); for (let i = 0; i < 84; i++) { const d = back(i), a = (P.stats.days[key(d)] || {}).a || 0; wd[(d.getDay() + 6) % 7] += a / 12; }
+  const since = back(30), ss = (P.stats.sess || []).filter(x => new Date(x.s) >= since && x.w > 0), mins = x => Math.max(1, Math.round((new Date(x.e) - new Date(x.s)) / 60000) + 1);
+  const med = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const active = ss.reduce((n, x) => n + (x.m || 1), 0), words = ss.reduce((n, x) => n + x.w, 0);
+  const sum = (from, to) => { let n = 0; for (let i = from; i < to; i++) n += (P.stats.days[key(back(i))] || {}).a || 0; return n; };
+  const best = Object.entries(P.stats.days).reduce((b, [k, v]) => ((v.a || 0) > b.a ? { k, a: v.a } : b), { k: '', a: 0 });
+  let win = -1, winW = 0; for (let h = 0; h < 24; h++) { const w = hours[h] + hours[(h + 1) % 24]; if (w > winW) { winW = w; win = h; } }
+  const g = P.goal || {}, total = P.docs.reduce((n, d) => n + docWords(d), 0), pace = sum(0, 14) / 14;
+  let finish = null; if (g.target > total && pace > 0) { const d = new Date(now); d.setDate(d.getDate() + Math.ceil((g.target - total) / pace)); finish = d; }
+  return { hours, wd, sessions: ss.length, medMin: med(ss.map(mins)), medWords: med(ss.map(x => x.w)), perHour: active ? Math.round(words / active * 60) : 0, longest: ss.reduce((b, x) => (mins(x) > (b ? mins(b) : 0) ? x : b), null), longestMin: ss.length ? Math.max(...ss.map(mins)) : 0,
+    week: sum(0, 7), lastWeek: sum(7, 14), best, win: winW ? win : -1, winShare: hours.reduce((a, b) => a + b, 0) ? winW / hours.reduce((a, b) => a + b, 0) : 0, pace, total, target: g.target || 0, deadline: g.deadline || '', finish };
+}
+const hourName = h => (h % 12 || 12) + (h < 12 ? ' a.m.' : ' p.m.');
+function barsSVG(vals, labels, title, hi = new Set()) {
+  const W = 600, H = 90, n = vals.length, bw = W / n, max = Math.max(...vals, 1);
+  return `<svg viewBox="0 0 ${W} ${H + 18}" class="rec-chart" role="img" aria-label="${esc(title)}">${vals.map((v, i) => { const h = Math.round(v / max * H); return `<rect x="${(i * bw + 2).toFixed(1)}" y="${H - h}" width="${(bw - 4).toFixed(1)}" height="${Math.max(h, v ? 2 : 0)}" rx="2" class="${hi.has(i) ? 'hi' : ''}"><title>${esc(labels[i])}: ${nf(v)} words</title></rect>`; }).join('')}${labels.map((l, i) => (n <= 7 || i % 3 === 0) ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${H + 14}" text-anchor="middle">${esc(n <= 7 ? l : l.replace(/ ([ap])\.m\./, '$1'))}</text>` : '').join('')}</svg>`;
+}
+function patternsHTML() {
+  const p = patternData(), hrsTotal = p.hours.reduce((a, b) => a + b, 0);
+  const lines = [];
+  if (p.win >= 0) lines.push(`You write most between ${hourName(p.win)} and ${hourName((p.win + 2) % 24)}: ${Math.round(p.winShare * 100)}% of your words in the last 30 days.`);
+  if (p.sessions) lines.push(`${p.sessions} writing session${p.sessions === 1 ? '' : 's'} in 30 days; a typical one lasts ${Math.round(p.medMin)} minute${Math.round(p.medMin) === 1 ? '' : 's'} and adds ${nf(p.medWords)} words. When you’re typing, that’s about ${nf(p.perHour)} words an hour. The longest ran ${p.longestMin} minutes.`);
+  lines.push(`This week ${nf(p.week)} words; last week ${nf(p.lastWeek)}.${p.best.a ? ` Your best day: ${nf(p.best.a)} words, ${fmtDay(new Date(p.best.k + 'T12:00'))}.` : ''}`);
+  if (p.target) lines.push(p.total >= p.target ? `You’ve passed the project’s target of ${nf(p.target)} words.` : p.finish ? `At ${nf(p.pace)} words a day (your last two weeks), you’d reach ${nf(p.target)} words around ${fmtDay(p.finish)}${p.deadline ? `; the deadline is ${fmtDay(new Date(p.deadline + 'T12:00'))}` : ''}.` : `No words in the last two weeks to measure a pace by.`);
+  const hi = new Set(p.win >= 0 ? [p.win, (p.win + 1) % 24] : []), WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return `<ul class="rec-lines">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` +
+    (hrsTotal ? `<h5>By hour of the day, last 30 days</h5>${barsSVG(p.hours, p.hours.map((_, h) => hourName(h)), 'Words by hour of the day, last 30 days', hi)}` : `<p class="small muted">The hours you write at, and your sessions, show here after a few days of writing in this version.</p>`) +
+    `<h5>By day of the week, average over 12 weeks</h5>${barsSVG(p.wd.map(Math.round), WD, 'Average words by day of the week, last 12 weeks', new Set([p.wd.indexOf(Math.max(...p.wd))].filter(i => p.wd[i] > 0)))}`;
+}
 $('#btnRecord').addEventListener('click', openRecord);
 
 /* ---------- interviews & transcripts ---------- */
@@ -7380,11 +7427,26 @@ async function dataURLToAsset(src, name = '') { // pasted or imported data: imag
   try { const r = await normalizeImage(src, mime, src.length * 0.75); return addAsset(r.data, name, r.w, r.h); } catch (e) { return ''; }
 }
 const figHTML = (id, cap = '') => `<figure class="fig" data-size="full" contenteditable="false"><img data-asset="${id}" alt=""><figcaption contenteditable="true">${cap ? esc(cap) : '<br>'}</figcaption></figure>`;
+/* figure labels (3.0): Figure, Map, Chart, Diagram, Photo, Plate, Illustration or Exhibit (tables: Table or Exhibit),
+   each numbered in its own sequence, and by chapter if the project asks (Figure 2.3). Every place that names a
+   figure (the editor, exports, cross-references, lists of figures, the permissions log) asks here. */
+const FIG_WORDS = ['Figure', 'Map', 'Chart', 'Diagram', 'Photo', 'Plate', 'Illustration', 'Exhibit'], TBL_WORDS = ['Table', 'Exhibit'];
+const figWord = fig => { const ok = fig.classList.contains('tbl') ? TBL_WORDS : FIG_WORDS, w = fig.getAttribute('data-label'); return ok.includes(w) ? w : ok[0]; };
+function figNumbers(root, docId) {
+  docId = docId || (root === editor ? curDocId : (root.getAttribute && root.getAttribute('data-docid')) || '');
+  const byCh = !!(P && P.figByChapter), out = new Map(); let cnt = {}, ch = docId ? xrChapterNo(docId) : 0;
+  root.querySelectorAll('figure:not(.av), h1.chapter-title[data-doc], .bk-sec[data-doc]').forEach(el => {
+    if (el.nodeName !== 'FIGURE') { const c = xrChapterNo(el.getAttribute('data-doc')); if (byCh && c !== ch) cnt = {}; ch = c; return; }
+    const w = figWord(el); cnt[w] = (cnt[w] || 0) + 1; const num = (byCh && ch ? ch + '.' : '') + cnt[w];
+    out.set(el, { word: w, n: cnt[w], num, label: `${w} ${num}.` });
+  });
+  return out;
+}
 function renumberFigures(root = editor) {
-  let f = 0, t = 0;
+  const nums = figNumbers(root);
   $$('figure:not(.av)', root).forEach(fig => {
     const cap = fig.querySelector(':scope > figcaption'); if (!cap) return;
-    const lab = fig.classList.contains('tbl') ? 'Table ' + (++t) + '.' : 'Figure ' + (++f) + '.';
+    const lab = nums.get(fig).label;
     if (cap.getAttribute('data-cp-n') !== lab) cap.setAttribute('data-cp-n', lab);
   });
   numberEquations(root);
@@ -7443,6 +7505,8 @@ function selCell() { const s = getSelection(); if (!s.rangeCount) return null; l
 function caretInto(el, end = false) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(!end); const s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange(); }
 function tableOp(op) {
   const cell = selCell(); if (!cell) return;
+  if (op === 'more') { tblMore(cell); return; }
+  if (/^(row|col|delrow|delcol)$/.test(op) && [...cell.closest('table').querySelectorAll('td,th')].some(c => c.colSpan > 1 || c.rowSpan > 1)) { toast('This table has merged cells. Split them first (More → Split cell), then add or remove rows and columns.'); return; }
   const tr = cell.parentElement, table = cell.closest('table'), fig = table.closest('figure') || table, idx = cell.cellIndex;
   const blank = tag => { const c = document.createElement(tag); c.innerHTML = '<br>'; return c; };
   if (op === 'dlun') { dlUnlink(fig); tblBar.classList.add('hidden'); return; }
@@ -7458,6 +7522,55 @@ function tableOp(op) {
   }
   if (op === 'del') { const after = fig.nextElementSibling; fig.remove(); if (after) caretInto(after); }
   tblBar.classList.add('hidden'); onEdit(); renumberFigures(); placeTblBar();
+}
+function figCapMove(fig) { const cap = fig.querySelector(':scope > figcaption'); if (!cap) return; if (cap === fig.firstElementChild) fig.append(cap); else fig.prepend(cap); renumberFigures(); onEdit(); }
+function figByChapter(on) { if (on) P.figByChapter = true; else delete P.figByChapter; XR_CACHE.clear(); renumberFigures(); refreshXrefs(); markDirty(); toast(on ? 'Figures and tables are numbered by chapter: Figure 2.1, Table 3.2.' : 'Figures and tables are numbered straight through again.'); }
+/* tables (3.0): column alignment, merged and split cells, sorting, a style, and a note under the table */
+function tblGrid(table) { // the table as rows of columns, a merged cell filling every place it covers
+  const g = []; [...table.rows].forEach((tr, r) => { g[r] = g[r] || []; let c = 0; [...tr.cells].forEach(cell => { while (g[r][c]) c++; for (let i = 0; i < cell.rowSpan; i++) for (let j = 0; j < cell.colSpan; j++) (g[r + i] = g[r + i] || [])[c + j] = cell; c += cell.colSpan; }); }); return g;
+}
+const tblPos = (g, cell) => { for (let r = 0; r < g.length; r++) { const c = g[r].indexOf(cell); if (c >= 0) return { r, c }; } return null; };
+const TB_STYLES = [['', 'Grid'], ['tb-lines', 'Lines (rules above, below and under the header)'], ['tb-plain', 'Plain (no lines)'], ['tb-striped', 'Striped rows']];
+function tblMore(cell) {
+  closePop(); const table = cell.closest('table'), fig = table.closest('figure'), b = $('[data-t=more]', tblBar).getBoundingClientRect();
+  const spans = cell.colSpan > 1 || cell.rowSpan > 1, note = fig && fig.querySelector(':scope > p.tbl-note'), cur = (TB_STYLES.find(([c]) => c && table.classList.contains(c)) || TB_STYLES[0])[0];
+  popEl = document.createElement('div'); popEl.className = 'pop tbl-more'; popEl.setAttribute('role', 'menu');
+  popEl.innerHTML = `<div class="small muted">This column</div><div class="pbtns">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, l]) => `<button data-m="align" data-v="${v}">${l}</button>`).join('')}<button data-m="sort" data-v="asc">Sort A→Z</button><button data-m="sort" data-v="desc">Sort Z→A</button></div>
+    <div class="small muted">This cell</div><div class="pbtns"><button data-m="mright">Merge right</button><button data-m="mdown">Merge down</button>${spans ? '<button data-m="split">Split cell</button>' : ''}</div>
+    <div class="small muted">Look</div><div class="pbtns">${TB_STYLES.map(([c, l]) => `<button data-m="style" data-v="${c}" class="${c === cur ? 'primary' : ''}" title="${esc(l)}">${esc(l.split(' (')[0])}</button>`).join('')}</div>
+    ${fig ? `<div class="small muted">Table</div><div class="pbtns"><button data-m="note">${note ? 'Remove the note' : 'Note under the table'}</button><button data-m="capos">Caption ${fig.querySelector(':scope > figcaption') === fig.firstElementChild ? 'below' : 'above'}</button>${TBL_WORDS.map(w => `<button data-m="lab" data-v="${w}" class="${w === figWord(fig) ? 'primary' : ''}">${w}</button>`).join('')}<button data-m="bych" class="${P.figByChapter ? 'primary' : ''}">Number by chapter</button></div>` : ''}`;
+  document.body.append(popEl);
+  popEl.style.left = Math.max(8, Math.min(innerWidth - popEl.offsetWidth - 8, b.left)) + 'px'; popEl.style.top = Math.min(innerHeight - popEl.offsetHeight - 8, b.bottom + 6) + 'px';
+  popEl.addEventListener('mousedown', e => e.preventDefault());
+  popEl.addEventListener('click', e => { const x = e.target.closest('[data-m]'); if (!x) return; closePop(); tblDo(cell, x.dataset.m, x.dataset.v); });
+}
+function tblDo(cell, m, v) {
+  const table = cell.closest('table'), fig = table.closest('figure'), g = tblGrid(table), pos = tblPos(g, cell); if (!pos) return;
+  const blank = tag => { const c = document.createElement(tag); c.innerHTML = '<br>'; return c; }, hasSpans = [...table.querySelectorAll('td,th')].some(c => c.colSpan > 1 || c.rowSpan > 1);
+  const join = (a, z) => { if (z.textContent.trim() || z.querySelector('img,.cite,.fn')) { if (a.textContent.trim()) a.append(document.createElement('br')); a.append(...z.childNodes); } };
+  if (m === 'align') g.forEach(row => { const c = row[pos.c]; if (c && tblPos(g, c).c === pos.c) { if (v === 'left') c.style.removeProperty('text-align'); else c.style.textAlign = v; if (!c.getAttribute('style')) c.removeAttribute('style'); } });
+  if (m === 'mright') { const z = g[pos.r][pos.c + cell.colSpan], zp = z && tblPos(g, z); if (!z || zp.r !== pos.r || z.rowSpan !== cell.rowSpan || z.parentElement !== cell.parentElement) { toast('There’s no cell of the same height to the right to merge with.'); return; } join(cell, z); cell.colSpan += z.colSpan; z.remove(); }
+  if (m === 'mdown') { const row = g[pos.r + cell.rowSpan], z = row && row[pos.c], zp = z && tblPos(g, z); if (!z || zp.c !== pos.c || z.colSpan !== cell.colSpan || z.parentElement.parentElement !== cell.parentElement.parentElement) { toast('There’s no cell of the same width below to merge with.'); return; } join(cell, z); cell.rowSpan += z.rowSpan; z.remove(); }
+  if (m === 'split') {
+    const tag = cell.nodeName.toLowerCase();
+    for (let i = 1; i < cell.colSpan; i++) cell.after(blank(tag));
+    for (let r = pos.r + 1; r < pos.r + cell.rowSpan; r++) { const tr = table.rows[r]; if (!tr) continue; const after = [...tr.cells].find(c => tblPos(g, c).c > pos.c); for (let i = 0; i < cell.colSpan; i++) tr.insertBefore(blank(tag), after || null); }
+    cell.colSpan = 1; cell.rowSpan = 1; cell.removeAttribute('colspan'); cell.removeAttribute('rowspan');
+  }
+  if (m === 'sort') {
+    if (hasSpans) { toast('Split the merged cells first, then sort.'); return; }
+    const body = [...table.rows].filter(tr => tr.parentElement.nodeName !== 'THEAD' && !(tr === table.rows[0] && !table.tHead && [...tr.cells].every(c => c.nodeName === 'TH')));
+    const txt = tr => (tr.cells[pos.c] ? tr.cells[pos.c].textContent : '').trim(), num = t => parseFloat(t.replace(/[,$£€%\s]/g, '').replace(/^\((.*)\)$/, '-$1'));
+    const numeric = body.every(tr => !txt(tr) || /^[-+]?[($£€]?[\d,]*\.?\d+%?\)?$/.test(txt(tr).replace(/\s/g, '')));
+    const sorted = body.slice().sort((a, b) => { const x = txt(a), y = txt(b); if (!x !== !y) return !x ? 1 : -1; const d = numeric ? num(x) - num(y) : x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }); return v === 'desc' ? -d : d; });
+    const host = body[0] && body[0].parentElement; if (host) sorted.forEach(tr => host.append(tr));
+  }
+  if (m === 'style') { TB_STYLES.forEach(([c]) => c && table.classList.remove(c)); if (v) table.classList.add(v); if (!table.className) table.removeAttribute('class'); }
+  if (m === 'note' && fig) { const n = fig.querySelector(':scope > p.tbl-note'); if (n) n.remove(); else { const p = document.createElement('p'); p.className = 'tbl-note'; p.innerHTML = '<i>Note.</i> '; table.after(p); caretInto(p, true); } }
+  if (m === 'capos' && fig) { figCapMove(fig); return; }
+  if (m === 'lab' && fig) { if (v === 'Table') fig.removeAttribute('data-label'); else fig.setAttribute('data-label', v); }
+  if (m === 'bych') { figByChapter(!P.figByChapter); return; }
+  renumberFigures(); onEdit(); placeTblBar();
 }
 const tblBar = $('#tblBar');
 tblBar.addEventListener('mousedown', e => e.preventDefault());
@@ -7507,7 +7620,7 @@ editor.addEventListener('click', e => {
   const sz = fig.dataset.size || 'full';
   const spec = (P.assets[img.dataset.asset] || {}).spec;
   const specLabel = spec ? { chart: 'chart', map: 'map', timeline: 'timeline', network: 'relationship map' }[spec.type] : '';
-  popEl.innerHTML = `${fig.dataset.sketch ? '<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="sketch">Edit sketch…</button></div>' : ''}${spec ? `<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="spec">Edit ${specLabel}…</button></div>` : ''}<div class="small muted" style="margin-bottom:6px">Figure size</div><div class="pbtns" style="margin-bottom:8px">${[['full', 'Full width'], ['large', 'Large'], ['half', 'Half']].map(([k, l]) => `<button data-a="sz" data-v="${k}" class="${k === sz ? 'primary' : ''}">${l}</button>`).join('')}</div><div class="pbtns"><button data-a="alt">Alt text…</button><button data-a="cred">Credit &amp; permission…</button><button data-a="rep">Replace image…</button><button class="danger" data-a="del">Remove</button></div>`;
+  popEl.innerHTML = `${fig.dataset.sketch ? '<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="sketch">Edit sketch…</button></div>' : ''}${spec ? `<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="spec">Edit ${specLabel}…</button></div>` : ''}<div class="small muted" style="margin-bottom:6px">Figure size</div><div class="pbtns" style="margin-bottom:8px">${[['full', 'Full width'], ['large', 'Large'], ['half', 'Half']].map(([k, l]) => `<button data-a="sz" data-v="${k}" class="${k === sz ? 'primary' : ''}">${l}</button>`).join('')}</div><div class="small muted" style="margin-bottom:6px">Label</div><div class="pbtns" style="margin-bottom:8px">${FIG_WORDS.map(w => `<button data-a="lab" data-v="${w}" class="${w === figWord(fig) ? 'primary' : ''}">${w}</button>`).join('')}</div><div class="pbtns" style="margin-bottom:8px"><button data-a="capos">Caption ${fig.querySelector(':scope > figcaption') === fig.firstElementChild ? 'below' : 'above'}</button><button data-a="bych" class="${P.figByChapter ? 'primary' : ''}" title="For the whole project">Number by chapter (2.1, 2.2)</button></div><div class="pbtns"><button data-a="alt">Alt text…</button><button data-a="cred">Credit &amp; permission…</button><button data-a="rep">Replace image…</button><button class="danger" data-a="del">Remove</button></div>`;
   document.body.appendChild(popEl);
   popEl.style.left = Math.max(8, Math.min(innerWidth - popEl.offsetWidth - 8, r.left + r.width / 2 - popEl.offsetWidth / 2)) + 'px';
   popEl.style.top = Math.max(8, Math.min(innerHeight - popEl.offsetHeight - 8, r.top + 12)) + 'px';
@@ -7520,6 +7633,9 @@ editor.addEventListener('click', e => {
     if (a === 'rep') { figReplace = fig; $('#fileFigure').click(); }
     if (a === 'cred') openCredit(fig);
     if (a === 'del') { const nx = fig.nextElementSibling; fig.remove(); if (nx) caretInto(nx); onEdit(); renumberFigures(); }
+    if (a === 'lab') { if (b.dataset.v === 'Figure') fig.removeAttribute('data-label'); else fig.setAttribute('data-label', b.dataset.v); renumberFigures(); onEdit(); }
+    if (a === 'capos') { figCapMove(fig); }
+    if (a === 'bych') { figByChapter(!P.figByChapter); }
   });
 });
 
@@ -7551,7 +7667,7 @@ async function adoptInlineImages(root = editor) {
 
 /* ---------- export helpers ---------- */
 function prepExportFigures(tmp) {
-  let f = 0, t = 0; const list = [];
+  let f = 0, t = 0; const list = [], nums = figNumbers(tmp);
   $$('figure.av', tmp).forEach(f => f.removeAttribute('contenteditable'));
   $$('figure:not(.av)', tmp).forEach(fig => {
     fig.removeAttribute('contenteditable');
@@ -7559,7 +7675,7 @@ function prepExportFigures(tmp) {
     let cap = fig.querySelector(':scope > figcaption');
     if (!cap) { cap = document.createElement('figcaption'); isT ? fig.prepend(cap) : fig.append(cap); }
     cap.removeAttribute('contenteditable');
-    const n = isT ? ++t : ++f, label = (isT ? 'Table ' : 'Figure ') + n + '.';
+    const n = isT ? ++t : ++f, label = nums.get(fig).label;
     fig.id = (isT ? 'tbl-' : 'fig-') + n;
     const clean = cap.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt', clean).forEach(x => x.remove());
     const text = clean.textContent.replace(/\s+/g, ' ').trim();
@@ -7860,14 +7976,14 @@ function permRows() {
   syncEditor(); const rows = [];
   binderOrder().forEach(d => {
     const root = d.id === curDocId ? editor : new DOMParser().parseFromString('<body>' + d.html + '</body>', 'text/html').body;
-    let f = 0, t = 0;
+    let f = 0, t = 0; const nums = figNumbers(root, d.id);
     $$('figure:not(.av)', root).forEach((fig, i) => {
       const isT = fig.classList.contains('tbl'), cap = fig.querySelector(':scope > figcaption'); if (!cap) return;
       const n = isT ? ++t : ++f, c = cap.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt,.xref', c).forEach(x => x.remove());
       const img = fig.querySelector('img[data-asset]'), a = img && P.assets[img.dataset.asset], made = !!(a && a.spec) || !!fig.getAttribute('data-dl');
       let rights = fig.getAttribute('data-rights') || '';
       const status = rights ? (RIGHTS.find(r => r[0] === rights) || ['', rights])[1] : made ? 'Made in Anabasis' : isT ? 'Not set' : 'Not set: check';
-      rows.push({ docId: d.id, doc: d.title || 'Untitled', i, label: (isT ? 'Table ' : 'Figure ') + n, caption: c.textContent.replace(/\s+/g, ' ').trim(), credit: fig.getAttribute('data-credit') || '', rights, status, holder: fig.getAttribute('data-holder') || '', note: fig.getAttribute('data-rnote') || '', todo: RIGHTS_TODO.has(rights) || (!rights && !made && !isT) });
+      rows.push({ docId: d.id, doc: d.title || 'Untitled', i, label: nums.get(fig).label.replace(/\.$/, ''), caption: c.textContent.replace(/\s+/g, ' ').trim(), credit: fig.getAttribute('data-credit') || '', rights, status, holder: fig.getAttribute('data-holder') || '', note: fig.getAttribute('data-rnote') || '', todo: RIGHTS_TODO.has(rights) || (!rights && !made && !isT) });
     });
   });
   return rows;
@@ -8123,25 +8239,25 @@ $('#btnLinks').addEventListener('click', openLinks);
    ================================================================ */
 const XR_SEL = 'figure:not(.av), p.eq.num, h1, h2, h3';
 const XR_WORD = { figure: 'Figure', table: 'Table', equation: 'Equation', doc: 'Chapter' };
-function xrScan(root) { // targets in a document, numbered as the editor numbers them
-  let f = 0, t = 0, q = 0; const out = [];
+function xrScan(root, docId) { // targets in a document, numbered as the editor numbers them
+  let q = 0; const out = [], nums = figNumbers(root, docId);
   root.querySelectorAll(XR_SEL).forEach((el, i) => {
     let kind, n = 0, text = '';
     if (el.nodeName === 'FIGURE') {
       const cap = el.querySelector(':scope > figcaption'); if (!cap) return;
       const c = cap.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt,.xref', c).forEach(x => x.remove()); text = c.textContent.replace(/\s+/g, ' ').trim();
-      if (el.classList.contains('tbl')) { kind = 'table'; n = ++t; } else { kind = 'figure'; n = ++f; }
+      kind = el.classList.contains('tbl') ? 'table' : 'figure'; const fn = nums.get(el); n = fn ? fn.num : 0; var word = fn ? fn.word : '';
     } else if (el.nodeName === 'P') { kind = 'equation'; n = ++q; text = el.getAttribute('data-tex') || ''; }
     else { const c = el.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt,.xref', c).forEach(x => x.remove()); text = c.textContent.replace(/\s+/g, ' ').trim(); if (!text) return; kind = 'heading'; }
-    out.push({ el, i, kind, n, text, xid: el.getAttribute('data-xid') || '' });
+    out.push({ el, i, kind, n, text, xid: el.getAttribute('data-xid') || '', ...(el.nodeName === 'FIGURE' && word ? { word } : {}) });
   });
   return out;
 }
 const XR_CACHE = new Map(); // doc id → { html, list } for documents not open
 function xrDocTargets(d) {
-  if (d.id === curDocId && !POPOUT) return xrScan(editor);
+  if (d.id === curDocId && !POPOUT) return xrScan(editor, d.id);
   const c = XR_CACHE.get(d.id); if (c && c.html === d.html) return c.list;
-  const list = xrScan(new DOMParser().parseFromString('<body>' + (d.html || '') + '</body>', 'text/html').body).map(x => Object.assign(x, { el: null }));
+  const list = xrScan(new DOMParser().parseFromString('<body>' + (d.html || '') + '</body>', 'text/html').body, d.id).map(x => Object.assign(x, { el: null }));
   XR_CACHE.set(d.id, { html: d.html, list }); return list;
 }
 function xrChapterNo(id) { const body = binderOrder().filter(d => (d.role || 'body') === 'body'); const k = body.findIndex(d => d.id === id); return k < 0 ? 0 : k + 1; }
@@ -8157,7 +8273,7 @@ function xrText(t, form) {
   if (t.kind === 'doc' && (form === 'title' || !t.n)) return `“${t.text}”`;
   const num = t.kind === 'equation' ? `(${t.n})` : String(t.n);
   if (form === 'num') return num;
-  const w = XR_WORD[t.kind]; return (form === 'lower' ? w.toLowerCase() : w) + ' ' + num;
+  const w = t.word || XR_WORD[t.kind]; return (form === 'lower' ? w.toLowerCase() : w) + ' ' + num;
 }
 /* keep every reference in the open document saying the right thing */
 function refreshXrefs(root = editor) {
@@ -8636,7 +8752,15 @@ function figureToDocx(fig, ctx, runs, trimRuns) {
   const D = docx, out = [], isT = fig.classList.contains('tbl');
   const cap = fig.querySelector(':scope > figcaption');
   const capPara = keepNext => { if (!cap) return null; const c = cap.cloneNode(true); $$('.fig-n', c).forEach(s => { const b = document.createElement('strong'); b.textContent = s.textContent; s.replaceWith(b); }); return new D.Paragraph({ children: [...docxMark(fig), ...runs(trimRuns(c), {}, Math.max(16, ctx.size - 2))], alignment: isT ? D.AlignmentType.LEFT : D.AlignmentType.CENTER, keepNext, spacing: { before: isT ? 200 : 60, after: isT ? 80 : 240, line: 260 } }); };
-  if (isT) { const p = capPara(true); if (p) out.push(p); const t = fig.querySelector('table'); if (t) out.push(tableToDocx(t, ctx, runs, trimRuns)); out.push(new D.Paragraph({ spacing: { after: 120 }, children: [] })); return out; }
+  if (isT) {
+    const below = cap && cap !== fig.firstElementChild, p = capPara(!below); if (p && !below) out.push(p);
+    const t = fig.querySelector('table'); if (t) out.push(tableToDocx(t, ctx, runs, trimRuns));
+    $$(':scope > p.tbl-note', fig).forEach(n => out.push(new D.Paragraph({ children: runs(trimRuns(n), {}, Math.max(16, ctx.size - 4)), spacing: { before: 60, after: 0, line: 240 } })));
+    if (p && below) out.push(p);
+    out.push(new D.Paragraph({ spacing: { after: 120 }, children: [] })); return out;
+  }
+  const capFirst = cap && cap === fig.firstElementChild; // a caption set above the picture
+  if (capFirst) { const p = capPara(true); if (p) out.push(p); }
   $$('img', fig).forEach(img => {
     const p = dataURLParts(img.getAttribute('src')); if (!p) return;
     const type = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/bmp': 'bmp' }[p.mime]; if (!type) return;
@@ -8644,23 +8768,27 @@ function figureToDocx(fig, ctx, runs, trimRuns) {
     const W = Math.min(max, a.w || max), H = Math.round(W * ((a.h || 3) / (a.w || 4)));
     out.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, keepNext: true, spacing: { before: 200, after: 60 }, children: [new D.ImageRun({ type, data: p.bytes, transformation: { width: W, height: H }, altText: { name: 'figure', title: (cap && cap.textContent.trim().slice(0, 80)) || 'Figure', description: img.alt || (cap ? cap.textContent.trim() : '') } })] }));
   });
-  const p = capPara(false); if (p) out.push(p);
+  if (!capFirst) { const p = capPara(false); if (p) out.push(p); }
   return out;
 }
 function tableToDocx(t, ctx, runs, trimRuns) {
   const D = docx, rows = [...t.rows];
   const cols = Math.max(1, ...rows.map(r => [...r.cells].reduce((n, c) => n + (c.colSpan || 1), 0)));
   const total = 9360, cw = Math.floor(total / cols);
+  const none = { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, rule = sz => ({ style: D.BorderStyle.SINGLE, size: sz, color: '000000' });
+  const look = t.classList.contains('tb-lines') ? 'lines' : t.classList.contains('tb-plain') ? 'plain' : t.classList.contains('tb-striped') ? 'striped' : '';
+  const borders = look === 'lines' ? { top: rule(12), bottom: rule(12), left: none, right: none, insideHorizontal: none, insideVertical: none } : look === 'plain' ? { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none } : undefined;
   return new D.Table({
-    width: { size: total, type: D.WidthType.DXA }, columnWidths: Array(cols).fill(cw),
+    width: { size: total, type: D.WidthType.DXA }, columnWidths: Array(cols).fill(cw), ...(borders ? { borders } : {}),
     rows: rows.map(tr => new D.TableRow({
       tableHeader: tr.parentElement.nodeName === 'THEAD',
       children: [...tr.cells].map(c => new D.TableCell({
         columnSpan: c.colSpan > 1 ? c.colSpan : undefined, rowSpan: c.rowSpan > 1 ? c.rowSpan : undefined,
         width: { size: cw * (c.colSpan || 1), type: D.WidthType.DXA },
-        shading: c.nodeName === 'TH' ? { fill: 'EDEDED', type: D.ShadingType.CLEAR, color: 'auto' } : undefined,
+        shading: c.nodeName === 'TH' && look !== 'lines' && look !== 'plain' ? { fill: 'EDEDED', type: D.ShadingType.CLEAR, color: 'auto' } : look === 'striped' && rows.indexOf(tr) % 2 === 0 && c.nodeName !== 'TH' ? { fill: 'F3F3F3', type: D.ShadingType.CLEAR, color: 'auto' } : undefined,
+        ...(look === 'lines' && (c.nodeName === 'TH' || tr.parentElement.nodeName === 'THEAD') ? { borders: { bottom: rule(6) } } : {}),
         margins: { top: 60, bottom: 60, left: 100, right: 100 },
-        children: [new D.Paragraph({ children: runs(trimRuns(c), c.nodeName === 'TH' ? { b: true } : {}, Math.max(16, ctx.size - 2)), spacing: { line: 240, after: 0 } })],
+        children: [new D.Paragraph({ children: runs(trimRuns(c), c.nodeName === 'TH' ? { b: true } : {}, Math.max(16, ctx.size - 2)), spacing: { line: 240, after: 0 }, alignment: { center: D.AlignmentType.CENTER, right: D.AlignmentType.RIGHT }[c.style && c.style.textAlign] })],
       })),
     })),
   });
@@ -11001,6 +11129,8 @@ const WHATS_NEW = {
     'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
     'Research: the station shows where the research stands, from question to draft, and the next step; Connections draws your notes and sources as a graph of what links to what; and a key to research abbreviations (cf., ibid., s.v., fl. and forty more) says what each means and inserts it.',
     'Note text on a citation can now go before the citation (“On the route, see Xenophon…”) as well as after it.',
+    'Tables: align a column, merge and split cells, sort by a column (numbers as numbers), choose a look (grid, lines, plain, striped) and add a note under the table, from More in the table bar. Captions: label a figure Map, Chart, Photo, Plate, Exhibit and more, each numbered on its own; put the caption above or below; number by chapter (Figure 2.3).',
+    'The writing record shows when you write most, how long your sessions run, your pace while typing, and when you’d reach the project’s target at your recent pace.',
     'Quick print (Export menu, or ⌘/Ctrl Alt P): the selection, margin notes, an earlier draft, notes as a list or as index cards, sources as a reading list or annotated bibliography, the plan, the research log, known and unknown, or the scratch pad, to paper or PDF.',
     'Help has six walkthroughs on the real buttons: start a project, cite a source, check your claims, work with a co-author, finish a manuscript, keep your work safe.',
     'The research journal has a Known and unknown section: what you know (and how), what you only think, and what you don’t know yet. Change something’s state as you learn, and Anabasis dates it, logs it, and counts what you learned this week.',
@@ -17189,11 +17319,11 @@ function navEntries(root, kind, depth = 3) {
     let q = 0;
     return $$('p.eq.num', root).map(p => ({ el: p, lv: 1, label: `(${++q})`, text: p.getAttribute('data-tex') || '' }));
   }
-  let f = 0, t = 0; const out = [];
+  const out = [], nums = figNumbers(root);
   $$('figure:not(.av)', root).forEach(fig => {
-    const isT = fig.classList.contains('tbl'), n = isT ? ++t : ++f;
+    const isT = fig.classList.contains('tbl');
     if ((kind === 'fig' && isT) || (kind === 'tbl' && !isT)) return;
-    out.push({ el: fig, lv: 1, isT, label: (isT ? 'Table ' : 'Figure ') + n + '.', text: capText(fig.querySelector(':scope > figcaption')) });
+    out.push({ el: fig, lv: 1, isT, label: nums.get(fig).label, text: capText(fig.querySelector(':scope > figcaption')) });
   });
   return out;
 }
