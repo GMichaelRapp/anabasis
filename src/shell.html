@@ -474,6 +474,7 @@ ul.cols2{columns:2;padding-left:18px}
 .scr-row{display:grid;grid-template-columns:2.4em 1fr auto auto;gap:10px;align-items:baseline;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
 .scr-row:hover,.scr-row:focus-visible{background:var(--line2)}.scr-n{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}.scr-h{font-family:"Courier Prime",Courier,monospace;font-weight:700;font-size:13px}
 .scr-t{font-variant-numeric:tabular-nums;white-space:nowrap}.scr-make{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
+.bk-h{margin:18px 0 4px}
 .usage-text{max-height:46vh;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0 10px}
 .rec-chart{width:100%;height:auto;stroke:none} .rec-chart rect{fill:var(--accent)} .rec-chart .goal{stroke:#d97706;stroke-dasharray:4 3} .rec-chart .axis{stroke:var(--line)} .rec-chart text{font:10px var(--ui);fill:var(--muted)}
 table.rec input[type=date]{width:auto;padding:3px 6px} table.rec select{width:auto;padding:3px 4px}
@@ -3862,6 +3863,12 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <p class="small muted" style="margin-top:0">A checkpoint is a copy of the whole project (every document, note and source) that you can compare against or go back to. Checkpoints are kept in this browser; download one to keep it elsewhere.</p>
     <div class="cp-new"><input id="cpName" placeholder="Checkpoint name"><input id="cpNote" placeholder="Note (optional): what this moment is"><button id="cpSave" class="primary">Save checkpoint</button></div>
     <ul class="cp-list" id="cpList"></ul>
+    <h4 class="bk-h">Automatic backups</h4>
+    <p class="small muted" style="margin-top:0">While you work, Anabasis keeps a copy of the whole project when you start and every half hour after: the last 12, and the first of each day for a week. They stay in this browser, locked if the project is. <label class="inline"><input type="checkbox" id="bkOn"> Keep automatic backups</label></p>
+    <ul class="cp-list" id="bkList"></ul>
+    <h4 class="bk-h">Backup folder</h4>
+    <p class="small muted" style="margin-top:0" id="bkDirNote">Each time you choose Save, a dated copy also goes to a folder you pick: a USB drive, an external disk, or a folder your cloud service syncs. The last 10 are kept there. In Chrome and Edge.</p>
+    <div class="row"><button id="bkDir">Choose a backup folder…</button><span class="small" id="bkDirName"></span><button id="bkDirOff" class="ghost small hidden">Stop</button></div>
   </div>
   <footer><button id="cpClose">Done</button></footer>
 </div></dialog>
