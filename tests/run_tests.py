@@ -80,6 +80,7 @@ SUITES = {
     't74': '3.0 usage summary: tools counted on this device, the whole summary shown first, counts only (nothing you wrote, even from a hostile project), GitHub or copy, clear, turn off',
     't75': '3.0 matter, second round: the annotated bibliography option (current as annotations change, grouped, in Word), half title, copyright page, note on usage, pull quote, section break, colophon',
     't76': '3.0 Explain it plainly (the Feynman test): the plain-language check, gaps into Known and unknown, dated attempts, the document, saved with the project, hostile values',
+    't77': '3.0 About this copy and Check a copy: official addresses and look-alikes, the badge, a file checked against the releases on GitHub (match, changed, older, unreachable, offline, hostile answers)',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
