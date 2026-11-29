@@ -569,12 +569,17 @@ function previewBib(style, id) {
 }
 
 /* ---------------- markers ---------------- */
-function citeHTML(items, note = '') {
-  return `<span class="cite" contenteditable="false" data-items="${esc(JSON.stringify(items))}"${note && note.trim() ? ` data-cnote="${esc(note.trim())}"` : ''}>[cite]</span>`;
+function citeHTML(items, note = '', pos = '') {
+  return `<span class="cite" contenteditable="false" data-items="${esc(JSON.stringify(items))}"${note && note.trim() ? ` data-cnote="${esc(note.trim())}"${pos === 'before' ? ' data-cnpos="before"' : ''}` : ''}>[cite]</span>`;
 }
 /* Your own words after a citation, in the same note: "Xenophon, Anabasis, IV.7. Dakyns places it farther east." */
-function withCommentary(html, note) {
+function withCommentary(html, note, pos = 'after') {
   note = String(note || '').trim(); if (!note) return html;
+  if (pos === 'before') { // "On the route, see Xenophon, Anabasis, IV.7." or "Dakyns disagrees. Xenophon, Anabasis, IV.7."
+    if (!htmlToText(html || '').trim()) return inlineMd(note);
+    const sep = /[.!?:;,]["”’)\]]*$/.test(note) || /\b(see|see also|cf\.?|compare|in|on|from|following|quoted in|cited in)$/i.test(note) ? ' ' : '. ';
+    return inlineMd(note) + sep + (html || '');
+  }
   const t = htmlToText(html || '').trim(), sep = !t ? '' : /[.!?:;]["”’)\]]*$/.test(t) ? ' ' : '. ';
   return (html || '') + sep + inlineMd(note);
 }
@@ -590,7 +595,7 @@ function inlineMd(s) { return sanitize(marked.parseInline(String(s || ''))); }
 const REFS_CACHE = new Map();
 function computeRefs(doc, markers) {
   const key = [doc.id, doc.style, docLang(doc), doc.layout.bib, !!doc.layout.bibSplit, srcVersion, P.sources.length,
-    markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
+    markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || '') + (m.dataset.cnpos === 'before' ? '«' : ''))).join('§')].join('|');
   const hit = REFS_CACHE.get(key);
   if (hit) { REFS_CACHE.delete(key); REFS_CACHE.set(key, hit); return Object.assign({}, hit, { disp: hit.disp.map((d, i) => Object.assign({}, d, { m: markers[i] })) }); }
   const out = computeRefsNow(doc, markers);
@@ -612,13 +617,13 @@ function computeRefsNow(doc, markers) {
     }
     const ni = isNote ? ++n : 0, cid = 'c' + i, cnote = (m.dataset.cnote || '').trim();
     citations.push({ citationID: cid, citationItems: items.map(cleanCiteItem), properties: { noteIndex: ni } });
-    const d = { m, type: 'cite', n: ni, cid, html: '', cnote }; disp.push(d); byId.set(cid, d);
+    const d = { m, type: 'cite', n: ni, cid, html: '', cnote, cnpos: m.dataset.cnpos === 'before' ? 'before' : 'after' }; disp.push(d); byId.set(cid, d);
     if (isNote) notes.push({ n: ni, cid });
     else if (cnote) { d.nref = ++n; notes.push({ n: d.nref, html: inlineMd(cnote) }); }
   });
   try { eng.rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d) d.html = html; }); }
   catch (e) { console.error('citeproc', e); }
-  notes.forEach(x => { if (x.cid) { const d = byId.get(x.cid); x.html = withCommentary(d.html, d.cnote); } });
+  notes.forEach(x => { if (x.cid) { const d = byId.get(x.cid); x.html = withCommentary(d.html, d.cnote, d.cnpos); } });
   let bib = null;
   if (doc.layout.bib !== 'none') {
     try {
@@ -1437,7 +1442,9 @@ function openCite(marker = null) {
   citeTarget = marker;
   cluster = marker ? markerItems(marker).filter(it => P.sources.some(s => s.id === it.id)) : [];
   $('#citeNote').value = marker ? (marker.dataset.cnote || '') : '';
-  $('#citeNoteHint').textContent = STYLES[curDoc().style].note ? 'it follows the citation in the same note.' : 'this style cites in parentheses, so your note becomes a numbered footnote.';
+  $('#citeNotePos').value = marker ? (marker.dataset.cnpos === 'before' ? 'before' : 'after') : (PREFS.cnPos === 'before' ? 'before' : 'after');
+  $('#citeNotePos').classList.toggle('hidden', !STYLES[curDoc().style].note && curDoc().style !== 'osint');
+  $('#citeNoteHint').textContent = STYLES[curDoc().style].note || curDoc().style === 'osint' ? 'it goes in the same note as the citation.' : 'this style cites in parentheses, so your note becomes a numbered footnote.';
   $('#citeDlgTitle').textContent = marker ? 'Edit citation' : 'Insert citation';
   $('#citeOk').textContent = marker ? 'Update' : 'Insert';
   $('#citeRemove').classList.toggle('hidden', !marker);
@@ -1496,7 +1503,7 @@ const updateCitePreview = debounce(() => {
   if (!cluster.length) { $('#citePreview').innerHTML = '<span class="muted">Choose a source above.</span>'; return; }
   const h = previewCluster(doc.style, cluster), cn = $('#citeNote').value.trim();
   $('#citePreview').innerHTML = STYLES[doc.style].note
-    ? '<span class="muted small">First note looks like:</span><br>' + (withCommentary(h, cn) || '<span class="muted">—</span>')
+    ? '<span class="muted small">First note looks like:</span><br>' + (withCommentary(h, cn, $('#citeNotePos').value) || '<span class="muted">—</span>')
     : (h || '<span class="muted">—</span>') + (cn ? `<sup>1</sup><div class="small" style="margin-top:6px"><span class="muted">Footnote:</span> 1. ${inlineMd(cn)}</div>` : '');
 }, 120);
 $('#citeLookupBtn').addEventListener('click', async () => {
@@ -1514,11 +1521,13 @@ $('#citeOk').addEventListener('click', () => {
   const items = cluster.map(c => { const o = { id: c.id }; ['locator', 'label', 'prefix', 'suffix'].forEach(k => { if (c[k]) o[k] = c[k]; }); if (c['suppress-author']) o['suppress-author'] = true; if (!o.locator) delete o.label; return o; });
   const cn = $('#citeNote').value.trim();
   $('#citeDlg').close();
-  if (citeTarget) { citeTarget.dataset.items = JSON.stringify(items); if (cn) citeTarget.dataset.cnote = cn; else delete citeTarget.dataset.cnote; syncEditor(); renderRefs(true); markDirty(); refreshChecks(); }
-  else insertHTMLAtCursor(citeHTML(items, cn));
+  const pos = $('#citeNotePos').value === 'before' ? 'before' : '';
+  if (citeTarget) { citeTarget.dataset.items = JSON.stringify(items); if (cn) citeTarget.dataset.cnote = cn; else delete citeTarget.dataset.cnote; if (cn && pos) citeTarget.dataset.cnpos = 'before'; else delete citeTarget.dataset.cnpos; syncEditor(); renderRefs(true); markDirty(); refreshChecks(); }
+  else insertHTMLAtCursor(citeHTML(items, cn, pos));
 });
 $('#btnCite').addEventListener('click', () => openCite());
 $('#citeNote').addEventListener('input', () => updateCitePreview());
+$('#citeNotePos').addEventListener('change', () => { PREFS.cnPos = $('#citeNotePos').value; savePrefs(); updateCitePreview(); });
 
 /* ---------------- footnotes ---------------- */
 let fnTarget = null;
@@ -2189,7 +2198,7 @@ function computeOsint(doc, markers) {
     if (m.classList.contains('fn')) { disp.push({ m, type: 'fn', n }); notes.push({ n, html: inlineMd(m.dataset.text) }); return; }
     const items = markerItems(m).filter(it => P.sources.some(s => s.id === it.id));
     if (!items.length) { disp.push({ m, type: 'missing', n }); notes.push({ n, html: '<span class="refs-missing">[source deleted. Click the marker to fix it.]</span>' }); return; }
-    const html = withCommentary(osintCluster(items, seen), m.dataset.cnote);
+    const html = withCommentary(osintCluster(items, seen), m.dataset.cnote, m.dataset.cnpos);
     disp.push({ m, type: 'cite', n, html }); notes.push({ n, html });
   });
   return { isNote: true, disp, notes, bib: null, heading: '' };
@@ -10986,6 +10995,9 @@ const WHATS_NEW = {
     'Paper details in Page setup: affiliation, ORCID, funding, conflicts of interest, correspondence and a running head, in the title block and every export.',
     'Screenplays: scene headings, action, characters, parentheticals, dialogue and transitions in standard format. Tab changes the element, Enter moves to the next, and Fountain files go in and out. Video and podcast scripts get cues (VO, SOT, B-roll and more) in Insert.',
     'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
+    'Research: the station shows where the research stands, from question to draft, and the next step; Connections draws your notes and sources as a graph of what links to what; and a key to research abbreviations (cf., ibid., s.v., fl. and forty more) says what each means and inserts it.',
+    'Note text on a citation can now go before the citation (“On the route, see Xenophon…”) as well as after it.',
+    'Co-authors can work in Word or on a PDF: Export → Import a review now takes their Word document (comments and tracked changes) or annotated PDF (highlights, notes, strike-throughs), and puts each comment in the margin under their name and each change in as a suggestion, on your original chapter.',
     'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
     'Workspaces: any part full screen with another beside it, smaller (notes large and sources small, sources large and the writing small). And Project home is yours to arrange, with new cards for tasks, pinned notes, a question from Socrates and a quick note.',
@@ -16841,6 +16853,7 @@ function rvApply(rev, doc) {
 }
 $('#rviFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (await importFeedbackFile(f)) return; // a co-author's Word document or annotated PDF
   let rev; try { rev = JSON.parse(await f.text()); } catch (err) { toast('That file isn’t a review from Anabasis.'); return; }
   if (!rev || rev.app !== 'Anabasis review' || !Array.isArray(rev.ops)) { toast('That file isn’t a review from Anabasis.'); return; }
   let doc = P.docs.find(d => d.id === rev.docId);
@@ -19650,6 +19663,275 @@ COMMANDS.push(
 );
 INSERT_ITEMS.push(['Script cues', SCRIPT_CUES.slice(0, 8).map(([k, l]) => ['cue-' + k, `${l} (${k})`, '<path d="M5 6h14M5 12h9M5 18h12"/>'])]);
 SCRIPT_CUES.forEach(([k]) => { INSERT_EXTRA['cue-' + k] = () => insertCue(k); });
+
+/* ================================================================
+   Research tools (3.0): a key to research abbreviations, the research station (where the work stands, stage by
+   stage, and the next thing to do), and connections (notes and sources as a graph of what links to what)
+   ================================================================ */
+// [abbreviation, in full, what it means, how to use it]
+const SCHOLAR_ABBR = [
+  ['c. / ca.', 'circa', 'about, approximately', 'With dates: c. 1680. Chicago uses ca.; either is fine if you’re consistent.'],
+  ['cf.', 'confer', 'compare', 'Means “compare,” not “see.” For a source that agrees, use see.'],
+  ['e.g.', 'exempli gratia', 'for example', 'Inside parentheses or notes; in running text, “for example.” A comma follows in US usage.'],
+  ['i.e.', 'id est', 'that is', 'Restates, never gives an example. A comma follows in US usage.'],
+  ['et al.', 'et alii', 'and others', 'For several authors: APA from three authors on; Chicago notes from four. No italics.'],
+  ['etc.', 'et cetera', 'and so on', 'Avoid in formal prose; never after e.g.'],
+  ['ibid.', 'ibidem', 'in the same place: the source cited in the note just before', 'Chicago 18 discourages it in favor of a short citation, which Anabasis writes for you.'],
+  ['id.', 'idem', 'the same person', 'Mostly in legal citation, for the author just named.'],
+  ['op. cit.', 'opere citato', 'in the work cited', 'Old-fashioned; use a short citation instead.'],
+  ['loc. cit.', 'loco citato', 'in the place cited', 'Old-fashioned; use a short citation instead.'],
+  ['passim', 'passim', 'here and there, throughout', 'For a topic scattered through a work: 23–48 passim.'],
+  ['sic', 'sic', 'thus, so written', 'In brackets after an error you’re quoting faithfully: [sic].'],
+  ['viz.', 'videlicet', 'namely', 'Rare today; “namely” reads better.'],
+  ['NB', 'nota bene', 'note well', 'In notes, to draw attention to something.'],
+  ['q.v.', 'quod vide', 'which see', 'A cross-reference to another entry or section.'],
+  ['s.v.', 'sub verbo', 'under the word', 'For dictionary and encyclopedia entries: s.v. “anabasis.”'],
+  ['fl.', 'floruit', 'flourished', 'For someone whose birth and death dates are unknown: fl. 401 BCE.'],
+  ['b. / d.', 'born / died', 'born, died', 'b. 1922; d. 2001.'],
+  ['ff.', 'and following', 'and the pages after', 'Prefer exact ranges: 45–52 rather than 45ff.'],
+  ['n. / nn.', 'note, notes', 'a note on the page', 'With the page: 123n4 (Chicago), or 123 n. 4.'],
+  ['n.d.', 'no date', 'no date of publication', 'In a citation where the date is unknown.'],
+  ['n.p.', 'no place / no publisher', 'no place or publisher given', 'Check which your style means by it.'],
+  ['et seq.', 'et sequens', 'and what follows', 'Mostly legal: § 101 et seq.'],
+  ['inter alia', 'inter alia', 'among other things', 'Formal; “among others” usually reads better.'],
+  ['ad loc.', 'ad locum', 'at the place (commented on)', 'In commentaries on a passage of a classical text.'],
+  ['supra / infra', 'above / below', 'earlier or later in this work', 'Legal citation; elsewhere write “above” or “see chapter 3.”'],
+  ['ed., eds.', 'editor, edition', 'editor(s) or edition', 'Your citation style writes these for you from the source’s details.'],
+  ['trans.', 'translator, translated by', 'translator or translation', 'Your citation style writes this from the source’s translator.'],
+  ['comp.', 'compiler', 'compiled by', 'For compilations and calendars of documents.'],
+  ['repr.', 'reprint', 'reprinted', 'With the original date: repr., 2005 (1897).'],
+  ['rev.', 'revised', 'revised (edition)', 'rev. ed.'],
+  ['vol., vols.', 'volume(s)', 'volume', 'Your style writes these from the source’s details.'],
+  ['ch., chs.', 'chapter(s)', 'chapter', 'In notes and parentheses.'],
+  ['§, §§', 'section(s)', 'section', 'Legal and regulatory texts; a space follows: § 12.'],
+  ['fol., fols.', 'folio(s)', 'leaf of a manuscript', 'Archival citation, with r (recto, front) or v (verso, back): fol. 12v.'],
+  ['MS, MSS', 'manuscript(s)', 'manuscript', 'Archival citation: MS 1042.'],
+  ['TS', 'typescript', 'typescript', 'Archival citation.'],
+  ['emphasis added', '', 'you put the italics there', 'In the citation or in brackets after a quotation, when the italics are yours.'],
+  ['v. / vs.', 'versus', 'against', 'v. in legal case names (italicized with them); vs. elsewhere.'],
+  ['BCE / CE', 'before the Common Era / Common Era', 'dates', 'BCE and CE follow the year; BC follows, AD precedes.'],
+];
+function openAbbrKey() { saveSelectionNow(); $('#akQ').value = ''; renderAbbrKey(); $('#akDlg').showModal(); setTimeout(() => $('#akQ').focus(), 30); }
+function renderAbbrKey() {
+  const q = $('#akQ').value.trim().toLowerCase(), rows = SCHOLAR_ABBR.map((r, i) => [r, i]).filter(([r]) => !q || r.join(' ').toLowerCase().includes(q));
+  $('#akRows').innerHTML = rows.map(([[a, full, mean, use], i]) => `<tr><th scope="row"><b>${esc(a)}</b>${full && full !== a ? `<div class="small muted"><i>${esc(full)}</i></div>` : ''}</th><td>${esc(mean)}<div class="small muted">${esc(use)}</div></td><td><button class="small" data-ak="${i}">Insert</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing matches.</td></tr>';
+}
+$('#akQ').addEventListener('input', renderAbbrKey);
+$('#akRows').addEventListener('click', e => {
+  const b = e.target.closest('[data-ak]'); if (!b) return;
+  const a = SCHOLAR_ABBR[+b.dataset.ak][0].split(' / ')[0].split(', ')[0];
+  $('#akDlg').close(); editor.focus(); restoreSelection(); insertHTMLAtCursor(esc(a === 'sic' ? '[sic]' : a)); onEdit();
+});
+$('#akClose').addEventListener('click', () => $('#akDlg').close());
+
+/* the research station: six stages, what each holds, and where the gaps are */
+function stationData() {
+  syncEditor();
+  const S = P.sources, N = P.notes, items = (P.plan && P.plan.items) || [];
+  const qs = items.filter(i => i.type === 'question'), qOpen = qs.filter(i => i.status !== 'answered');
+  const hyp = ((P.journal || {}).hypotheses || []).length;
+  const toread = S.filter(s => s.read === 'toread').length, reading = S.filter(s => s.read === 'reading').length, read = S.filter(s => s.read === 'read').length;
+  const bySrc = noteCountsBySource(), unnoted = S.filter(s => !bySrc.get(s.id)).length, loose = N.filter(n => !n.sourceId && n.kind !== 'idea').length;
+  const cited = new Set(); P.docs.forEach(d => { for (const m of (d.html || '').matchAll(/&quot;id&quot;:&quot;([^&]+)&quot;/g)) cited.add(m[1]); });
+  const cl = P.claims || [], clOpen = cl.filter(c => c.status === 'open' || c.status === 'need').length, clDisp = cl.filter(c => c.status === 'disp').length;
+  const words = P.docs.reduce((n, d) => n + docWords(d), 0), flags = P.docs.reduce((n, d) => n + ((d.html || '').match(/class="flag /g) || []).length, 0);
+  const st = [
+    { k: 'question', t: 'Question', n: qs.length + hyp, line: qs.length + hyp ? `${qs.length} research question${qs.length === 1 ? '' : 's'}${qOpen.length ? ` (${qOpen.length} open)` : ''}${hyp ? `, ${hyp} hypothes${hyp === 1 ? 'is' : 'es'}` : ''}` : 'No research question written down yet', gap: !(qs.length + hyp), next: 'Write the question you’re trying to answer, in one sentence.', act: ['Open the plan', () => openPlan()] },
+    { k: 'find', t: 'Find', n: S.length, line: S.length ? `${S.length} source${S.length === 1 ? '' : 's'}; ${toread} to read, ${reading} being read` : 'No sources yet', gap: S.length < 3, next: S.length ? 'Look for what’s missing: the other side, a primary source, something recent.' : 'Add the first sources: by DOI, ISBN or web address.', act: ['Sources', () => { switchTab('sources'); document.body.classList.add('side-open'); }] },
+    { k: 'read', t: 'Read', n: read, line: `${read} read; ${unnoted} source${unnoted === 1 ? '' : 's'} without a note yet`, gap: S.length > 0 && read < Math.ceil(S.length / 3), next: toread ? `Read one of the ${toread} on your list, and take notes as you go.` : 'Mark what you mean to read, so it gets a turn.', act: ['Reading list', () => { switchTab('sources'); document.body.classList.add('side-open'); }] },
+    { k: 'note', t: 'Note', n: N.length, line: `${N.length} note${N.length === 1 ? '' : 's'}; ${loose} not tied to a source`, gap: N.length < S.length, next: loose ? `Tie the ${loose} loose note${loose === 1 ? '' : 's'} to the source${loose === 1 ? '' : 's'} they came from, so they can be cited.` : 'Turn reading into notes in your own words; quote only what you’ll quote.', act: ['Notes', () => { switchTab('notes'); document.body.classList.add('side-open'); }] },
+    { k: 'argue', t: 'Argue', n: cl.length, line: cl.length ? `${cl.length} claim${cl.length === 1 ? '' : 's'} marked; ${clOpen} unchecked or needing a source${clDisp ? `, ${clDisp} contested` : ''}` : 'No claims marked in the draft', gap: !cl.length || clOpen > cl.length / 2, next: cl.length ? 'Check the open claims against your evidence on the research desk.' : 'Mark the claims your argument rests on (Mark → Claim), then check each.', act: ['Research desk', () => openDesk('claims')] },
+    { k: 'draft', t: 'Draft', n: words, line: `${nf(words)} words; ${cited.size} of ${S.length} sources cited${flags ? `; ${flags} flag${flags === 1 ? '' : 's'} to clear` : ''}`, gap: words < 300, next: flags ? 'Clear the flags left in the draft (TK, check, citation needed).' : S.length && cited.size < S.length / 2 ? 'Bring more of your sources into the draft, or let them go.' : 'Keep drafting; the notes are there when you need them.', act: ['Write', () => { closeStation(); editor.focus(); }] },
+  ];
+  const at = st.findIndex(x => x.gap);
+  return { st, at: at < 0 ? st.length - 1 : at };
+}
+function closeStation() { $('#stationDlg').open && $('#stationDlg').close(); }
+let stActs = [];
+function openStation() {
+  const { st, at } = stationData(); stActs = st.map(x => x.act[1]);
+  $('#stFlow').innerHTML = st.map((x, i) => `<li class="st-${x.gap ? 'gap' : 'ok'}${i === at ? ' st-here' : ''}"><div class="st-h"><b>${esc(x.t)}</b><span class="st-n">${esc(x.k === 'draft' ? nf(x.n) : String(x.n))}</span></div><p class="small">${esc(x.line)}</p>${i === at ? `<p class="small st-next"><b>Next:</b> ${esc(x.next)}</p>` : ''}<button class="small" data-st="${i}">${esc(x.act[0])}</button></li>`).join('');
+  $('#stSum').textContent = `You’re at ${st[at].t.toLowerCase()}. The stages aren’t a line: go back to any of them whenever the writing asks.`;
+  $('#stationDlg').showModal();
+}
+$('#stFlow').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; closeStation(); stActs[+b.dataset.st](); });
+$('#stClose').addEventListener('click', closeStation);
+
+/* connections: notes linked by [[wiki links]], by the source they came from, and (if you like) by shared tags */
+function graphData(opt = {}) {
+  const N = P.notes, byTitle = new Map(N.map(n => [noteTitle(n).trim().toLowerCase(), n.id])), nodes = new Map(), edges = new Map();
+  const node = (id, kind, label, ref) => { if (!nodes.has(id)) nodes.set(id, { id, kind, label, ref, deg: 0 }); return nodes.get(id); };
+  const link = (a, b, why) => { if (a === b) return; const k = a < b ? a + '|' + b : b + '|' + a; if (!edges.has(k)) { edges.set(k, { a, b, why }); nodes.get(a).deg++; nodes.get(b).deg++; } };
+  N.forEach(n => node('n:' + n.id, n.kind || 'note', noteTitle(n), n.id));
+  N.forEach(n => {
+    for (const m of String(n.body || '').matchAll(WIKI)) { const t = byTitle.get(m[1].trim().toLowerCase()); if (t) link('n:' + n.id, 'n:' + t, 'link'); }
+    if (opt.sources !== false && n.sourceId) { const s = P.sources.find(x => x.id === n.sourceId); if (s) { node('s:' + s.id, 'source', sourceLabel(s).title || 'Untitled source', s.id); link('n:' + n.id, 's:' + s.id, 'source'); } }
+  });
+  if (opt.tags) { const byTag = new Map(); N.forEach(n => (n.tags || []).forEach(t => { if (!byTag.has(t)) byTag.set(t, []); byTag.get(t).push(n.id); })); byTag.forEach(ids => { if (ids.length > 1 && ids.length <= 12) ids.forEach((a, i) => ids.slice(i + 1).forEach(b => link('n:' + a, 'n:' + b, 'tag'))); }); }
+  return { nodes: [...nodes.values()], edges: [...edges.values()] };
+}
+function graphLayout(nodes, edges, W, H) { // Fruchterman–Reingold, a few hundred rounds; enough for a few hundred notes
+  const n = nodes.length; if (!n) return;
+  const k = Math.min(110, Math.sqrt(W * H / n) * 0.9), idx = new Map(nodes.map((x, i) => [x.id, i])); // a few notes stay close together
+  nodes.forEach((x, i) => { const a = i / n * Math.PI * 2, r = Math.min(W, H) * (0.25 + 0.2 * ((i * 7919) % 97) / 97); x.x = W / 2 + Math.cos(a) * r; x.y = H / 2 + Math.sin(a) * r; });
+  let t = W / 8;
+  for (let it = 0; it < 260; it++) {
+    const dx = new Float64Array(n), dy = new Float64Array(n);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let ex = nodes[i].x - nodes[j].x, ey = nodes[i].y - nodes[j].y, d2 = ex * ex + ey * ey || 0.01, f = k * k / d2; dx[i] += ex * f; dy[i] += ey * f; dx[j] -= ex * f; dy[j] -= ey * f; }
+    edges.forEach(e => { const i = idx.get(e.a), j = idx.get(e.b), ex = nodes[i].x - nodes[j].x, ey = nodes[i].y - nodes[j].y, d = Math.sqrt(ex * ex + ey * ey) || 0.01, f = d / k; dx[i] -= ex * f; dy[i] -= ey * f; dx[j] += ex * f; dy[j] += ey * f; });
+    for (let i = 0; i < n; i++) { const d = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i]) || 1, m = Math.min(d, t); nodes[i].x += dx[i] / d * m + (W / 2 - nodes[i].x) * 0.03; nodes[i].y += dy[i] / d * m + (H / 2 - nodes[i].y) * 0.03; nodes[i].x = Math.max(20, Math.min(W - 20, nodes[i].x)); nodes[i].y = Math.max(20, Math.min(H - 20, nodes[i].y)); }
+    t *= 0.985;
+  }
+}
+const GRAPH_MAX = 300;
+function openGraph() { renderGraph(); $('#graphDlg').showModal(); }
+function renderGraph() {
+  const g = graphData({ sources: $('#grSrc').checked, tags: $('#grTags').checked });
+  const linked = g.nodes.filter(x => x.deg > 0).sort((a, b) => b.deg - a.deg), alone = g.nodes.filter(x => x.deg === 0 && x.kind !== 'source');
+  const shown = linked.slice(0, GRAPH_MAX), keep = new Set(shown.map(x => x.id)), es = g.edges.filter(e => keep.has(e.a) && keep.has(e.b));
+  const W = 900, H = 600; graphLayout(shown, es, W, H);
+  const by = new Map(shown.map(x => [x.id, x])), label = new Set(shown.slice(0, 24).map(x => x.id));
+  $('#grSvg').innerHTML = !shown.length ? `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="gr-empty">No connections yet. Link notes with [[a note’s title]], or tie them to a source.</text>` :
+    es.map(e => { const a = by.get(e.a), b = by.get(e.b); return `<line class="gr-e gr-${e.why}" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`; }).join('') +
+    shown.map(x => { const r = Math.min(14, 4 + Math.sqrt(x.deg) * 2.2); return `<g class="gr-n gr-${x.kind === 'source' ? 'src' : 'note'}" data-gk="${x.id.slice(0, 1)}" data-gid="${esc(x.ref)}" tabindex="0" role="button" aria-label="${esc((x.kind === 'source' ? 'Source: ' : 'Note: ') + x.label + ', ' + x.deg + ' connection' + (x.deg === 1 ? '' : 's'))}">${x.kind === 'source' ? `<rect x="${(x.x - r).toFixed(1)}" y="${(x.y - r).toFixed(1)}" width="${2 * r}" height="${2 * r}" rx="2"/>` : `<circle cx="${x.x.toFixed(1)}" cy="${x.y.toFixed(1)}" r="${r.toFixed(1)}"/>`}<title>${esc(x.label)} (${x.deg})</title>${label.has(x.id) ? `<text x="${(x.x > W - 200 ? x.x - r - 3 : x.x + r + 3).toFixed(1)}" y="${(x.y + 4).toFixed(1)}"${x.x > W - 200 ? ' text-anchor="end"' : ''}>${esc(x.label.slice(0, 34))}</text>` : ''}</g>`; }).join('');
+  $('#grSum').textContent = `${shown.filter(x => x.kind !== 'source').length} connected note${shown.length === 1 ? '' : 's'}${linked.length > GRAPH_MAX ? ` (the ${GRAPH_MAX} most connected shown)` : ''}, ${es.length} link${es.length === 1 ? '' : 's'}. ${alone.length ? `${alone.length} note${alone.length === 1 ? ' connects' : 's connect'} to nothing yet.` : 'Every note connects to something.'}`;
+  $('#grTop').innerHTML = shown.filter(x => x.kind !== 'source').slice(0, 8).map(x => `<li><button class="ghost small" data-gk="n" data-gid="${esc(x.ref)}">${esc(x.label)}</button> <span class="muted">${x.deg}</span></li>`).join('');
+}
+['#grSrc', '#grTags'].forEach(s => $(s).addEventListener('change', renderGraph));
+const graphGo = el => { const g = el.closest('[data-gid]'); if (!g) return; $('#graphDlg').close(); if (g.dataset.gk === 's') openSource(g.dataset.gid); else openNote(g.dataset.gid); };
+$('#grSvg').addEventListener('click', e => graphGo(e.target));
+$('#grSvg').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); graphGo(e.target); } });
+$('#grTop').addEventListener('click', e => graphGo(e.target));
+$('#grClose').addEventListener('click', () => $('#graphDlg').close());
+$('#btnStation').addEventListener('click', openStation);
+$('#btnGraph').addEventListener('click', openGraph);
+$('#btnAbbrKey').addEventListener('click', openAbbrKey);
+COMMANDS.push(
+  ['Research station: where the research stands, and the next step', () => openStation()],
+  ['Connections: notes and sources as a graph of what links to what', () => openGraph()],
+  ['Key to research abbreviations: cf., ibid., s.v., fl. and more', () => openAbbrKey()],
+);
+
+/* ================================================================
+   Feedback from Word and PDF (3.0): a co-author's comments and tracked changes in a .docx, or their highlights,
+   notes and strike-throughs on a PDF, come back onto the original chapter the way an Anabasis review does: each
+   one found by its words and what's around them, comments in the margin under their name, changes as suggestions.
+   Both files are read as untrusted: only the parts needed are unpacked, sizes are capped, and everything taken
+   from them is plain text.
+   ================================================================ */
+const FB_CTX = 32;
+const fbOp = (base, a, z, extra) => Object.assign({ b: -1, a, z, quote: base.slice(a, z), prefix: base.slice(Math.max(0, a - FB_CTX), a), suffix: base.slice(z, z + FB_CTX) }, extra);
+async function docxFeedback(buf) {
+  const ff = fflateReady(); let files;
+  try { files = ff.unzipSync(new Uint8Array(buf), { filter: f => /^word\/(document|comments)\.xml$/.test(f.name) && f.originalSize < 40e6 }); }
+  catch (e) { throw new Error('That isn’t a Word document (.docx) Anabasis can read.'); }
+  if (!files['word/document.xml']) throw new Error('That isn’t a Word document (.docx) Anabasis can read.');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const parse = u8 => { const d = new DOMParser().parseFromString(new TextDecoder().decode(u8), 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('That Word document is damaged.'); return d; };
+  const attr = (el, n) => el.getAttributeNS(W, n) || el.getAttribute('w:' + n) || '';
+  const doc = parse(files['word/document.xml']), comments = new Map();
+  if (files['word/comments.xml']) for (const c of parse(files['word/comments.xml']).getElementsByTagNameNS(W, 'comment')) {
+    if (comments.size >= 5000) break;
+    const text = [...c.getElementsByTagNameNS(W, 'p')].map(p => [...p.getElementsByTagNameNS(W, 't')].map(t => t.textContent).join('')).filter(s => s.trim()).join('\n').slice(0, 4000);
+    comments.set(attr(c, 'id'), { by: attr(c, 'author').slice(0, 60) || 'Reviewer', at: attr(c, 'date'), text });
+  }
+  const ops = [], open = new Map(), done = new Set();
+  for (const p of doc.getElementsByTagNameNS(W, 'p')) {
+    if (ops.length > 20000) break;
+    if (p.getElementsByTagNameNS(W, 'p').length) continue; // a text box's paragraphs are read on their own
+    let base = ''; const ins = [], dels = [], starts = new Map(), ends = new Map();
+    const put = (t, mode, who) => { if (mode === 'ins') ins.push(Object.assign({ pos: base.length, t }, who)); else { if (mode === 'del') dels.push(Object.assign({ a: base.length, z: base.length + t.length }, who)); base += t; } };
+    const walk = (el, mode, who) => {
+      for (const n of el.children) {
+        const ln = n.localName;
+        if (ln === 'ins' || ln === 'del') { walk(n, ln, { by: attr(n, 'author').slice(0, 60) || 'Reviewer', at: attr(n, 'date') }); continue; }
+        if (ln === 'commentRangeStart') { starts.set(attr(n, 'id'), base.length); continue; }
+        if (ln === 'commentRangeEnd') { ends.set(attr(n, 'id'), base.length); continue; }
+        if (ln === 'commentReference') { const id = attr(n, 'id'); if (!starts.has(id) && !open.has(id)) starts.set(id, base.length); if (!ends.has(id)) ends.set(id, base.length); continue; }
+        if (ln === 't' || ln === 'delText') { put(n.textContent, mode, who); continue; }
+        if (ln === 'tab') { put('\t', mode, who); continue; }
+        if (ln === 'noBreakHyphen') { put('‑', mode, who); continue; }
+        if (/^(pPr|rPr|footnoteReference|endnoteReference|fldChar|instrText|drawing|pict|object|fldSimple)$/.test(ln)) continue;
+        if (n.children.length) walk(n, mode, who);
+      }
+    };
+    walk(p, '', null);
+    // comments: a range may start in an earlier paragraph; it is placed on the words in this one
+    starts.forEach((a, id) => { if (done.has(id)) return; if (!ends.has(id)) { open.set(id, true); ends.set(id, base.length); } });
+    ends.forEach((z, id) => { if (done.has(id)) return; const c = comments.get(id); if (!c) return; const a = starts.has(id) ? starts.get(id) : 0; done.add(id); open.delete(id);
+      ops.push(fbOp(base, Math.min(a, z), Math.max(a, z), { type: 'comment', text: c.text || '(comment)', by: c.by, at: c.at })); });
+    // tracked changes: deletions next to each other join; an insertion where a deletion ends replaces it
+    dels.sort((x, y) => x.a - y.a);
+    const dj = []; dels.forEach(d => { const l = dj[dj.length - 1]; if (l && l.z === d.a && l.by === d.by) l.z = d.z; else dj.push(Object.assign({}, d)); });
+    const ij = []; ins.forEach(i => { const l = ij[ij.length - 1]; if (l && l.pos === i.pos && l.by === i.by) l.t += i.t; else ij.push(Object.assign({}, i)); });
+    dj.forEach(d => { const k = ij.findIndex(i => (i.pos === d.z || i.pos === d.a) && i.by === d.by); const w = k >= 0 ? ij.splice(k, 1)[0].t : ''; ops.push(fbOp(base, d.a, d.z, { type: 'change', with: w, by: d.by, at: d.at })); });
+    ij.forEach(i => ops.push(fbOp(base, i.pos, i.pos, { type: 'change', with: i.t, by: i.by, at: i.at || '' })));
+  }
+  return ops;
+}
+async function pdfFeedback(buf) {
+  const lib = await loadPdfjs(); let pdf;
+  try { pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, enableXfa: false }).promise; }
+  catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'That PDF is locked with a password.' : 'That PDF can’t be read.'); }
+  const ops = [], tidy = s => s.replace(/(\w)-\s+(?=[a-z])/g, '$1').replace(/\s+/g, ' ').trim();
+  for (let pn = 1; pn <= Math.min(pdf.numPages, 2000); pn++) {
+    const page = await pdf.getPage(pn), anns = (await page.getAnnotations()).filter(a => /^(Highlight|Underline|Squiggly|StrikeOut|Text|FreeText)$/.test(a.subtype));
+    if (!anns.length) continue;
+    const items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim()).map(it => { const [, , c, d, e, f] = it.transform, h = Math.hypot(c, d) || it.height || 10; return { s: it.str, x0: e, x1: e + (it.width || it.str.length * h * 0.5), y0: f - h * 0.2, y1: f + h * 0.8 }; });
+    const lineOf = it => items.filter(o => Math.abs((o.y0 + o.y1) / 2 - (it.y0 + it.y1) / 2) < (it.y1 - it.y0) / 2).sort((a, b) => a.x0 - b.x0);
+    for (const an of anns) {
+      if (ops.length > 20000) break;
+      const text = String((an.contentsObj && an.contentsObj.str) || an.contents || '').trim().slice(0, 4000), by = String((an.titleObj && an.titleObj.str) || an.title || '').trim().slice(0, 60) || 'Reviewer';
+      const at = String(an.modificationDate || '').replace(/^D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?.*$/, (m, y, mo, d, h, mi) => `${y}-${mo}-${d}${h ? `T${h}:${mi || '00'}` : ''}`);
+      if (/^(Text|FreeText)$/.test(an.subtype)) { // a note pinned to the page: it belongs to the line it sits beside
+        const [x0, , , y1] = an.rect, near = items.slice().sort((a, b) => (Math.abs((a.y0 + a.y1) / 2 - y1) + Math.abs(a.x0 - x0) / 4) - (Math.abs((b.y0 + b.y1) / 2 - y1) + Math.abs(b.x0 - x0) / 4))[0];
+        if (!near || !text) continue;
+        const line = tidy(lineOf(near).map(o => o.s).join(' '));
+        ops.push({ type: 'comment', b: -1, a: 0, z: 0, quote: '', prefix: line.slice(-FB_CTX), suffix: '', text, by, at });
+        continue;
+      }
+      const q = an.quadPoints || []; const rects = [];
+      for (let i = 0; i + 7 < q.length; i += 8) { const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]], ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]]; rects.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }); }
+      if (!rects.length && an.rect) { const [x0, y0, x1, y1] = an.rect; rects.push({ x0, y0, x1, y1 }); }
+      const pieces = []; let before = '', after = '';
+      rects.forEach((r, ri) => {
+        const line = items.filter(o => { const cy = (o.y0 + o.y1) / 2; return cy >= r.y0 - 1 && cy <= r.y1 + 1; }).sort((a, b) => a.x0 - b.x0);
+        line.forEach(o => {
+          const w = o.x1 - o.x0 || 1, f0 = Math.max(0, (r.x0 - o.x0) / w), f1 = Math.min(1, (r.x1 - o.x0) / w); if (f1 <= f0 + 0.01) { if (ri === 0 && o.x1 <= r.x0 + 1) before += o.s + ' '; if (ri === rects.length - 1 && o.x0 >= r.x1 - 1) after += o.s + ' '; return; }
+          const n = o.s.length, i0 = Math.round(f0 * n), i1 = Math.round(f1 * n);
+          if (ri === 0 && i0 > 0) before += o.s.slice(0, i0); if (ri === rects.length - 1 && i1 < n) after += o.s.slice(i1);
+          pieces.push(o.s.slice(i0, i1));
+        });
+      });
+      const quote = tidy(pieces.join(' ').replace(/\s+/g, ' ')); if (!quote) continue;
+      const pre = tidy(before).slice(-FB_CTX), suf = tidy(after).slice(0, FB_CTX), ctx = { b: -1, a: 0, z: 0, quote, prefix: pre ? pre + (/\s$/.test(before) ? ' ' : '') : '', suffix: suf ? (/^\s/.test(after) ? ' ' : '') + suf : '', by, at };
+      if (an.subtype === 'StrikeOut') { ops.push(Object.assign({ type: 'change', with: '' }, ctx)); if (text) ops.push(Object.assign({ type: 'comment', text }, ctx)); }
+      else ops.push(Object.assign({ type: 'comment', text: text || (an.subtype === 'Highlight' ? 'Highlighted.' : 'Underlined.') }, ctx));
+    }
+  }
+  return ops;
+}
+/* every co-author's notes go in under their own name */
+async function applyFeedback(ops, source) {
+  if (!ops.length) { toast(`No comments or changes found in that ${source}.`); return; }
+  const doc = curDoc(); syncEditor(); try { snapshot(doc, `Before the ${source}’s comments`); } catch (e) { /* drafts unavailable */ }
+  const by = new Map(); ops.forEach(o => { const k = o.by || 'Reviewer'; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
+  let placed = [], lost = [];
+  by.forEach((list, who) => { const r = rvApply({ reviewer: who, ops: list.map(o => Object.assign({}, o, { at: o.at || nowISO() })) }, doc); placed = placed.concat(r.placed); lost = lost.concat(r.lost.map(o => Object.assign({ by: who }, o))); });
+  onEdit(); syncEditor(); markDirty(); try { renderMargin(); } catch (e) { /* margin not shown */ } renderEditMarks();
+  const nC = placed.filter(o => o.type === 'comment').length, nS = placed.length - nC, names = [...by.keys()];
+  toast(`From the ${source} (${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}): ${nC} comment${nC === 1 ? '' : 's'} and ${nS} suggested change${nS === 1 ? '' : 's'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
+  if (lost.length) infoDialog(`${lost.length} ${lost.length === 1 ? 'note' : 'notes'} couldn’t be placed`, `<p>Their words aren’t in “${esc(doc.title)}” as it stands now: perhaps the text has changed, or the file is of another document. Here they are, so nothing is lost:</p><ul>${lost.map(o => `<li><b>${esc(o.by || 'Reviewer')}</b>${o.quote ? ` on “${esc(o.quote.slice(0, 120))}”` : ''}: ${o.type === 'change' ? (o.with ? `change to “${esc(o.with.slice(0, 200))}”` : 'delete') : esc((o.text || '').slice(0, 600))}</li>`).join('')}</ul>`);
+}
+async function importFeedbackFile(f) {
+  if (f.size > 100e6) { toast('That file is too large to read.'); return true; }
+  const head = new Uint8Array(await f.slice(0, 5).arrayBuffer()), isZip = head[0] === 0x50 && head[1] === 0x4b, isPdf = String.fromCharCode(...head) === '%PDF-';
+  if (!isZip && !isPdf) return false; // not Word or PDF: an Anabasis review, perhaps
+  try { const buf = await f.arrayBuffer(); await applyFeedback(isZip ? await docxFeedback(buf) : await pdfFeedback(buf), isZip ? 'Word document' : 'PDF'); }
+  catch (e) { toast(e.message || 'That file couldn’t be read.'); }
+  return true;
+}
+COMMANDS.push(['Bring in comments and changes from Word or a PDF…', () => openReviewImport()]);
 
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {
