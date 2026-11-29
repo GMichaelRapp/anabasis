@@ -84,6 +84,7 @@ SUITES = {
     't78': '3.0 script tools: scenes with length and cast, scene numbers on the page and in exports, clean copy, sides, shot list, a rundown with cue times, the interview rundown and short video templates',
     't79': '3.0 the one-click install notice: only where the browser installs in one click, not on a first day or over a dialog, Install, Not now, Don’t ask again',
     't80': '3.0 updates you control, on a real local web address: per-folder caches side by side, Stay on this version through a new release, Update now, an earlier version warning before newer work, the earlier-versions page',
+    't81': 'citations and sentence punctuation: author-date citations inside the sentence, note numbers after the punctuation and the closing quote, abbreviations and quoted questions left alone, switching style both ways, exports and Word',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

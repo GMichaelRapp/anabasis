@@ -1129,6 +1129,52 @@ function syncEditor() {
   if (h !== d.html) { d.html = h; d.modified = nowISO(); }
 }
 var refsLater = false;
+/* Citations and sentence punctuation (3.0). Author-date styles put the citation inside the sentence, before its
+   closing punctuation: "…for decades (Mumford, 2013)." Note styles, and footnotes in any style, put the number
+   after it: "…for decades.¹" So a citation typed on the wrong side of a period, or a document switched between the two
+   kinds of style, comes out right. It runs when citations are laid out (inserted, changed, a new style) and on
+   every export, never while you type. A period that ends an abbreviation ("Smith et al. (2020) show") stays, and a
+   quoted question keeps its mark ("Why?" (Smith, 2020)). */
+const CP_PUNCT = /([.,;:?!])(["”’]*)(\s*)$/;
+function citePunct(root, noteStyle) {
+  let moved = 0; const seen = new Set();
+  $$('.cite,.fn', root).forEach(m => {
+    if (seen.has(m) || m.closest('.cite,.fn') !== m) return;
+    const run = [m]; let x = m.nextSibling; // markers side by side (only spaces between) move as one
+    while (x) { if (x.nodeType === 3 && !x.data.trim()) { x = x.nextSibling; continue; } if (x.nodeType === 1 && x.matches('.cite,.fn')) { run.push(x); x = x.nextSibling; continue; } break; }
+    run.forEach(r => seen.add(r));
+    const first = run[0], last = run[run.length - 1], prev = first.previousSibling, next = last.nextSibling;
+    const note = noteStyle || run.every(r => r.classList.contains('fn'));
+    let after = next && next.nodeType === 3 ? next.data : '';
+    if (!note) {
+      if (!prev || prev.nodeType !== 3) return;
+      // typed inside the quotation ("…war (Smith, 2020).”): the quotation closes first, then the citation
+      const q = /^([.,;:?!]*)(["”’]+)/.exec(after);
+      if (q && !/["“‘]\s*$/.test(prev.data) && /[“"‘]/.test(prev.data)) { next.data = q[1] + after.slice(q[0].length); prev.data = prev.data.replace(/\s+$/, '') + q[2]; after = next.data; moved++; }
+      const mm = CP_PUNCT.exec(prev.data); if (!mm) return;
+      const p = mm[1];
+      if (/^\s*[.,;:?!]/.test(after)) return;          // it already has punctuation after it
+      if (p !== ',' && p !== ';' && p !== ':' && /^\s*[a-z0-9]/.test(after)) return; // the sentence runs on after a period: an abbreviation like "et al."
+      if (mm[2] && p !== '.' && p !== ',') return;    // a quoted question or exclamation keeps its mark: “Why now?” (Smith, 2020)
+      prev.data = prev.data.slice(0, mm.index) + mm[2];
+      if (next && next.nodeType === 3) next.data = p + next.data; else last.after(document.createTextNode(p));
+      moved++;
+    } else {
+      // the number goes after the punctuation and after the closing quote: “…the long war.”¹
+      if (!next || next.nodeType !== 3) return;
+      const mm = /^([.,;:?!]*)(["”’]*)([.,;:?!]*)/.exec(after); if (!mm[0]) return;
+      if (!mm[2] && prev && prev.nodeType === 3 && /[.,;:?!]["”’]*\s*$/.test(prev.data)) return;
+      const inside = mm[1] + mm[3].replace(/[;:]/g, ''), outside = mm[3].replace(/[^;:]/g, ''); // periods and commas go inside the quote (US style); colons and semicolons outside
+      const tail = mm[2] ? inside + mm[2] + outside : mm[1] + mm[3];
+      next.data = after.slice(mm[0].length);
+      if (prev && prev.nodeType === 3) prev.data = prev.data.replace(/\s+$/, '').replace(/(["”’]*)$/, qq => (qq && /^[.,]/.test(tail) && !mm[2] ? tail + qq : qq + tail));
+      else first.before(document.createTextNode(tail));
+      moved++;
+    }
+  });
+  return moved;
+}
+let lastPunctSig = '';
 function renderRefs(force = false) {
   const doc = curDoc(); if (!doc) return;
   /* Speed: at startup the saved page already shows its citations, so building the citation engine
@@ -1138,6 +1184,9 @@ function renderRefs(force = false) {
     return;
   }
   const markers = $$('.cite,.fn', editor);
+  const sig0 = [doc.style, markers.length].join('|');
+  if (force || sig0 !== lastPunctSig) { lastPunctSig = sig0; const sel = getSelection(), at = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    if (citePunct(editor, !!STYLES[doc.style].note)) { if (at && editor.contains(at.startContainer)) { try { const nd = at.startContainer, o = at.startOffset; if (nd.nodeType === 3 && o === 0 && /^[.,;:?!]/.test(nd.data) && nd.previousSibling && nd.previousSibling.matches && nd.previousSibling.matches('.cite,.fn')) { const r = document.createRange(); r.setStart(nd, 1); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); } } catch (e) {} } markDirty(); } }
   const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
   if (!force && sig === lastSig) return;
   lastSig = sig;
@@ -2564,6 +2613,7 @@ function buildExport(doc, mode = 'html', opt = {}) {
   if (doc.id === curDocId) syncEditor();
   const tmp = document.createElement('div'); tmp.innerHTML = stripCp(doc.html); if (typeof v212Export === 'function') v212Export(tmp);
   $$('.flag', tmp).forEach(f => { const m = document.createElement('mark'); m.textContent = `[${(FLAG_KINDS[f.dataset.kind] || FLAG_KINDS.tk).label}${f.dataset.note ? ': ' + f.dataset.note : ''}]`; f.replaceWith(m); });
+  citePunct(tmp, !!STYLES[doc.style].note);
   if (doc.form === 'screenplay') { spExportPrep(tmp); if (doc.layout.sceneNums) $$('p.sp-scene', tmp).forEach((p, i) => { p.insertBefore(document.createTextNode(`${i + 1}.  `), p.firstChild); p.append(`  ${i + 1}.`); }); }
   $$('.qlink', tmp).forEach(q => q.replaceWith(...q.childNodes));
   $$('[data-qn]', tmp).forEach(q => q.removeAttribute('data-qn'));
