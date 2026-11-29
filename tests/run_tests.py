@@ -83,6 +83,7 @@ SUITES = {
     't77': '3.0 About this copy and Check a copy: official addresses and look-alikes, the badge, a file checked against the releases on GitHub (match, changed, older, unreachable, offline, hostile answers)',
     't78': '3.0 script tools: scenes with length and cast, scene numbers on the page and in exports, clean copy, sides, shot list, a rundown with cue times, the interview rundown and short video templates',
     't79': '3.0 the one-click install notice: only where the browser installs in one click, not on a first day or over a dialog, Install, Not now, Don’t ask again',
+    't80': '3.0 updates you control, on a real local web address: per-folder caches side by side, Stay on this version through a new release, Update now, an earlier version warning before newer work, the earlier-versions page',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

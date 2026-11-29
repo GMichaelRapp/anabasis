@@ -341,7 +341,7 @@ try { Object.assign(PREFS, JSON.parse(lsGet(PREFS_KEY) || '{}')); } catch (e) {}
 const savePrefs = () => (POPOUT ? false : lsSet(PREFS_KEY, JSON.stringify(PREFS)));
 let autosaveOk = true, dirtySince = null, snoozeUntil = 0, lastFileName = '';
 function sessionRecord() {
-  return JSON.stringify({ project: P, curDocId, dirtyFile, dirtySince, lastFileSave: lastFileSave ? lastFileSave.toISOString() : null, lastFileName, stamp: Date.now() });
+  return JSON.stringify({ project: P, curDocId, dirtyFile, dirtySince, lastFileSave: lastFileSave ? lastFileSave.toISOString() : null, lastFileName, stamp: Date.now(), by: APP_VERSION });
 }
 async function persistLocal() {
   if (!P || POPOUT) return;
@@ -3061,7 +3061,7 @@ document.addEventListener('selectionchange', debounce(focusTrack, 30));
 function openSettings() {
   $('#stRemind').value = String(PREFS.remindMins); $('#stGoal').value = PREFS.sessionGoal || '';
   $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the .json file a few seconds after you stop typing, once you’ve saved it there.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
-  $('#stOrcManner').value = orcManner(); installRender();
+  $('#stOrcManner').value = orcManner(); installRender(); holdRender();
   $('#settingsDlg').showModal(); renderStorageStatus();
 }
 $('#btnSettings').addEventListener('click', openSettings);
@@ -11409,7 +11409,7 @@ function copyWhere(loc = location) {
 const cpBox = (w, extra = '') => `<div class="copy-where ${w.kind}">${CP_ICON[w.kind]}<div><p><b>${esc(w.head)}</b></p><p class="small">${esc(w.text)}</p>${extra}</div></div>`;
 function openCopyInfo() {
   const w = copyWhere();
-  $('#copyWhere').outerHTML = `<div id="copyWhere" role="status">${cpBox(w, `<p class="small muted">Anabasis ${esc(APP_VERSION)}${IS_ALPHA ? ', a test build' : ''}${IS_HOSTED && matchMedia('(display-mode: standalone)').matches ? ', installed as an app' : ''}.</p>`)}</div>`;
+  $('#copyWhere').outerHTML = `<div id="copyWhere" role="status">${cpBox(w, `<p class="small muted">Anabasis ${esc(APP_VERSION)}${IS_ALPHA ? ', a test build' : ''}${IS_HOSTED && matchMedia('(display-mode: standalone)').matches ? ', installed as an app' : ''}${HOLD_ON ? ', staying on this version (Settings)' : ''}. <a href="https://anabasis.zerohistory.net/versions/" target="_blank" rel="noopener">Earlier versions</a></p>`)}</div>`;
   $('#copyResult').innerHTML = ''; $$('dialog[open]').forEach(d => d.id !== 'copyDlg' && d.close()); $('#copyDlg').showModal();
 }
 async function sha256Hex(buf) { const h = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }
@@ -11475,7 +11475,7 @@ async function storageWatch() { // once a session, when this browser's space for
 /* ---------- Is there a newer version? (downloaded copies only, and only if you say so) ---------- */
 const IS_HOSTED = !!document.querySelector('meta[name=anabasis-installable]');
 async function updCheck(manual) {
-  if (IS_HOSTED && !manual) return null;
+  if (IS_HOSTED && !manual && !HOLD_ON) return null;
   try {
     const r = await netFetch('https://api.github.com/repos/gmichaelrapp/anabasis/releases' + (IS_ALPHA ? '?per_page=20' : '/latest'), { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
@@ -11483,17 +11483,51 @@ async function updCheck(manual) {
     if (IS_ALPHA) j = (Array.isArray(j) ? j : []).filter(x => !x.draft && String(x.tag_name || '').startsWith('v' + APP_VERSION.split('.')[0] + '.')).sort((a, b) => vcmp(b.tag_name, a.tag_name))[0] || {}; // the newest build of this major version, test builds included
     const tag = String(j.tag_name || '').replace(/^v/, '');
     PREFS.updAt = Date.now(); savePrefs();
-    if (tag && vcmp(tag, APP_VERSION) > 0) { $('#updMsg').textContent = `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`; $('#updBar').classList.remove('hidden'); return tag; }
+    if (tag && vcmp(tag, APP_VERSION) > 0) { $('#updMsg').textContent = HOLD_ON ? `Anabasis ${tag} is out. You’re staying on ${APP_VERSION}. Save your project file, then choose Update now.` : `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`; $('#updBar [data-ub=get]').textContent = HOLD_ON ? 'Update now' : 'Get it'; $('#updBar').classList.remove('hidden'); return tag; }
     if (manual) toast(`You have the newest version (${APP_VERSION}).`);
     return '';
   } catch (e) { if (manual) toast(PREFS.offline ? e.message : 'Couldn’t reach GitHub to check. Try again later.'); return null; }
 }
 $('#updBar').addEventListener('click', e => {
   const a = e.target.closest('[data-ub]'); if (!a) return;
-  if (a.dataset.ub === 'get') window.open('https://github.com/gmichaelrapp/anabasis/releases/latest', '_blank', 'noopener');
+  if (a.dataset.ub === 'get') { if (HOLD_ON) { updateNow(); return; } window.open('https://github.com/gmichaelrapp/anabasis/releases/latest', '_blank', 'noopener'); }
   $('#updBar').classList.add('hidden');
 });
-function updMaybe() { if (!IS_HOSTED && PREFS.updCheck && !PREFS.offline && Date.now() - (PREFS.updAt || 0) > 7 * DAY) updCheck(false); }
+function updMaybe() { if ((!IS_HOSTED || HOLD_ON) && (PREFS.updCheck || HOLD_ON) && !PREFS.offline && Date.now() - (PREFS.updAt || 0) > 7 * DAY) updCheck(false); }
+/* ---------- updates you control (3.0): stay on a version, update in one click ----------
+   The hosted copy's service worker keeps each version's files in a cache named for the folder it's served from
+   (tools/site/build_site.py). Staying on a version writes that cache's name into <tag>-hold; the worker then serves
+   it first and never clears it. Turning it off, or Update now, removes the hold, and the next load is the newest. */
+let HOLD_ON = false;
+async function swInfo() {
+  if (!IS_HOSTED || !('serviceWorker' in navigator) || !('caches' in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => null); if (!reg) return null;
+  // the worker names caches anabasis-[alpha-]<folder>-<version>: find this version's, rather than guess the prefix
+  const part = new URL(reg.scope).pathname.replace(/[^A-Za-z0-9]+/g, '_'), mine = (await caches.keys()).find(k => /^anabasis-(alpha-)?/.test(k) && k.endsWith(part + '-' + APP_VERSION) && k.length === k.indexOf(part) + part.length + 1 + APP_VERSION.length);
+  const tag = mine ? mine.slice(0, -(APP_VERSION.length + 1)) : (IS_ALPHA && /^alpha\./.test(location.hostname) ? 'anabasis-alpha-' : 'anabasis-') + part;
+  return { tag, cache: tag + '-' + APP_VERSION, hold: tag + '-hold', key: new URL('./hold', reg.scope).href };
+}
+async function holdState() { const w = await swInfo(); if (!w) return null; const r = await caches.has(w.hold).then(y => y ? caches.open(w.hold).then(c => c.match(w.key)) : null).catch(() => null); const n = r ? await r.text() : ''; return Object.assign(w, { held: n, mine: n === w.cache, ready: await caches.has(w.cache) }); }
+async function holdSet(on) {
+  const w = await holdState(); if (!w) return false;
+  if (!on) { await caches.delete(w.hold); HOLD_ON = false; try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ anabasis: 'tidy' }); } catch (e) {} return true; }
+  if (!w.ready) { toast('This copy isn’t fully kept for offline use yet. Reload once, then try again.'); return false; }
+  await caches.open(w.hold).then(c => c.put(w.key, new Response(w.cache, { headers: { 'Content-Type': 'text/plain' } }))); HOLD_ON = true; return true;
+}
+async function holdRender() {
+  const row = $('#stHoldRow'); if (!row) return;
+  const w = await holdState(); row.classList.toggle('hidden', !w);
+  if (!w) return;
+  $('#stHold').checked = w.mine; $('#stHold').parentElement.lastChild.textContent = ` Stay on this version (${APP_VERSION}) until I choose to update`;
+  $('#stHoldNote').textContent = w.mine ? 'You’re staying on this version. Anabasis checks once a week and tells you when there’s a newer one; updating is one click. Save your project file before you update.' : 'New versions arrive by themselves when you reload. Tick this to keep the one you have; Anabasis tells you when there’s a newer one, and updating is one click.';
+}
+$('#stHold').addEventListener('change', async e => {
+  const ok = await holdSet(e.target.checked); if (!ok) e.target.checked = false;
+  if (ok) toast(e.target.checked ? `Staying on ${APP_VERSION}. You’ll be told when there’s a newer version.` : 'New versions will arrive when you reload.');
+  if (ok && e.target.checked) { PREFS.updAt = 0; savePrefs(); } holdRender();
+});
+async function updateNow() { await holdSet(false); toast('Updating…'); setTimeout(() => location.reload(), 400); }
+holdState().then(w => { HOLD_ON = !!(w && w.mine); if (HOLD_ON) setTimeout(updMaybe, 4000); }).catch(() => {});
 
 const TOUR = [
   { t: 'Welcome to Anabasis', x: 'A writing and research desk for nonfiction: drafts, notes, sources and your research record in one project. Your work stays on this device. There’s no account and no server; Anabasis goes online only when you look up a source or back up to GitHub. This tour takes about two minutes.' },
@@ -11545,7 +11579,7 @@ addEventListener('resize', () => { if (tourAt >= 0) tourPlace(); });
 $('#helpTour').addEventListener('click', () => { $('#helpDlg').close(); startTour(); });
 $('#helpFeedback').addEventListener('click', openFeedback);
 $('#helpNew').addEventListener('click', () => { $('#helpDlg').close(); showWhatsNew(''); });
-$('#helpUpd').addEventListener('click', () => { if (IS_HOSTED) { toast('This copy updates itself. Reload the page to get the newest version.'); return; } updCheck(true); });
+$('#helpUpd').addEventListener('click', () => { if (IS_HOSTED && !HOLD_ON) { toast('This copy updates itself. Reload the page to get the newest version.'); return; } updCheck(true); });
 $('#aboutVersion').textContent = APP_VERSION;
 
 /* Labels written as a sibling of their field get tied to it, so screen readers announce every field by name. */
@@ -20625,6 +20659,10 @@ function sendClip(to, clip) {
       else { location.reload(); return; }
     } else if (r && r.text) { try { rec = JSON.parse(r.text); LOCK = r.lock; document.body.classList.add('locked'); } catch (e) { rec = null; } }
     else rec = null;
+  }
+  // an earlier version opening work a newer one saved here (3.0 keeps earlier versions at their own folders on the same site)
+  if (rec && rec.project && !clip && /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(String(rec.by || '')) && vcmp(rec.by, APP_VERSION) > 0) {
+    if (await ask('A newer version saved this', `The project kept in this browser was last saved by Anabasis ${rec.by}, a newer version than this one (${APP_VERSION}). This version may not understand everything in it, and saving here could lose what’s newer. Open the newest version instead, or save a project file there first.`, 'Open the newest version')) { location.href = IS_ALPHA ? 'https://alpha.zerohistory.net/' : HOSTED_URL; return; }
   }
   if (rec && rec.project) {
     P = normalize(rec.project); curDocId = rec.curDocId; ghUnsealToken();

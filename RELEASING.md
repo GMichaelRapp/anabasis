@@ -63,3 +63,8 @@ Where it goes depends on the latest release:
 
 - **2.x:** the site is at zerohistory.net/anabasis/ (`build_web.py --base /anabasis/`): the front page at `/anabasis/`, the app at `/anabasis/app/`, the download at `/anabasis/anabasis.html`. anabasis.zerohistory.net forwards there.
 - **3.0 and later:** the site has its own address, anabasis.zerohistory.net (`build_web.py --host anabasis.zerohistory.net`): the front page at `/`, the app at `/app/`, the download at `/anabasis.html`. Netlify serves it from the `/_anabasis/` folder of the zerohistory site. zerohistory.net/anabasis/ and everything under it forward to the new address, except the old app at `/anabasis/app/`, which stays on 2.12.0 with a notice: save your project file, then open it at the new address. A browser keeps each address’s projects apart, so the old app has to stay put until people have moved their work.
+
+### Updates people control (3.0)
+
+The installed app's service worker names its caches for the folder it's served from and the version (`anabasis-_app_-3.0.1`), so copies in different folders of one site never clear each other's. **Settings → Stay on this version** writes the current cache's name into `…-hold`; the worker then serves that version first and keeps it, and Anabasis says when a newer one is out (**Update now**). Earlier versions can be kept whole at `/v/<version>/`: `build_web.py --earlier 3.0.1,3.0.0` lists them on `/versions/`, and each folder is built with that release's own `build_site.py`. An earlier version that finds work saved by a newer one warns before opening it.
+
