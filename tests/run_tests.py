@@ -77,6 +77,7 @@ SUITES = {
     't71': '3.0 alpha ease of use: quick print of the selection, margin notes, drafts, notes and cards, sources, the plan, the log, known and unknown, the scratch pad; walkthroughs',
     't72': '3.0 alpha ease of use: tables (align, merge and split, sort, looks, notes), captions (labels, above or below, by chapter) everywhere they appear, writing patterns',
     't73': '3.0 at its own address: the website built for anabasis.zerohistory.net (front page, app, headers for the address and the folder, host redirects), the path build unchanged, the one-time notice about projects at the old address',
+    't74': '3.0 usage summary: tools counted on this device, the whole summary shown first, counts only (nothing you wrote, even from a hostile project), GitHub or copy, clear, turn off',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

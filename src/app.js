@@ -2640,7 +2640,7 @@ $('#btnExport').addEventListener('click', e => { e.stopPropagation(); $('#export
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) $('#exportMenu').classList.remove('open'); });
 $('#exportMenu').addEventListener('click', e => {
   const x = e.target.closest('button')?.dataset.x; if (!x) return;
-  $('#exportMenu').classList.remove('open');
+  $('#exportMenu').classList.remove('open'); if (/^[a-z0-9-]{1,24}$/.test(x)) useBump('x:' + x);
   const doc = curDoc();
   if (doc && /^(pdf|html|epub|md|substack|copy|pandoc|latex)$/.test(x) && doc.id === curDocId && sgAll().length) setTimeout(() => toast(`This export shows the ${sgAll().length} suggestion${sgAll().length === 1 ? '' : 's'} as if accepted. Word exports keep them as tracked changes.`), 900);
   if (x === 'pdf') exportPDF();
@@ -2927,7 +2927,7 @@ const COMMANDS = [
   ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
-  ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
+  ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['Share a usage summary (counts only, shown before sending)…', () => openUsage()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
 ];
 let palItems = [], palIdx = 0;
 function snippetAround(text, q, n = 60) {
@@ -2939,7 +2939,7 @@ function renderPalette() {
   const q = $('#palQ').value.trim(), ql = q.toLowerCase();
   palItems = [];
   const cmd = COMMANDS.filter(([l]) => !ql || l.toLowerCase().includes(ql)).slice(0, ql ? 6 : 8);
-  cmd.forEach(([l, fn]) => palItems.push({ kind: 'Command', html: esc(l), run: fn }));
+  cmd.forEach(([l, fn]) => palItems.push({ kind: 'Command', html: esc(l), run: fn, label: l }));
   if (ql) {
     syncEditor();
     binderOrder().forEach(d => {
@@ -2960,7 +2960,7 @@ function renderPalette() {
   $('#palList').innerHTML = palItems.length ? palItems.map((it, i) => `<li data-i="${i}" class="${i === 0 ? 'on' : ''}"><span class="pk">${it.kind}</span><div>${it.html}</div></li>`).join('') : '<li class="muted">Nothing found.</li>';
 }
 function openPalette() { $('#palQ').value = ''; renderPalette(); $('#palDlg').showModal(); setTimeout(() => $('#palQ').focus(), 20); }
-function runPal(i) { const it = palItems[i]; if (!it) return; $('#palDlg').close(); setTimeout(() => it.run(), 10); }
+function runPal(i) { const it = palItems[i]; if (!it) return; useBump(it.kind === 'Command' ? 'c:' + String(it.label).slice(0, 80) : 's:' + it.kind.toLowerCase()); $('#palDlg').close(); setTimeout(() => it.run(), 10); }
 $('#palQ').addEventListener('input', renderPalette);
 $('#palQ').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -11291,6 +11291,74 @@ $('#fbGitHub').addEventListener('click', () => {
 });
 $('#fbClose').addEventListener('click', () => $('#fbDlg').close());
 
+/* ---------- usage summary: which tools you open, counted on this device; sent only if you choose, shown in full first ----------
+   Only names Anabasis itself defines are counted (its dialogs, commands and export kinds), so nothing you wrote can
+   end up in a count. The summary adds the version and browser (as in feedback) and the size of the open project. */
+const USE_NAMES = {}; // dialog id -> its heading as Anabasis ships it, read before anything can change it
+$$('dialog[id]').forEach(d => { const h = d.querySelector('h3'); USE_NAMES[d.id] = ((h && h.textContent) || d.id).replace(/\s+/g, ' ').trim().slice(0, 60); });
+const USE_SKIP = new Set(['askDlg', 'usageDlg', 'palDlg']); // a yes/no question, this dialog, and the palette (counted by what you run)
+const USE_STYLES = new Set(Object.keys(STYLES)); // the styles Anabasis ships; ones added later (your own) are reported only as 'a custom style'
+const USE_MAX_KEYS = 400;
+let USE_CMDS = null; // the commands Anabasis defines, fixed at start-up: anything added later isn't counted
+let useSaveT = 0;
+function useOn() { return PREFS.useCount !== false; }
+function useBump(k) {
+  if (!useOn() || POPOUT || typeof k !== 'string' || !k) return;
+  if (k.startsWith('c:') && !(USE_CMDS && USE_CMDS.has(k.slice(2)))) return;
+  let u = PREFS.uses; if (!u || typeof u !== 'object' || Array.isArray(u)) u = PREFS.uses = {};
+  if (!(k in u) && Object.keys(u).length >= USE_MAX_KEYS) return;
+  u[k] = Math.min(1e6, (+u[k] | 0) + 1);
+  if (!PREFS.usesSince) PREFS.usesSince = todayKey();
+  clearTimeout(useSaveT); useSaveT = setTimeout(savePrefs, 1500);
+}
+function useDay() { // days with Anabasis open, counted once a day
+  if (!USE_CMDS) USE_CMDS = new Set(COMMANDS.map(c => String(c[0]).slice(0, 80)));
+  if (!useOn() || POPOUT) return; const t = todayKey();
+  if (PREFS.useDayLast === t) return;
+  PREFS.useDayLast = t; PREFS.useDays = Math.min(1e5, (+PREFS.useDays | 0) + 1); if (!PREFS.usesSince) PREFS.usesSince = t; savePrefs();
+}
+{ const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { if (this.id && !USE_SKIP.has(this.id) && USE_NAMES[this.id]) useBump('d:' + this.id); return show.apply(this, arguments); }; }
+const roundTo = (n, step) => Math.round(n / step) * step;
+function usageSummary() {
+  const u = (PREFS.uses && typeof PREFS.uses === 'object') ? PREFS.uses : {};
+  const label = k => k.startsWith('d:') ? 'opened ' + (USE_NAMES[k.slice(2)] || k.slice(2)) : k.startsWith('c:') ? 'command: ' + k.slice(2) : k.startsWith('x:') ? 'export: ' + k.slice(2) : k.startsWith('s:') ? 'palette search opened a ' + k.slice(2) : k;
+  const rows = Object.entries(u).filter(([k, n]) => typeof k === 'string' && +n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const env = envInfo().filter(x => !x.startsWith('recent errors'));
+  const lines = ['Anabasis usage summary', '', ...env.map(x => '- ' + x)];
+  lines.push(`- counting since ${PREFS.usesSince || todayKey()}, on ${nf(+PREFS.useDays || 1)} day${+PREFS.useDays === 1 ? '' : 's'} with Anabasis open`);
+  if (P) {
+    let words = 0; try { words = P.docs.reduce((a, d) => a + docWords(d), 0); } catch (e) {}
+    const st = [...new Set(P.docs.map(d => USE_STYLES.has(d.style) ? d.style : 'a custom style'))].slice(0, 4).join(', ');
+    lines.push(`- open project: ${PKINDS[P.goal && P.goal.kind] ? P.goal.kind : 'no kind set'}; ${nf(P.docs.length)} document${P.docs.length === 1 ? '' : 's'}, about ${nf(words < 1000 ? roundTo(words, 100) : roundTo(words, 1000))} words, ${nf(P.notes.length)} notes, ${nf(P.sources.length)} sources; citation style ${st || 'none'}`);
+  }
+  lines.push('', rows.length ? 'What you opened and used, most first:' : 'Nothing counted yet.');
+  rows.slice(0, 150).forEach(([k, n]) => lines.push(`${String(n).padStart(5)}  ${label(k)}`));
+  if (rows.length > 150) lines.push(`  …and ${rows.length - 150} more used less often`);
+  return lines.join('\n');
+}
+async function openUsage() {
+  try { FB_STORAGE = await storageStatus(); } catch (e) {}
+  $('#usageText').textContent = usageSummary(); $('#usageOn').checked = useOn();
+  $$('dialog[open]').forEach(d => d.id !== 'usageDlg' && d.close()); $('#usageDlg').showModal();
+}
+$('#usageOn').addEventListener('change', () => { PREFS.useCount = $('#usageOn').checked; savePrefs(); if (PREFS.useCount) useDay(); });
+$('#usageClear').addEventListener('click', async () => {
+  if (!await ask('Clear the counts?', 'This deletes the usage counts kept on this device. Nothing else changes.', 'Clear')) { $('#usageDlg').open || $('#usageDlg').showModal(); return; }
+  delete PREFS.uses; delete PREFS.usesSince; delete PREFS.useDays; delete PREFS.useDayLast; savePrefs(); useDay();
+  $('#usageText').textContent = usageSummary(); $('#usageDlg').open || $('#usageDlg').showModal(); toast('Counts cleared.');
+});
+$('#usageCopy').addEventListener('click', async () => { const t = $('#usageText').textContent; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into an email or message.'); } catch (e) { toast('Couldn’t copy. Select the text and copy it.'); } });
+$('#usageGitHub').addEventListener('click', () => {
+  const t = $('#usageText').textContent, title = `Usage summary: Anabasis ${APP_VERSION}`;
+  let body = t; while (encodeURIComponent(body).length > 6500) body = body.slice(0, body.lastIndexOf('\n')); // GitHub refuses very long addresses
+  if (body !== t) body += '\n(shortened to fit; use Copy for all of it)';
+  window.open(`https://github.com/gmichaelrapp/anabasis/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent('```\n' + body + '\n```')}&labels=usage${IS_ALPHA ? ',alpha' : ''}`, '_blank', 'noopener');
+  $('#usageDlg').close();
+});
+$('#usageClose').addEventListener('click', () => $('#usageDlg').close());
+$('#helpUsage').addEventListener('click', () => openUsage());
+
 /* ---------- the alpha: a badge, what to try, and a warning before the browser's space runs out ---------- */
 async function openAlpha() {
   $('#alphaVer').textContent = APP_VERSION.replace(/^(\d+\.\d+)\.0-([a-z]+)\.(\d+)$/, '$1 $2 $3'); // 3.0 alpha 1
@@ -11304,6 +11372,7 @@ if (IS_ALPHA) {
   $('#alphaBadge').addEventListener('click', () => { $('#alphaBadge').classList.remove('fresh'); PREFS.alphaSeen = APP_VERSION; savePrefs(); openAlpha(); });
   $('#alphaClose').addEventListener('click', () => $('#alphaDlg').close());
   $('#alphaNew').addEventListener('click', () => { $('#alphaDlg').close(); showWhatsNew(''); });
+  $('#alphaUsage').addEventListener('click', () => { $('#alphaDlg').close(); openUsage(); });
   $('#alphaReport').addEventListener('click', () => { $('#alphaDlg').close(); $('#fbKind').value = 'bug'; openFeedback(); });
 }
 let storageWarned = false, storageAt = 0;
@@ -20294,7 +20363,7 @@ function sendClip(to, clip) {
   if (!P.docs.length) P.docs.push(newDoc());
   openDoc(P.docs.find(d => d.id === curDocId) ? curDocId : binderOrder()[0].id, true);
   renderAll(); updateSaveState();
-  appReady = true; applyWritingView(); pbLayoutAll(); setupInstall();
+  appReady = true; applyWritingView(); pbLayoutAll(); setupInstall(); useDay();
   restoreAutosaveHandle();
   if (!clip) findOtherTab(false).then(o => { if (o) showTabWarning(); });
   if (!clip && FIRST_VISIT) await movedNotice();
