@@ -19465,10 +19465,15 @@ function homeArrange() {
   if (document.body.classList.contains('hm-edit')) homeEditChrome(grid, L);
   homeTools();
 }
-function homeTools() {
+function homeTools() { // drawn on every render, so while you arrange there's always a way out (3.0: a bar, Done, and Escape)
   const area = $('#hmArea'); if (!area || $('#hmCustomize')) return;
-  area.insertAdjacentHTML('afterbegin', `<div class="hm-tools"><button class="small ghost" id="hmCustomize" aria-pressed="false">Arrange this page</button></div>`);
+  const on = document.body.classList.contains('hm-edit');
+  area.insertAdjacentHTML('afterbegin', on
+    ? `<div class="hm-tools hm-editbar" role="toolbar" aria-label="Arranging Project home"><span class="hm-editmsg"><b>Arranging Project home.</b> Move cards with ↑ ↓ or by dragging, hide or widen them, or show the new ones.</span><button class="small ghost" id="hmLayoutReset">Back to the standard layout</button><button class="small primary" id="hmCustomize" aria-pressed="true">Done arranging</button></div>`
+    : `<div class="hm-tools"><button class="small ghost" id="hmCustomize" aria-pressed="false">Arrange this page</button></div>`);
 }
+function homeArrangeEnd() { if (!document.body.classList.contains('hm-edit')) return; document.body.classList.remove('hm-edit'); renderHome(); setTimeout(() => $('#hmCustomize')?.focus(), 60); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('hm-edit') && homeOn && !document.querySelector('dialog[open]')) { e.preventDefault(); homeArrangeEnd(); } });
 function homeEditChrome(grid, L) {
   [...grid.children].forEach(c => {
     const k = c.dataset.card; if (!k || c.querySelector('.hm-ed')) return; const x = L.find(y => y.k === k);
@@ -19478,7 +19483,7 @@ function homeEditChrome(grid, L) {
 }
 function homeSet(fn) { const L = homeLayout(); fn(L); PREFS.homeCards = L; savePrefs(); renderHome(); }
 document.addEventListener('click', e => {
-  if (e.target.id === 'hmCustomize') { const on = document.body.classList.toggle('hm-edit'); e.target.setAttribute('aria-pressed', on); e.target.textContent = on ? 'Done arranging' : 'Arrange this page'; if (on) toast('Move cards with ↑ ↓ or by dragging; hide what you don’t use, or show the new cards: tasks, pinned notes, a question from Socrates, a quick note.'); renderHome(); return; }
+  if (e.target.id === 'hmCustomize') { if (document.body.classList.contains('hm-edit')) { homeArrangeEnd(); return; } document.body.classList.add('hm-edit'); renderHome(); setTimeout(() => $('#hmCustomize')?.focus(), 60); return; }
   if (e.target.id === 'hmLayoutReset') { PREFS.homeCards = null; savePrefs(); renderHome(); return; }
   const ed = e.target.closest('[data-hme]'); if (ed) { const k = ed.closest('[data-card]').dataset.card, a = ed.dataset.hme; homeSet(L => { const i = L.findIndex(x => x.k === k); if (a === 'hide') L[i].hide = !L[i].hide; if (a === 'wide') L[i].wide = !L[i].wide; if (a === 'up' || a === 'down') { let j = i + (a === 'up' ? -1 : 1); while (j >= 0 && j < L.length && L[j].hide && !document.body.classList.contains('hm-edit')) j += a === 'up' ? -1 : 1; if (j >= 0 && j < L.length) { const [m] = L.splice(i, 1); L.splice(j, 0, m); } } }); setTimeout(() => $(`[data-card="${k}"] [data-hme="${a}"]`)?.focus(), 30); return; }
   const tk = e.target.closest('[data-hmtk]'); if (tk) { const x = HM_TK[+tk.dataset.hmtk]; if (x) { closeHome(); if (x.l.docId !== curDocId) openDoc(x.l.docId); openTasks({ docId: x.l.docId, anchor: x.l.anchor }); } return; }
@@ -19493,7 +19498,7 @@ document.addEventListener('click', e => {
   document.addEventListener('drop', e => { const c = drag && e.target.closest && e.target.closest('.hm-grid > [data-card]'); if (!c) return; e.preventDefault(); const to = c.dataset.card, from = drag; drag = null; if (to === from) return; homeSet(L => { const i = L.findIndex(x => x.k === from), [m] = L.splice(i, 1), j = L.findIndex(x => x.k === to); L.splice(j, 0, m); }); });
   document.addEventListener('dragend', () => { drag = null; });
 }
-{ const rh = renderHome; renderHome = async function () { await rh(); if (homeOn) { homeArrange(); if (document.body.classList.contains('hm-edit') && !$('#hmLayoutReset')) $('.hm-tools')?.insertAdjacentHTML('beforeend', '<button class="small ghost" id="hmLayoutReset">Back to the standard layout</button>'); } }; }
+{ const rh = renderHome; renderHome = async function () { await rh(); if (homeOn) homeArrange(); }; }
 { const ch = closeHome; closeHome = function () { document.body.classList.remove('hm-edit'); ch(); }; }
 
 /* ---------- Workspaces (2.12) ----------

@@ -86,6 +86,7 @@ SUITES = {
     't80': '3.0 updates you control, on a real local web address: per-folder caches side by side, Stay on this version through a new release, Update now, an earlier version warning before newer work, the earlier-versions page',
     't81': 'citations and sentence punctuation: author-date citations inside the sentence, note numbers after the punctuation and the closing quote, abbreviations and quoted questions left alone, switching style both ways, exports and Word',
     't82': '3.0 backups: automatic copies (first change, every half hour, newest 12 plus a week of days), apart from the project, sealed when locked, restore and download, off; before opening another project; the backup folder on each Save',
+    't83': 'arranging Project home: a bar with Done arranging that stays through every change and in view, Escape, leaving ends it, desktop and phone',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
