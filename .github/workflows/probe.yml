@@ -1,0 +1,55 @@
+name: Storage probe
+
+# Runs tools/probe in Chromium, Firefox and WebKit (on Linux, and WebKit on a Mac too), opened from disk and from a
+# local server, and writes the results to the run's summary page. It answers one 3.0 design question: where can the
+# browser version keep a SQLite working copy (the private file area, OPFS), and where must it fall back to IndexedDB?
+
+on:
+  push:
+    branches: [v3-alpha, 'alpha/**']
+    paths: ['tools/probe/**', 'vendor/sqlite/**', 'build.py', '.github/workflows/probe.yml']
+  pull_request:
+    branches: [v3-alpha]
+    paths: ['tools/probe/**', 'vendor/sqlite/**', 'build.py', '.github/workflows/probe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            browsers: chromium firefox webkit
+          - os: macos-latest
+            browsers: webkit
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.63.0
+          python -m playwright install --with-deps ${{ matrix.browsers }}
+      - name: Build and run the probe
+        run: |
+          python tools/probe/probe.py
+          echo "## Storage probe: ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          python tools/probe/run.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+          python tools/probe/run.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: storage-probe
+          path: dist/probe.html
+          retention-days: 30

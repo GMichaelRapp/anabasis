@@ -1,6 +1,7 @@
 import asyncio, json
 from playwright.async_api import async_playwright
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from projfile import load_project
 from env import URL, HTTP, OUT, FX, AXE
 async def main():
   async with async_playwright() as p:
@@ -50,7 +51,7 @@ async def main():
     print('list', j['app'], j['format'], len(j['sources'])); print(j['sources'][-1]['footnote'] if False else [s['footnote'] for s in j['sources'] if 'Kofman' in s['footnote']])
     # save project & reload: osint kept?
     async with pg.expect_download() as d: await pg.click('#btnSave')
-    dl=await d.value; await dl.save_as('proj2.json'); pj=json.load(open('proj2.json'))
+    dl=await d.value; await dl.save_as('proj2.json'); pj=load_project('proj2.json')
     print('osint saved', [s.get('osint') for s in pj['sources'] if 'Kofman' in json.dumps(s)])
     await pg.set_input_files('#fileOpen','proj2.json'); await pg.wait_for_timeout(500)
     print('after reopen', (await pg.eval_on_selector_all('#refs p.note','e=>e.map(x=>x.textContent)'))[-2:])

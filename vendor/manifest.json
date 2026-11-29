@@ -830,5 +830,29 @@
     "license": "OFL-1.1",
     "source": "npm:@excalidraw/excalidraw@0.17.6 dist/excalidraw-assets/Assistant-Bold.woff2",
     "sha256": "e0cdd332ce039770e93ec44336b6db65f931940f42b0342aad35a06e7f991d29"
+  },
+  {
+    "file": "vendor/sqlite/sqlite3.mjs",
+    "name": "SQLite (WebAssembly build, JavaScript)",
+    "version": "3.54.1-build1",
+    "license": "Apache-2.0 (SQLite: public domain; Emscripten: MIT/NCSA)",
+    "source": "npm:@sqlite.org/sqlite-wasm@3.54.1-build1 dist/index.mjs (build.py turns it into a classic script and hands it the WebAssembly directly)",
+    "sha256": "0dcdd860e6ec672623b13b8b8e41bb6c78be7a5df80ec553fc4f69160161c8af"
+  },
+  {
+    "file": "vendor/sqlite/sqlite3.wasm",
+    "name": "SQLite (WebAssembly build)",
+    "version": "3.54.1-build1",
+    "license": "Apache-2.0 (SQLite: public domain; Emscripten: MIT/NCSA)",
+    "source": "npm:@sqlite.org/sqlite-wasm@3.54.1-build1 dist/sqlite3.wasm",
+    "sha256": "b8a92a19f441a90ff2339fe988fbe317c4adf3ed844096f12aee04aa72d58257"
+  },
+  {
+    "file": "vendor/js/fflate.umd.js",
+    "name": "fflate",
+    "version": "0.8.3",
+    "license": "MIT",
+    "source": "npm:fflate@0.8.3 umd/index.js",
+    "sha256": "462ef8041fc970e3615a20a9dd2b2e3047a073b2da729ef4f02b634bba8b7b83"
   }
 ]

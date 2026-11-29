@@ -1,0 +1,6 @@
+# Vendored libraries, data and fonts are checked by SHA-256 (vendor/manifest.json), so Git must never
+# change their line endings, on any system.
+vendor/** -text
+data/** -text
+assets/** -text
+licenses/** -text
