@@ -28,6 +28,7 @@
 .docbody .notes p.note{text-indent:.5in;margin:0 0 .55em;line-height:1.35}
 .docbody .csl-bib .csl-entry{margin:0 0 .55em;line-height:1.35}
 .docbody .csl-bib.hanging .csl-entry{padding-left:.5in;text-indent:-.5in}
+.docbody .csl-bib .csl-entry.bib-annot{padding-left:.5in;text-indent:0;margin:.15em 0 .9em}
 .docbody .csl-bib .csl-entry.bib-sub{margin:1.2em 0 .5em;padding-left:0;text-indent:0;font-variant:small-caps;letter-spacing:.03em}.docbody .csl-bib .csl-entry.bib-sub:first-child{margin-top:0}
 .docbody.bib-ds .csl-bib .csl-entry,.docbody.bib-ds .notes p.note{line-height:inherit;margin-bottom:0}
 .docbody .refs-missing{color:#a33a2c}
@@ -99,6 +100,11 @@ mjx-container[jax="SVG"]{direction:ltr}mjx-container[jax="SVG"]>svg{overflow:vis
 /* sidebars, case studies and key points: a box set off from the text (3.0) */
 .docbody blockquote.box{border:1px solid currentColor;border-left-width:4px;border-radius:2px;padding:.6em 1em;margin:1.2em 0;font-style:normal}
 .docbody blockquote.box p{text-indent:0}
+.docbody p.half-title{margin:28% 0 0;text-indent:0;font-size:1.6em;letter-spacing:.04em}
+.docbody .copyright-page{font-size:.85em;margin-top:40%}.docbody .copyright-page p{text-indent:0;margin:0 0 .8em}
+.docbody blockquote.pull{margin:1.4em 8%;padding:.5em 0;border-top:1px solid currentColor;border-bottom:1px solid currentColor;font-size:1.3em;font-style:italic;text-align:center;line-height:1.35}
+.docbody blockquote.pull p{text-indent:0}
+.docbody p.sec-break{text-indent:0;margin:1.2em 0;letter-spacing:.2em}
 .docbody blockquote.ch-epigraph{margin:0 0 1.6em auto;max-width:70%;font-style:italic}
 
 /* screenplays (3.0): standard margins in characters of a 12-point Courier page (ten to the inch) */

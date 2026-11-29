@@ -601,7 +601,7 @@ function inlineMd(s) { return sanitize(marked.parseInline(String(s || ''))); }
    reused until its citations, its style or any source changes (moving between chapters, exporting). */
 const REFS_CACHE = new Map();
 function computeRefs(doc, markers) {
-  const key = [doc.id, doc.style, docLang(doc), doc.layout.bib, !!doc.layout.bibSplit, srcVersion, P.sources.length,
+  const key = [doc.id, doc.style, docLang(doc), doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', srcVersion, P.sources.length,
     markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || '') + (m.dataset.cnpos === 'before' ? '«' : ''))).join('§')].join('|');
   const hit = REFS_CACHE.get(key);
   if (hit) { REFS_CACHE.delete(key); REFS_CACHE.set(key, hit); return Object.assign({}, hit, { disp: hit.disp.map((d, i) => Object.assign({}, d, { m: markers[i] })) }); }
@@ -636,11 +636,27 @@ function computeRefsNow(doc, markers) {
     try {
       eng.updateUncitedItems(doc.layout.bib === 'all' ? P.sources.map(s => s.id) : []);
       const b = eng.makeBibliography();
-      if (b && b[1].length) bib = { entries: doc.layout.bibSplit ? splitBib(b) : b[1], hanging: !!b[0].hangingindent };
+      if (b && b[1].length) { if (doc.layout.bibAnnot) b[1] = annotateBib(b); bib = { entries: doc.layout.bibSplit ? splitBib(b) : b[1], hanging: !!b[0].hangingindent }; }
     } catch (e) { console.error('bibliography', e); }
   }
-  return { isNote, disp, notes: notes.sort((a, b) => a.n - b.n), bib, heading: STYLES[style].bib };
+  return { isNote, disp, notes: notes.sort((a, b) => a.n - b.n), bib, heading: bib && doc.layout.bibAnnot ? 'Annotated ' + STYLES[style].bib : STYLES[style].bib };
 }
+/* An annotated bibliography in place of the plain one (Page setup): each entry is followed by the source's
+   annotation, or its summary notes. The annotation travels with its entry (grouping keeps them together); exports
+   split it off with bibParts() and set it as its own indented paragraph. */
+function annSig() { // changes whenever an annotation or summary note does, so an annotated bibliography stays current
+  let h = 5381; const add = t => { for (let i = 0; i < t.length; i++) h = (h * 33 + t.charCodeAt(i)) | 0; };
+  P.sources.forEach(s => add(s.id + (s.annotation || ''))); P.notes.forEach(n => { if (n.kind === 'summary' && n.sourceId) add(n.sourceId + n.body); });
+  return 'a' + h;
+}
+function sourceAnnotation(s) { return (s.annotation || P.notes.filter(n => n.sourceId === s.id && n.kind === 'summary').map(n => plainMd(n.body)).join(' ')).replace(/\s+/g, ' ').trim(); }
+function annotateBib(b) {
+  const ids = (b[0].entry_ids || []).map(x => Array.isArray(x) ? x[0] : x);
+  if (ids.length !== b[1].length) return b[1];
+  return b[1].map((e, i) => { const s = P.sources.find(x => x.id === ids[i]), t = s ? sourceAnnotation(s) : ''; return t ? e + `<div class="csl-entry bib-annot">${esc(t)}</div>` : e; });
+}
+const BIB_ANNOT = '<div class="csl-entry bib-annot">';
+function bibParts(h) { const i = h.indexOf(BIB_ANNOT); return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i)]; }
 /* Bibliography in groups by source type (Primary sources, Secondary sources…), when Page setup asks for it. */
 function splitBib(b) {
   const ids = (b[0].entry_ids || []).map(x => Array.isArray(x) ? x[0] : x), byId = new Map(P.sources.map(s => [s.id, s.stype || '']));
@@ -1119,7 +1135,7 @@ function renderRefs(force = false) {
     return;
   }
   const markers = $$('.cite,.fn', editor);
-  const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
+  const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
   if (!force && sig === lastSig) return;
   lastSig = sig;
   const out = computeRefs(doc, markers);
@@ -1678,7 +1694,7 @@ $('#btnNewPart').addEventListener('click', async () => {
 $('#btnPageSetup').addEventListener('click', () => {
   const d = curDoc(), m = d.meta, L = d.layout;
   $('#suTitleBlock').checked = m.showTitleBlock; $('#suAuthor').value = m.author; $('#suDate').value = m.date; $('#suSubtitle').value = m.subtitle;
-  $('#suFont').value = L.font; $('#suSize').value = L.size; $('#suSpacing').value = L.spacing; $('#suPaper').value = L.paper; $('#suBib').value = L.bib; $('#suBibSplit').checked = !!L.bibSplit;
+  $('#suFont').value = L.font; $('#suSize').value = L.size; $('#suSpacing').value = L.spacing; $('#suPaper').value = L.paper; $('#suBib').value = L.bib; $('#suBibSplit').checked = !!L.bibSplit; $('#suBibAnnot').checked = !!L.bibAnnot;
   $('#suLang').innerHTML = langOptions(d.lang || 'en-US');
   $('#suIndent').checked = !!L.indent; $('#suPageNums').checked = !!L.pageNums; $('#suTarget').value = d.target || ''; $('#suRole').value = d.role || 'body'; $('#suPdfNotes').value = L.pdfNotes || 'foot'; $('#suIndex').checked = !!L.index; $('#suParaNums').checked = !!L.paraNums; $('#suLineNums').checked = !!L.lineNums; $('#suMargin').value = L.marginalia || 'word'; $('#suScript').checked = !!(L.script && L.script.on); $('#suWpm').value = (L.script && L.script.wpm) || 150;
   $('#setupDlg').showModal();
@@ -1699,7 +1715,7 @@ $('#paperOk').addEventListener('click', () => {
 $('#suOk').addEventListener('click', () => {
   const d = curDoc();
   Object.assign(d.meta, { showTitleBlock: $('#suTitleBlock').checked, author: $('#suAuthor').value.trim(), date: $('#suDate').value.trim(), subtitle: $('#suSubtitle').value.trim() });
-  Object.assign(d.layout, { font: $('#suFont').value, size: $('#suSize').value, spacing: $('#suSpacing').value, paper: $('#suPaper').value, bib: $('#suBib').value, bibSplit: $('#suBibSplit').checked, indent: $('#suIndent').checked, pageNums: $('#suPageNums').checked });
+  Object.assign(d.layout, { font: $('#suFont').value, size: $('#suSize').value, spacing: $('#suSpacing').value, paper: $('#suPaper').value, bib: $('#suBib').value, bibSplit: $('#suBibSplit').checked, bibAnnot: $('#suBibAnnot').checked, indent: $('#suIndent').checked, pageNums: $('#suPageNums').checked });
   d.target = Math.max(0, parseInt($('#suTarget').value, 10) || 0); d.role = $('#suRole').value; d.layout.pdfNotes = $('#suPdfNotes').value; d.layout.index = $('#suIndex').checked; d.layout.paraNums = $('#suParaNums').checked; d.layout.lineNums = $('#suLineNums').checked; d.layout.marginalia = $('#suMargin').value; d.layout.script = { on: $('#suScript').checked, wpm: Math.max(60, Math.min(260, parseInt($('#suWpm').value, 10) || 150)) }; setTimeout(updateScript, 0);
   { const v = $('#suLang').value; if ((d.lang || 'en-US') !== v) { d.lang = v === 'en-US' ? '' : v; lastSig = ''; } }
   $('#setupDlg').close(); updateTargets(); renderDocList();
@@ -3160,8 +3176,10 @@ async function exportDocx(doc, opt = {}) {
     children.push(new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, alignment: D.AlignmentType.CENTER, pageBreakBefore: true, children: [new D.TextRun({ text: x.out.heading, font, bold: true, color: '000000', size })] }));
     const ds = !!STYLES[doc.style].ds && L.spacing === '2';
     x.out.bib.entries.forEach(h => {
-      const p = htmlToDocx(h.replace(/<\/?div[^>]*>/g, ''), { font, size, line: ds ? 480 : 240, footnotes: {} }, { inlineOnly: true, spacingAfter: ds ? 0 : 240, hanging: x.out.bib.hanging });
+      const [main, ann] = bibParts(h);
+      const p = htmlToDocx(main.replace(/<\/?div[^>]*>/g, ''), { font, size, line: ds ? 480 : 240, footnotes: {} }, { inlineOnly: true, spacingAfter: ds || ann ? 0 : 240, hanging: x.out.bib.hanging });
       children.push(...p);
+      if (ann) children.push(new D.Paragraph({ indent: { left: 720 }, spacing: { before: ds ? 0 : 60, after: ds ? 0 : 240, line: ds ? 480 : 240 }, children: [new D.TextRun({ text: htmlToText(ann), font, size })] }));
     });
   }
   if (x.mg && x.mg.length) {
@@ -4912,10 +4930,13 @@ editor.addEventListener('input', runLensSoon);
 const TPL_GROUPS = [['front', 'Front matter', 'Before the chapters'], ['inside', 'Inside a chapter', 'At the cursor'], ['body', 'Chapters', 'A new chapter'], ['back', 'Back matter', 'After the chapters'], ['paper', 'For papers', 'Sections for an article, thesis or conference paper'], ['report', 'For reports and white papers', 'Sections for a report, brief or white paper']];
 const sec = (h, p) => `<h2>${h}</h2><p>${p}</p>`;
 const TEMPLATES = [
+  ['half-title', 'Half title', 'front', '<p class="half-title" style="text-align: center;">{{TITLE}}</p>'],
+  ['copyright', 'Copyright page', 'front', '<div class="copyright-page"><p>Copyright © {{YEAR}} {{AUTHOR}}. All rights reserved.</p><p>No part of this book may be reproduced in any form without written permission from the publisher, except for brief quotations in reviews and scholarly works.</p><p>Publisher name and city</p><p>ISBN 978-0-00-000000-0 (paperback)<br>ISBN 978-0-00-000000-0 (ebook)</p><p>Library of Congress Cataloging-in-Publication Data is available.</p><p>Cover and maps: credits. Permissions for quoted material appear in Permissions and Credits.</p><p>First edition, {{YEAR}}</p><p>10 9 8 7 6 5 4 3 2 1</p></div>'],
   ['dedication', 'Dedication', 'front', '<p style="text-align: center;"><i>For …</i></p>'],
   ['epigraph', 'Epigraph', 'front', '<blockquote><p>Quotation.</p><p style="text-align: right;">— Author, <i>Work</i></p></blockquote>'],
   ['foreword', 'Foreword', 'front', '<p>Written by someone other than the author: why this book matters, and why this author should write it.</p><p style="text-align: right;">— Name, place, date</p>'],
   ['preface', 'Preface', 'front', '<p>Why you wrote this book, and how it came to be.</p>'],
+  ['usage-note', 'A Note on Usage', 'front', '<p>How this book handles words that vary: names and their spellings, capitalization, terms used in a particular sense, abbreviations, dates and units.</p>'],
   ['authors-note', 'Author’s Note', 'front', '<p>What the reader should know before starting: how you worked, what is reconstructed, which names are changed, and why.</p>'],
   ['translation-note', 'A Note on Translation and Transliteration', 'front', '<p>Which translations are yours, which system you used to transliterate names (and where you kept familiar spellings instead), and how dates and units are given.</p>'],
   ['dramatis', 'Dramatis Personae', 'front', '<p>The people who appear most often in these pages, with who they were at the time.</p><table><tbody><tr><th>Name</th><th>Who they were</th></tr><tr><td>Name</td><td>Role, and the years that matter</td></tr><tr><td>Name</td><td>Role, and the years that matter</td></tr></tbody></table>'],
@@ -4931,6 +4952,8 @@ const TEMPLATES = [
   ['sidebar', 'Sidebar', 'body', '<blockquote class="box"><p><b>Sidebar title</b></p><p>Background the reader may want but the argument doesn’t need: a term, a person, a technology.</p></blockquote><p><br></p>', 'inside', 'here'],
   ['case-study', 'Case study', 'body', '<blockquote class="box"><p><b>Case study: name</b></p><p><b>What happened.</b> …</p><p><b>Why it matters here.</b> …</p></blockquote><p><br></p>', 'inside', 'here'],
   ['takeaways', 'Key points', 'body', '<blockquote class="box"><p><b>Key points</b></p><ul><li>…</li><li>…</li><li>…</li></ul></blockquote><p><br></p>', 'inside', 'here'],
+  ['pull-quote', 'Pull quote', 'body', '<blockquote class="pull"><p>A line from this chapter worth repeating in large type.</p></blockquote><p><br></p>', 'inside', 'here'],
+  ['section-break', 'Section break', 'body', '<p class="sec-break" style="text-align: center;">*&nbsp;&nbsp;&nbsp;*&nbsp;&nbsp;&nbsp;*</p><p><br></p>', 'inside', 'here'],
   ['chapter-epigraph', 'Chapter epigraph', 'body', '<blockquote class="ch-epigraph"><p>Quotation.</p><p style="text-align: right;">— Author, <i>Work</i></p></blockquote><p><br></p>', 'inside', 'here'],
   ['afterword', 'Afterword', 'back', '<p>Looking back on the book: what has changed since, or what you would add.</p>'],
   ['acknowledgments', 'Acknowledgments', 'back', '<p>Thank the people, institutions and archives that made the book possible.</p>'],
@@ -4941,6 +4964,7 @@ const TEMPLATES = [
   ['glossary', 'Glossary', 'back', '<p><b>Term</b> — Definition.</p>'],
   ['credits', 'Permissions and Credits', 'back', '<p>Credits for photographs, maps and quoted material, and the permissions you obtained.</p>'],
   ['about', 'About the Author', 'back', '<p>Name is …</p>'],
+  ['colophon', 'Colophon', 'back', '<p style="text-align: center;">This book is set in … . It was written, cited and typeset in Anabasis.</p>'],
   ['imrad', 'Introduction, Method, Results, Discussion', 'body', sec('Introduction', 'The problem, what is known, the gap, and your question or hypothesis.') + sec('Method', 'Participants or materials, procedure, and analysis, in enough detail to repeat.') + sec('Results', 'What you found, without interpreting it yet.') + sec('Discussion', 'What the results mean, how they fit what is known, limitations, and what next.'), 'paper', 'here'],
   ['lit-review-sec', 'Literature review', 'body', sec('Literature Review', 'What the field has found, grouped by theme or debate, and the gap your work fills.'), 'paper', 'here'],
   ['limitations', 'Limitations', 'body', sec('Limitations', 'What this study can’t show, and why: sample, sources, method, time.'), 'paper', 'here'],
@@ -4975,7 +4999,9 @@ $('#tplList').addEventListener('click', e => {
   if (b.dataset.t === '__paper') { openPaper(); return; }
   if (b.dataset.t === '__screenplay') { const d = newScreenplay(); addDoc(d); renderDocList(); openDoc(d.id); return; }
   if (b.dataset.t === '__abstract') { openAbstract(); return; }
-  const [k, t, role, html, , how] = TEMPLATES.find(x => x[0] === b.dataset.t);
+  const [k, t, role, raw, , how] = TEMPLATES.find(x => x[0] === b.dataset.t);
+  const cd = curDoc(), html = raw.replace(/\{\{TITLE\}\}/g, esc(P.title || 'Title of the Book')).replace(/\{\{YEAR\}\}/g, String(new Date().getFullYear()))
+    .replace(/\{\{AUTHOR\}\}/g, esc((cd && cd.meta && cd.meta.author) || PREFS.myName || 'Author Name'));
   if (how === 'here') { insertBlocksAtCursor(html); toast(`${t} added at the cursor.`); return; }
   const d = newDoc(t, html); d.role = role; d.template = k; addDoc(d); d.role = role; renderDocList(); toast(`${t} added as ${role === 'body' ? 'a chapter' : role + ' matter'}. Manuscript compile puts it in the right place.`);
 });
@@ -8990,7 +9016,7 @@ function substackBuild(doc) {
   let notes = '';
   if (x.out.notes.length) notes = `<hr><h3>Notes</h3>${x.out.notes.map(n => `<p id="fn-${n.n}"><a href="#fnref-${n.n}">${n.n}.</a> ${n.html}</p>`).join('')}`;
   let bib = '';
-  if (x.out.bib) bib = `<h3>${esc(x.out.heading)}</h3>${x.out.bib.entries.map(e => `<p>${e.replace(/<\/?div[^>]*>/g, '')}</p>`).join('')}`;
+  if (x.out.bib) bib = `<h3>${esc(x.out.heading)}</h3>${x.out.bib.entries.map(e => bibParts(e).filter(Boolean).map(h => `<p>${h.replace(/<\/?div[^>]*>/g, '')}</p>`).join('')).join('')}`;
   const html = box.innerHTML + notes + bib;
   return { html, images, tables, notes: x.out.notes.length, flags, title: doc.title };
 }
