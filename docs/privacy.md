@@ -103,3 +103,7 @@ Socrates is a list of question stems built into the file. It reads only what you
 
 Anabasis keeps automatic backups of the open project in this browser: one when you start working and one every half hour after (the newest 12, plus the first of each day for a week). They never leave your computer. A locked project's backups are sealed with its key. You can restore, download or turn them off under **Export → Checkpoints**. If you choose a backup folder there (Chrome and Edge), each Save also writes a dated copy to that folder, the newest 10 kept; Anabasis can write only to the folder you picked.
 
+## Projects and search across them
+
+**Projects** (Project home) lists the projects you've opened in this browser and searches across them. For that, each project keeps a small search index in this browser: the titles and plain text of its documents, notes and sources. It stays on your computer like the working copy. A locked project keeps no index, so its words are never searchable there. **Remove** takes a project off the list and deletes its index; the project file isn't touched.
+

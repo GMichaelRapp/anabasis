@@ -351,6 +351,7 @@ async function persistLocal() {
   try { await idb.set(STORE_KEY, rec); autosaveOk = true; lsSet(STORE_KEY, 'idb'); }
   catch (e) { autosaveOk = lsSet(STORE_KEY, rec); }
   if (dirtyFile && typeof bkMaybe === 'function') bkMaybe();
+  if (typeof prjIndex === 'function') prjIndex();
   updateSaveState();
   if (PREFS.fileAutosave && dirtyFile) fileAutosave();
 }
@@ -445,7 +446,7 @@ async function saveProject(saveAs = false) {
   download(name, text, 'application/x-anabasis');
   afterSave(name, 'Project downloaded as ' + name);
 }
-function afterSave(name, msg) { setTimeout(() => ghAfterSave(false), 50); rememberRecent(fileHandle, name); dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = name; persistLocal(); updateSaveState(); toast(msg); }
+function afterSave(name, msg) { setTimeout(() => ghAfterSave(false), 50); setTimeout(() => prjIndex(true), 80); rememberRecent(fileHandle, name); dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = name; persistLocal(); updateSaveState(); toast(msg); }
 async function openProject() {
   if (dirtyFile && !(await ask('Open another project?', 'Your current project has changes that aren’t saved to a file. They stay in this browser’s autosave only until the new project replaces them.', 'Open anyway'))) return;
   if (dirtyFile) await bkTake('before'); // so the unsaved work can still be found under Checkpoints → Automatic backups
@@ -7133,7 +7134,7 @@ async function rememberRecent(handle, name) {
     const list = (await recentList()).filter(r => r.pid !== P.id && r.name !== name);
     const rec = { pid: P.id, title: LOCK ? '🔒 Locked project' : (P.title || 'Untitled project'), name, kind: (P.goal || {}).kind || '', opened: nowISO() };
     list.unshift(handle ? Object.assign({ handle }, rec) : rec);
-    try { await idb.set('recent', list.slice(0, 8)); } catch (e) { await idb.set('recent', list.slice(0, 8).map(({ handle, ...r }) => r)); }
+    try { await idb.set('recent', list.slice(0, 60)); } catch (e) { await idb.set('recent', list.slice(0, 60).map(({ handle, ...r }) => r)); }
   } catch (e) {}
 }
 async function openRecent(i) {
@@ -7150,6 +7151,90 @@ async function openRecent(i) {
   toast(`Choose “${r.name}” to reopen it.`);
   dirtyFile = false; openProject();
 }
+
+/* ---------- Projects (3.0): every project opened in this browser, and search across them ----------
+   Each project keeps a small search index in this browser (titles and plain text of its documents, notes and
+   sources), refreshed when you save and every few minutes as you work, so Projects can search projects that
+   aren't open. A locked project keeps no index: its title shows as locked and its words are never searched. */
+const PIX = pid => 'pix:' + pid, PIX_MAX = 4e6;
+let pixAt = 0;
+async function prjIndex(force = false) {
+  if (!P || POPOUT || (!force && Date.now() - pixAt < 3 * 60000)) return;
+  pixAt = Date.now();
+  try {
+    if (LOCK) { await idb.set(PIX(P.id), null); return; }
+    syncEditor(); let room = PIX_MAX;
+    const cut = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); const x = t.slice(0, Math.max(0, room)); room -= x.length; return x; };
+    const ix = { pid: P.id, title: P.title || 'Untitled project', kind: (P.goal || {}).kind || '', at: nowISO(),
+      words: P.docs.reduce((n, d) => n + cpW(d), 0), counts: [P.docs.length, P.notes.length, P.sources.length],
+      docs: binderOrder().map(d => ({ id: d.id, t: cut(d.title || 'Untitled'), x: cut(htmlToText(String(d.html || '').replace(/<\/(p|h[1-6]|li|blockquote|div|tr|td|th|figcaption)>/gi, ' $&'))) })),
+      notes: P.notes.map(n => ({ id: n.id, t: cut(n.title || firstLine(n.body) || 'Untitled note'), x: cut(n.body) })),
+      sources: P.sources.map(x => { const l = sourceLabel(x); return { id: x.id, t: cut([l.who, l.yr, l.title].filter(Boolean).join(' · ')) }; }) };
+    await idb.set(PIX(P.id), ix);
+  } catch (e) { console.warn('projects index', e); }
+}
+async function prjList() {
+  const rec = await recentList(), out = [];
+  for (const r of rec) { if (!r || !r.pid) continue; let ix = null; try { ix = await idb.get(PIX(r.pid)); } catch (e) {} out.push({ r, ix: ix && ix.pid === r.pid ? ix : null }); }
+  if (P && !out.some(x => x.r.pid === P.id)) { let ix = null; try { ix = await idb.get(PIX(P.id)); } catch (e) {} out.unshift({ r: { pid: P.id, title: LOCK ? '🔒 Locked project' : P.title, name: lastFileName || '', kind: (P.goal || {}).kind || '', opened: nowISO() }, ix }); }
+  return out;
+}
+function prjSnip(text, q) {
+  const i = text.toLowerCase().indexOf(q.toLowerCase()); if (i < 0) return esc(text.slice(0, 120));
+  const a = Math.max(0, i - 60), b = Math.min(text.length, i + q.length + 80);
+  return (a ? '…' : '') + esc(text.slice(a, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length, b)) + (b < text.length ? '…' : '');
+}
+let PRJ = [];
+async function renderProjects() {
+  await prjIndex(true);
+  const q = $('#prjQ').value.trim(), sort = $('#prjSort').value, all = await prjList(), B = $('#prjBody');
+  const by = { opened: (a, b) => String(b.r.opened || '').localeCompare(String(a.r.opened || '')), title: (a, b) => String((a.ix || a.r).title || '').localeCompare(String((b.ix || b.r).title || '')), words: (a, b) => ((b.ix && b.ix.words) || 0) - ((a.ix && a.ix.words) || 0) }[sort];
+  const list = all.slice().sort(by); PRJ = [];
+  const J = fn => { PRJ.push(fn); return PRJ.length - 1; };
+  const locked = all.filter(x => !x.ix).length;
+  $('#prjNote').textContent = `${all.length} project${all.length === 1 ? '' : 's'} opened in this browser.${locked ? ` ${locked} can’t be searched: locked projects keep nothing readable here, and older ones are added the next time you open them.` : ''}`;
+  if (!q) {
+    B.innerHTML = list.length ? `<div class="prj-grid">${list.map(x => { const ix = x.ix, cur = P && x.r.pid === P.id, k = PKINDS[(ix || x.r).kind];
+      return `<div class="prj-card${cur ? ' cur' : ''}" role="button" tabindex="0" data-prj="${J(() => prjOpen(x.r.pid))}"><b>${esc((ix || x.r).title || 'Untitled project')}</b>
+        <span class="small muted">${esc(k ? k.label : 'Project')}${cur ? ' · open now' : ''}${x.r.opened && !cur ? ' · opened ' + esc(relTime(x.r.opened)) : ''}</span>
+        ${ix ? `<span class="small">${nf(ix.words)} words · ${ix.counts[0]} doc${ix.counts[0] === 1 ? '' : 's'} · ${ix.counts[1]} note${ix.counts[1] === 1 ? '' : 's'} · ${ix.counts[2]} source${ix.counts[2] === 1 ? '' : 's'}</span>` : '<span class="small muted">Not searchable</span>'}
+        ${x.r.name ? `<span class="small muted">${esc(x.r.name)}</span>` : ''}
+        ${cur ? '' : `<button class="prj-x" data-prjx="${J(() => prjForget(x.r.pid))}" aria-label="Remove ${esc((ix || x.r).title || 'project')} from Projects" title="Remove from Projects (the file isn’t touched)">×</button>`}</div>`; }).join('')}</div>`
+      : '<div class="desk-empty"><p><b>Projects you open appear here.</b></p><p>Open or save a project file, and it’s added to Projects in this browser.</p></div>';
+    return;
+  }
+  const ql = q.toLowerCase(), groups = [];
+  list.forEach(x => { const ix = x.ix; if (!ix) return; const hits = [];
+    ix.docs.forEach(d => { if ((d.t + ' ' + d.x).toLowerCase().includes(ql)) hits.push({ k: 'Document', t: d.t, s: prjSnip(d.x.toLowerCase().includes(ql) ? d.x : d.t, q), go: () => prjOpen(x.r.pid, { doc: d.id, q }) }); });
+    ix.notes.forEach(n => { if ((n.t + ' ' + n.x).toLowerCase().includes(ql)) hits.push({ k: 'Note', t: n.t, s: prjSnip(n.x.toLowerCase().includes(ql) ? n.x : n.t, q), go: () => prjOpen(x.r.pid, { note: n.id }) }); });
+    ix.sources.forEach(sr => { if (sr.t.toLowerCase().includes(ql)) hits.push({ k: 'Source', t: sr.t, s: prjSnip(sr.t, q), go: () => prjOpen(x.r.pid, { source: sr.id }) }); });
+    if (hits.length) groups.push({ x, hits });
+  });
+  const n = groups.reduce((a, g) => a + g.hits.length, 0);
+  B.innerHTML = groups.length ? `<p class="small muted">${n} match${n === 1 ? '' : 'es'} in ${groups.length} project${groups.length === 1 ? '' : 's'}.</p><div class="prj-hits">${groups.map(g => `<section><h5>${esc(g.x.ix.title)}${P && g.x.r.pid === P.id ? ' <span class="small muted">(open now)</span>' : ''}</h5>${g.hits.slice(0, 25).map(h => `<button class="prj-hit" data-prj="${J(h.go)}"><span class="k">${h.k}</span><b>${esc(h.t.slice(0, 80))}</b><div class="small">${h.s}</div></button>`).join('')}${g.hits.length > 25 ? `<p class="small muted">…and ${g.hits.length - 25} more in this project.</p>` : ''}</section>`).join('')}</div>`
+    : `<p class="muted">Nothing found for “${esc(q)}”.</p>`;
+}
+async function prjOpen(pid, go = {}) {
+  const jump = () => { if (go.doc) { $('#prjDlg').close(); if (homeOn) closeHome(); openDoc(go.doc); if (go.q) setTimeout(() => openFind(go.q), 80); } else if (go.note) { $('#prjDlg').close(); if (homeOn) closeHome(); switchTab('notes'); openNote(go.note); } else if (go.source) { $('#prjDlg').close(); if (homeOn) closeHome(); switchTab('sources'); openSource(go.source); } };
+  if (P && pid === P.id) { if (go.doc || go.note || go.source) jump(); else { $('#prjDlg').close(); toast('That’s the project you have open.'); } return; }
+  const i = (await recentList()).findIndex(r => r.pid === pid); if (i < 0) return;
+  $('#prjDlg').close(); await openRecent(i);
+  if (P && P.id === pid) setTimeout(jump, 200);
+}
+async function prjForget(pid) {
+  if (!(await ask('Remove from Projects?', 'It comes off this list and its search index is deleted from this browser. The project file itself isn’t touched; open it again to bring it back.', 'Remove'))) { $('#prjDlg').open || $('#prjDlg').showModal(); return; }
+  await idb.set('recent', (await recentList()).filter(r => r.pid !== pid)); await idb.set(PIX(pid), null);
+  $('#prjDlg').open || $('#prjDlg').showModal(); renderProjects();
+}
+function openProjects() { $('#prjQ').value = ''; $$('dialog[open]').forEach(d => d.id !== 'prjDlg' && d.close()); $('#prjDlg').showModal(); renderProjects(); setTimeout(() => $('#prjQ').focus(), 30); }
+$('#prjQ').addEventListener('input', debounce(renderProjects, 180));
+$('#prjSort').addEventListener('change', renderProjects);
+$('#prjBody').addEventListener('click', e => { const x = e.target.closest('[data-prjx]'); if (x) { e.stopPropagation(); PRJ[+x.dataset.prjx]?.(); return; } const b = e.target.closest('[data-prj]'); if (b) PRJ[+b.dataset.prj]?.(); });
+$('#prjBody').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.prj-card')) { e.preventDefault(); PRJ[+e.target.dataset.prj]?.(); } });
+$('#prjClose').addEventListener('click', () => $('#prjDlg').close());
+$('#prjOpenFile').addEventListener('click', () => { $('#prjDlg').close(); openProject(); });
+$('#hmProjects').addEventListener('click', () => openProjects());
+COMMANDS.push(['Projects: every project you’ve opened in this browser, and search across them', () => openProjects()]);
 
 /* ---------- metrics ---------- */
 function blockIndexOf(root, el) { let x = el; while (x && x.parentElement !== root) x = x.parentElement; return x ? [...root.children].indexOf(x) : -1; }
@@ -7254,7 +7339,7 @@ async function renderHome() {
   const ST = { idea: 'idea', drafting: 'drafting', revising: 'revising', final: 'final' };
   const plannedUndrafted = plKids('').filter(i => (i.type === 'section' || i.type === 'claim') && !plDocOf(i));
   const recent = [...P.docs.map(x => ({ t: 'd', x })), ...P.notes.map(x => ({ t: 'n', x }))].sort((a, b) => (b.x.modified || '').localeCompare(a.x.modified || '')).slice(0, 6);
-  const files = await recentList();
+  const files = (await recentList()).slice(0, 8);
   const flagLabel = k => (FLAG_KINDS[k] || FLAG_KINDS.tk).label;
 
   const rl = researchLoose();
