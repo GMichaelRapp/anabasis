@@ -475,6 +475,13 @@ ul.cols2{columns:2;padding-left:18px}
 .scr-row:hover,.scr-row:focus-visible{background:var(--line2)}.scr-n{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}.scr-h{font-family:"Courier Prime",Courier,monospace;font-weight:700;font-size:13px}
 .scr-t{font-variant-numeric:tabular-nums;white-space:nowrap}.scr-make{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
 .bk-h{margin:18px 0 4px}
+.prj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:6px}
+.prj-card{display:flex;flex-direction:column;gap:4px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font:inherit;color:inherit;cursor:pointer;position:relative}
+.prj-card:hover,.prj-card:focus-visible{border-color:var(--accent)}.prj-card.cur{border-color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}
+.prj-card b{font-size:15px;line-height:1.3;padding-right:22px}.prj-card .prj-x{position:absolute;top:6px;right:6px;border:0;background:none;color:var(--muted);font-size:16px;line-height:1;padding:2px 6px;border-radius:6px;cursor:pointer}
+.prj-card .prj-x:hover{background:var(--line2)}.prj-hits{display:grid;gap:12px;margin-top:6px}.prj-hits h5{margin:0 0 4px;font-size:14px}
+.prj-hit{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}.prj-hit:hover,.prj-hit:focus-visible{background:var(--line2)}
+.prj-hit .k{font-size:11.5px;color:var(--muted);margin-right:6px}.prj-hit mark{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;border-radius:2px}
 .usage-text{max-height:46vh;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0 10px}
 .rec-chart{width:100%;height:auto;stroke:none} .rec-chart rect{fill:var(--accent)} .rec-chart .goal{stroke:#d97706;stroke-dasharray:4 3} .rec-chart .axis{stroke:var(--line)} .rec-chart text{font:10px var(--ui);fill:var(--muted)}
 table.rec input[type=date]{width:auto;padding:3px 6px} table.rec select{width:auto;padding:3px 4px}
@@ -2880,7 +2887,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
         <button id="hmBack" class="ghost">← Back to draft</button>
         <b class="hm-head">Project home</b>
         <div class="spacer"></div>
-        <button id="hmOpen" title="Open a project .json file">Open project…</button>
+        <button id="hmProjects" title="Every project you’ve opened in this browser, and search across them">Projects</button><button id="hmOpen" title="Open a project file">Open project…</button>
         <button id="hmNew" class="primary">New project…</button>
       </div>
       <div class="hm-area" id="hmArea"></div>
@@ -4130,6 +4137,17 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <h3>Script tools</h3>
   <div class="body" id="scrBody"></div>
   <footer><span class="spacer"></span><button id="scrClose">Close</button></footer>
+</div></dialog>
+
+<!-- projects (3.0): every project opened in this browser, and search across them -->
+<dialog id="prjDlg" class="wide"><div class="dlg">
+  <h3>Your projects</h3>
+  <div class="body">
+    <div class="row"><input id="prjQ" type="search" placeholder="Search every project: words, titles, notes, sources" aria-label="Search every project"><select id="prjSort" aria-label="Order"><option value="opened">Last opened</option><option value="title">Title</option><option value="words">Most words</option></select></div>
+    <p class="small muted" id="prjNote"></p>
+    <div id="prjBody" aria-live="polite"></div>
+  </div>
+  <footer><button id="prjOpenFile">Open a project file…</button><span class="spacer"></span><button id="prjClose">Close</button></footer>
 </div></dialog>
 
 <!-- quick print (3.0) -->

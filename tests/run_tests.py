@@ -87,6 +87,7 @@ SUITES = {
     't81': 'citations and sentence punctuation: author-date citations inside the sentence, note numbers after the punctuation and the closing quote, abbreviations and quoted questions left alone, switching style both ways, exports and Word',
     't82': '3.0 backups: automatic copies (first change, every half hour, newest 12 plus a week of days), apart from the project, sealed when locked, restore and download, off; before opening another project; the backup folder on each Save',
     't83': 'arranging Project home: a bar with Done arranging that stays through every change and in view, Escape, leaving ends it, desktop and phone',
+    't84': '3.0 Projects: every project opened in this browser, search across them through each project’s index, none for locked projects, results open the right project and place, removing a project, hostile titles',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
