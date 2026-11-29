@@ -2549,6 +2549,9 @@ body.ws-on .split2{flex:none;min-width:260px}
 
 /* project home you arrange */
 .hm-tools{display:flex;gap:6px;justify-content:flex-end;margin:0 0 8px}
+.hm-editbar{position:sticky;top:0;z-index:5;align-items:center;max-width:1180px;margin:0 auto 12px;padding:8px 10px 8px 14px;border:1px solid var(--accent);border-radius:10px;background:var(--panel);box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.hm-editmsg{flex:1;font-size:13.5px;color:var(--muted)}.hm-editmsg b{color:var(--ink)}
+@media (max-width:640px){.hm-editbar{flex-wrap:wrap}.hm-editmsg{flex-basis:100%}}
 body.hm-edit .hm-grid > [data-card]{outline:2px dashed color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px;cursor:grab}
 body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 .hm-ed{display:flex;gap:4px;align-items:center;margin:-4px 0 8px;padding:4px 6px;background:var(--accent-soft);border-radius:4px;font-size:12.5px}
