@@ -350,6 +350,7 @@ async function persistLocal() {
   if (LOCK) rec = await sealText(rec, { stamp: Date.now() });
   try { await idb.set(STORE_KEY, rec); autosaveOk = true; lsSet(STORE_KEY, 'idb'); }
   catch (e) { autosaveOk = lsSet(STORE_KEY, rec); }
+  if (dirtyFile && typeof bkMaybe === 'function') bkMaybe();
   updateSaveState();
   if (PREFS.fileAutosave && dirtyFile) fileAutosave();
 }
@@ -435,6 +436,7 @@ async function saveProject(saveAs = false) {
     catch (e) { if (e.name === 'AbortError') return; fileHandle = null; }
   }
   let text; try { text = await projectFileData(fileHandle ? fileHandle.name : '.anabasis'); } catch (e) { toast(e.message); return; }
+  const bkExt = /\.json$/i.test(fileHandle ? fileHandle.name : '') ? '.json' : '.anabasis'; setTimeout(() => bkToFolder(text, bkExt), 0);
   if (fileHandle) {
     try { const w = await fileHandle.createWritable(); await w.write(text); await w.close(); await verifyWritten(fileHandle, text); pendingHandle = null; autoFailed = false; afterSave(fileHandle.name, 'Saved to ' + fileHandle.name + (LOCK ? ' (locked)' : '') + (PREFS.fileAutosave ? '. Autosave is on.' : '')); return; }
     catch (e) { console.warn(e); if (e.verify) toast(e.message); fileHandle = null; }
@@ -446,6 +448,7 @@ async function saveProject(saveAs = false) {
 function afterSave(name, msg) { setTimeout(() => ghAfterSave(false), 50); rememberRecent(fileHandle, name); dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = name; persistLocal(); updateSaveState(); toast(msg); }
 async function openProject() {
   if (dirtyFile && !(await ask('Open another project?', 'Your current project has changes that aren’t saved to a file. They stay in this browser’s autosave only until the new project replaces them.', 'Open anyway'))) return;
+  if (dirtyFile) await bkTake('before'); // so the unsaved work can still be found under Checkpoints → Automatic backups
   if (window.showOpenFilePicker) {
     try {
       const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'], 'application/json': ['.json'] } }] });
@@ -11132,7 +11135,73 @@ async function renderCheckpoints() {
   for (const c of list) have[c.id] = !!(await idb.get(CPK(c.id)).catch(() => null));
   $('#cpList').innerHTML = list.length ? list.map(c => `<li class="${c.auto ? 'cp-auto' : ''}" data-id="${c.id}"><div class="cp-h"><b>${esc(c.name)}</b><span class="muted small">${dfWhen(c.date)} · ${c.words.toLocaleString()} words · ${c.docs} docs · ${c.notes} notes · ${c.sources} sources</span>${c.note ? `<span class="small">${esc(c.note)}</span>` : ''}${have[c.id] ? '' : '<span class="small cp-missing">Saved in another browser; not available here.</span>'}</div><div class="cp-acts">${have[c.id] ? '<button class="small" data-a="cmp">Compare</button><button class="small" data-a="restore">Restore</button><button class="small ghost" data-a="dl">Download</button>' : ''}<button class="small ghost danger" data-a="del">Delete</button></div><div class="cp-diff hidden"></div></li>`).join('') : '<li class="muted small none">No checkpoints yet. Save one before a big restructure, or at a milestone such as sending the manuscript out.</li>';
 }
-function openCheckpoints() { $('#cpName').value = ''; $('#cpNote').value = ''; $('#cpName').placeholder = `Checkpoint ${cpList().filter(c => !c.auto).length + 1}`; $('#cpDlg').showModal(); renderCheckpoints(); }
+/* ---------- Backups (3.0): copies kept without asking, in this browser and in a folder you choose ----------
+   In this browser: a copy of the whole project at your first change in a session and every half hour you're working (the newest 12, plus the first of each
+   day for a week), sealed with the project's key when it's locked, kept apart from the project so making one never
+   marks it unsaved. In a folder (Chrome and Edge): each Save also writes a dated copy there, the newest 10 kept. */
+const BK_KEEP = 12, BK_DAYS = 7, BK_EVERY = 30 * 60000, BK_FOLDER_KEEP = 10;
+const BKL = () => `bkl:${P.id}`, BKD = id => `bk:${P.id}:${id}`;
+let bkLast = 0, bkEdits = false, bkBusy = false, bkDirH; // bkDirH: the backup folder this session (also kept in IndexedDB)
+async function bkList() { try { const a = JSON.parse((await idb.get(BKL())) || '[]'); return Array.isArray(a) ? a.filter(x => x && typeof x.id === 'string' && /^\d{4}-\d\d-\d\dT/.test(String(x.date))) : []; } catch (e) { return []; } }
+async function bkTake(reason = 'auto') {
+  if (!P || POPOUT || PREFS.autoBackup === false || bkBusy) return null;
+  bkBusy = true;
+  try {
+    syncEditor(); const text = projectJSON(), id = uid('bk');
+    await idb.set(BKD(id), LOCK ? await sealText(text) : text);
+    const list = await bkList(); list.unshift({ id, date: nowISO(), words: P.docs.reduce((n, d) => n + cpW(d), 0), docs: P.docs.length, reason: reason === 'before' ? 'before' : 'auto' });
+    const keep = new Set(list.slice(0, BK_KEEP).map(x => x.id)), days = new Set();
+    list.slice().reverse().forEach(x => { const d = x.date.slice(0, 10); if (!days.has(d) && Date.now() - new Date(x.date) < BK_DAYS * 864e5) { days.add(d); keep.add(x.id); } });
+    for (const x of list) if (!keep.has(x.id)) await idb.set(BKD(x.id), '');
+    await idb.set(BKL(), JSON.stringify(list.filter(x => keep.has(x.id))));
+    bkLast = Date.now(); bkEdits = false; return list[0];
+  } catch (e) { console.warn('backup', e); return null; } finally { bkBusy = false; }
+}
+function bkMaybe() { bkEdits = true; if (PREFS.autoBackup === false || Date.now() - bkLast < BK_EVERY) return; bkTake(); }
+async function bkText(id) {
+  const t = await idb.get(BKD(id)); if (!t) return null;
+  if (t[0] === '{' && t.slice(0, 200).includes('"encrypted"')) { try { const env = JSON.parse(t); if (!env.encrypted) return t; if (!LOCK) return null; return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, LOCK.key, b64ToBytes(env.data))); } catch (e) { return null; } }
+  return t;
+}
+async function renderBackups() {
+  $('#bkOn').checked = PREFS.autoBackup !== false;
+  const list = await bkList();
+  $('#bkList').innerHTML = list.length ? list.map(x => `<li data-bk="${esc(x.id)}"><div class="cp-h"><b>${esc(dfWhen(x.date))}</b><span class="muted small">${nf(+x.words || 0)} words · ${+x.docs || 0} docs${x.reason === 'before' ? ' · taken before a restore' : ''}</span></div><div class="cp-acts"><button class="small" data-a="restore">Restore</button><button class="small ghost" data-a="dl">Download</button></div></li>`).join('')
+    : `<li class="muted small none">${PREFS.autoBackup === false ? 'Automatic backups are off.' : 'The first one is made after half an hour of work.'}</li>`;
+  const h = await bkDirGet();
+  $('#bkDir').classList.toggle('hidden', !window.showDirectoryPicker);
+  if (!window.showDirectoryPicker) $('#bkDirNote').textContent = 'Each time you choose Save, a dated copy can also go to a folder you pick. This browser can’t write to folders; Chrome and Edge can.';
+  $('#bkDirName').textContent = h && h.name ? `Saving copies to “${h.name}”` : ''; $('#bkDirOff').classList.toggle('hidden', !h); $('#bkDir').textContent = h ? 'Choose another folder…' : 'Choose a backup folder…';
+}
+$('#bkOn').addEventListener('change', e => { PREFS.autoBackup = e.target.checked; savePrefs(); renderBackups(); });
+$('#bkList').addEventListener('click', async e => {
+  const li = e.target.closest('[data-bk]'), a = e.target.closest('[data-a]')?.dataset.a; if (!li || !a) return;
+  const x = (await bkList()).find(y => y.id === li.dataset.bk); if (!x) return;
+  if (a === 'dl') { const t = await idb.get(BKD(x.id)); if (t) download(fileSafe(`${P.title} backup ${x.date.slice(0, 16).replace('T', ' ').replace(':', '')}`) + '.json', t, 'application/json'); return; }
+  const t = await bkText(x.id); if (!t) { toast('That backup can’t be opened here.'); return; }
+  if (!(await ask('Restore this backup?', `The project goes back to how it was ${dfWhen(x.date)}. A backup of how it is now is taken first, so you can come back.`, 'Restore'))) { $('#cpDlg').open || $('#cpDlg').showModal(); return; }
+  await bkTake('before'); $('#cpDlg').open && $('#cpDlg').close();
+  await loadProjectText(t, null, ''); toast('Restored. The backup taken just before is at the top of the list.');
+});
+async function bkDirGet() { if (bkDirH !== undefined) return bkDirH; try { bkDirH = (await idb.get('bkdir')) || null; } catch (e) { bkDirH = null; } return bkDirH; }
+async function bkFolderPerm(h, ask) { try { if (await h.queryPermission({ mode: 'readwrite' }) === 'granted') return true; return ask && (await h.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { return false; } }
+$('#bkDir').addEventListener('click', async () => {
+  try { const h = await window.showDirectoryPicker({ id: 'anabasis-backups', mode: 'readwrite' }); bkDirH = h; await idb.set('bkdir', h).catch(() => {}); toast(`Backups will also go to “${h.name}” each time you save.`); renderBackups(); }
+  catch (e) { if (e.name !== 'AbortError') toast('That folder can’t be used: ' + e.message); }
+});
+$('#bkDirOff').addEventListener('click', async () => { bkDirH = null; await idb.set('bkdir', null).catch(() => {}); toast('Backups no longer go to that folder. The copies already there stay.'); renderBackups(); });
+async function bkToFolder(data, ext) {
+  const h = await bkDirGet(); if (!h || !h.getFileHandle) return;
+  if (!(await bkFolderPerm(h, true))) { toast('Your backup folder needs permission again: choose Save once more, or Checkpoints → Backup folder.'); return; }
+  try {
+    const stamp = new Date(), pad = n => String(n).padStart(2, '0'), prefix = `${fileSafe(P.title)} backup `;
+    const name = `${prefix}${stamp.getFullYear()}-${pad(stamp.getMonth() + 1)}-${pad(stamp.getDate())} ${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}${ext}`;
+    const w = await (await h.getFileHandle(name, { create: true })).createWritable(); await w.write(data); await w.close();
+    const mine = []; for await (const [n, en] of h.entries()) if (en.kind === 'file' && n.startsWith(prefix) && n.endsWith(ext) && /\d{4}-\d\d-\d\d \d{6}/.test(n)) mine.push(n);
+    mine.sort().reverse().slice(BK_FOLDER_KEEP).forEach(n => h.removeEntry(n).catch(() => {}));
+  } catch (e) { toast('The backup copy couldn’t be written to your backup folder: ' + e.message); }
+}
+function openCheckpoints() { $('#cpName').value = ''; $('#cpNote').value = ''; $('#cpName').placeholder = `Checkpoint ${cpList().filter(c => !c.auto).length + 1}`; $('#cpDlg').showModal(); renderCheckpoints(); renderBackups(); }
 $('#cpSave').addEventListener('click', async () => { try { const m = await cpSave($('#cpName').value.trim(), $('#cpNote').value.trim()); $('#cpName').value = ''; $('#cpNote').value = ''; renderCheckpoints(); toast(`Saved “${m.name}”.`); } catch (e) { toast('The checkpoint couldn’t be saved: ' + e.message); } });
 $('#cpList').addEventListener('click', async e => {
   const li = e.target.closest('[data-id]'), a = e.target.closest('[data-a]')?.dataset.a; if (!li || !a) return;
