@@ -2872,7 +2872,7 @@ const COMMANDS = [
   ['Add a comment on the selection', () => addComment()], ['Templates: front & back matter', () => openTemplates()], ['Chronology from dated notes', () => chronologyDoc()],
   ['Annotated bibliography', () => annotatedBibliography()], ['Literature grid: sources against your questions and themes', () => openDesk('lit')], ['Draft a literature review from the literature grid', () => lgReview()], ['Codes: the codebook and every coded passage', () => openDesk('codes')], ['Code the selected passage', () => openCodePick()], ['Check sources for retractions and corrections (Crossref)', () => openRetractions()], ['Find duplicate sources', () => openDups()], ['Research guide: stages, checklists, methods, glossary', () => openGuide()], ['Checklist: before you submit', () => openGuide('checks')], ['Glossary of research terms', () => openGuide('terms')], ['Reading list: sources to read', () => { srcSTFilter = 'rd:toread'; switchTab('sources'); renderSourceList(); }], ['Archive photos: box and folder, transcription, notes', () => openPhotos()], ['Interview transcript → quote notes', () => openTranscript()], ['Timeline of dated notes', () => { PREFS.boardGroup = 'timeline'; savePrefs(); openBoard(); }],
   ['Read a PDF or ePub beside the draft', () => $('#btnReader').click()], ['Reading list: what you’re reading, with how far you’ve got', () => { showReader(true); if (!R.doc) rdEmpty(); rdSideOpen(true, 'lib'); }], ['Mark an index entry', () => openIndexMark()], ['Index terms & preview', () => openIndexManager()], ['Start fresh (blank project or erase everything)', () => openFresh()],
-  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
+  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
   ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
@@ -19006,11 +19006,12 @@ const PKG_SCHEMA = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)
 CREATE TABLE docs(id TEXT PRIMARY KEY, ord INTEGER NOT NULL, title TEXT, html TEXT, rest TEXT NOT NULL);
 CREATE TABLE items(coll TEXT NOT NULL, ord INTEGER NOT NULL, id TEXT, data TEXT NOT NULL, PRIMARY KEY(coll, ord));
 CREATE TABLE assets(id TEXT PRIMARY KEY, mime TEXT, bytes BLOB, rest TEXT NOT NULL);
-CREATE VIRTUAL TABLE search USING fts5(kind, ref, title, body);`;
-const PKG_TABLES = new Set(['meta', 'docs', 'items', 'assets', 'search', 'search_data', 'search_idx', 'search_content', 'search_docsize', 'search_config']);
+CREATE VIRTUAL TABLE search USING fts5(kind, ref, title, body);
+CREATE TABLE crdt(doc_id TEXT PRIMARY KEY, state BLOB NOT NULL);`;
+const PKG_TABLES = new Set(['meta', 'docs', 'items', 'assets', 'crdt', 'search', 'search_data', 'search_idx', 'search_content', 'search_docsize', 'search_config']);
 const PKG_SEARCHED = { notes: 'note', sources: 'source' };
 /* the project, as the object a .json file holds, into a SQLite database (bytes) */
-async function projectToSqlite(o) {
+async function projectToSqlite(o, crdt = null) {
   const sq = await sqliteReady(), db = new sq.oo1.DB(':memory:'), sts = [];
   const st = sql => { const s = db.prepare(sql); sts.push(s); return vals => s.bind(vals).stepReset(); };
   try {
@@ -19035,13 +19036,14 @@ async function projectToSqlite(o) {
       });
       else meta([k, JSON.stringify(v)]);
     }
+    if (crdt) { const cr = st('INSERT INTO crdt VALUES (?,?)'); crdt.forEach((state, id) => cr([String(id), state])); }
     sts.forEach(s => s.finalize()); sts.length = 0;
     db.exec('COMMIT');
     return sq.capi.sqlite3_js_db_export(db.pointer);
   } finally { sts.forEach(s => { try { s.finalize(); } catch (e) {} }); db.close(); }
 }
 /* a database from a package back into that object; every table is checked before anything is read */
-async function sqliteToProject(bytes) {
+async function sqliteToProject(bytes, withCrdt = false) {
   const sq = await sqliteReady(), capi = sq.capi, db = new sq.oo1.DB();
   try {
     const p = sq.wasm.allocFromTypedArray(bytes);
@@ -19049,7 +19051,7 @@ async function sqliteToProject(bytes) {
     capi.sqlite3_db_config(db.pointer, capi.SQLITE_DBCONFIG_DEFENSIVE, 1, 0);
     db.exec('PRAGMA trusted_schema=OFF');
     for (const [type, name] of db.selectArrays('SELECT type, name FROM sqlite_schema')) {
-      if (!((type === 'table' && PKG_TABLES.has(name)) || (type === 'index' && /^sqlite_autoindex_(meta|docs|items|assets)_\d+$/.test(name)))) throw new Error('This package holds something Anabasis didn’t put there, so it wasn’t opened.');
+      if (!((type === 'table' && PKG_TABLES.has(name)) || (type === 'index' && /^sqlite_autoindex_(meta|docs|items|assets|crdt)_\d+$/.test(name)))) throw new Error('This package holds something Anabasis didn’t put there, so it wasn’t opened.');
     }
     if (db.selectValue('PRAGMA quick_check') !== 'ok') throw new Error('The project database in this package is damaged.');
     const o = Object.create(null), j = s => JSON.parse(s);
@@ -19058,7 +19060,10 @@ async function sqliteToProject(bytes) {
     db.selectArrays('SELECT coll, data FROM items ORDER BY coll, ord').forEach(([c, d]) => { if (c === 'docs' || c === 'assets') return; if (!Array.isArray(o[c])) o[c] = []; o[c].push(j(d)); });
     o.assets = Object.create(null);
     db.selectArrays('SELECT id, mime, bytes, rest FROM assets').forEach(([id, mime, b, rest]) => { const a = j(rest); if (b && mime) a.data = `data:${mime};base64,${bytesToB64(b)}`; o.assets[id] = a; });
-    return o;
+    if (!withCrdt) return o;
+    const crdt = new Map();
+    if (db.selectValue("SELECT count(*) FROM sqlite_schema WHERE name = 'crdt'")) db.selectArrays('SELECT doc_id, state FROM crdt').forEach(([id, st]) => { if (st instanceof Uint8Array) crdt.set(id, st); });
+    return { o, crdt };
   } finally { db.close(); }
 }
 /* the whole package, as bytes */
@@ -19068,7 +19073,8 @@ async function projectPackage() {
   if (LOCK) files['project.sealed.json'] = enc.encode(await projectFileText());
   else {
     const o = JSON.parse(projectJSON());
-    files['project.sqlite'] = await projectToSqlite(o);
+    let crdt = null; try { crdt = crSyncAll(o); } catch (e) { console.warn('merge record not saved', e); }
+    files['project.sqlite'] = await projectToSqlite(o, crdt);
     man.title = o.title || '';
     P.docs.forEach((d, i) => { try { files[`readable/${String(i + 1).padStart(3, '0')} ${fileSafe(d.title || 'Untitled').slice(0, 60)}.md`] = enc.encode(exportMarkdown(d).replace(/!\[([^\]]*)\]\(data:[^)]*\)/g, (m, alt) => `[Image${alt ? ': ' + alt : ''}]`)); } catch (e) {} }); // pictures stay in the database, not twice
   }
@@ -19076,7 +19082,8 @@ async function projectPackage() {
   return ff.zipSync(Object.assign({ 'manifest.json': enc.encode(JSON.stringify(man, null, 2)) }, files), { level: 6 });
 }
 /* a package's bytes to the text a .json project file would hold, ready for loadProjectText */
-async function packageToText(u8) {
+async function packageToText(u8) { return (await packageOpen(u8)).text; }
+async function packageOpen(u8) {
   if (u8.length > PKG_MAX) throw new Error('This package is too large to open.');
   const ff = fflateReady(), want = /^(manifest\.json|project\.sqlite|project\.sealed\.json)$/;
   let total = 0, z;
@@ -19088,19 +19095,276 @@ async function packageToText(u8) {
   const name = z['project.sealed.json'] ? 'project.sealed.json' : z['project.sqlite'] ? 'project.sqlite' : '';
   const exp = name && man.files[name];
   if (!exp || exp.sha256 !== await sha256Hex(z[name])) throw new Error('The project inside this package doesn’t match its checksum, so it may be damaged. Open a backup or an earlier copy.');
-  if (name === 'project.sealed.json') return new TextDecoder().decode(z[name]);
-  return JSON.stringify(await sqliteToProject(z[name]));
+  if (name === 'project.sealed.json') return { text: new TextDecoder().decode(z[name]), crdt: null, man };
+  const r = await sqliteToProject(z[name], true);
+  return { text: JSON.stringify(r.o), crdt: r.crdt.size ? r.crdt : null, man, o: r.o };
 }
 /* every way a project file comes in: a package or a .json file */
 async function loadProjectFile(f, handle = null) {
   const u8 = new Uint8Array(await f.arrayBuffer());
   if (!isZip(u8)) return loadProjectText(new TextDecoder().decode(u8), handle, f.name);
-  let text;
-  try { text = await packageToText(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
-  return loadProjectText(text, handle, f.name);
+  let pk;
+  try { pk = await packageOpen(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
+  const r = await loadProjectText(pk.text, handle, f.name);
+  if (pk.crdt && pk.o && P.id === pk.o.id) { try { crAdopt(P.id, pk.crdt); } catch (e) { console.warn('merge record not read', e); } }
+  return r;
 }
 /* what Save writes: a package for .anabasis, the familiar text for .json */
 async function projectFileData(name) { return PKG_EXT.test(name || '') ? new Blob([await projectPackage()], { type: 'application/x-anabasis' }) : projectFileText(); }
+
+/* ================================================================
+   Merging copies (3.0 alpha prototype). Every document is also kept as a CRDT (Yjs): a record of edits built so that
+   two copies of a project edited apart, on two devices or by two people, merge by themselves, down to the words in a
+   paragraph, with no original copy needed. The editor is unchanged: at each save the document's HTML is compared
+   with what the CRDT holds, paragraph by paragraph (the same matcher Take changes back uses), and only the
+   differences are recorded. The record travels inside the .anabasis package (table crdt).
+     a document  = a list of blocks; each block has an id, its opening tag (shell), and either
+     its words   = a Y.Text: each character carries the formatting around it (f, the opening tags it sits in);
+                   citations, footnotes and other pieces you can't type inside are single embeds; list items and
+                   the paragraphs of a quotation are separated by embeds that carry their own opening tag
+     or itself whole (figures, tables, equations): merged as one piece
+   When two copies merge, any paragraph both changed is marked for review (data-cp-merge, never saved), and a
+   paragraph one deleted while the other edited it comes back, marked, rather than being lost.
+   ================================================================ */
+function yReady() { useLib('lib-yjs'); return window.Y; }
+const CR_TEXT = /^(P|H[1-6]|PRE|UL|OL|BLOCKQUOTE)$/, CR_SEG = /^(UL|OL|BLOCKQUOTE)$/, CR_ATOM = /^(IMG|BR|SVG|MATH|HR|WBR|INPUT|VIDEO|AUDIO|IFRAME|OBJECT|CANVAS)$/;
+const crClean = h => String(h).replace(/\sdata-cp-[a-z-]+="[^"]*"/g, '');
+const crOpen = el => crClean(el.cloneNode(false).outerHTML).replace(/<\/[a-z0-9-]+>$/i, '');
+const crTag = shell => (/^<([a-z0-9-]+)/i.exec(shell) || [, 'p'])[1].toLowerCase();
+let CRD = new Map(), CRD_PID = null; // document id → { y: Y.Doc, html: what was last recorded }
+function crAtoms(node, f, out) {
+  for (const n of node.childNodes) {
+    if (n.nodeType === 3) { for (const ch of n.data) out.push({ t: ch, f }); }
+    else if (n.nodeType === 1) {
+      if (n.getAttribute('contenteditable') === 'false' || CR_ATOM.test(n.nodeName)) out.push({ e: crClean(n.outerHTML), f });
+      else crAtoms(n, f + crOpen(n) + '\u0001', out);
+    }
+  }
+  return out;
+}
+function crBlock(el) { // an editor block as the CRDT holds it
+  const shell = crOpen(el);
+  if (!CR_TEXT.test(el.nodeName) || el.matches('p.eq')) return { shell, whole: crClean(el.outerHTML) };
+  const atoms = [];
+  if (CR_SEG.test(el.nodeName)) [...el.children].forEach(c => { atoms.push({ e: '\u0002' + crOpen(c) }); crAtoms(c, '', atoms); });
+  else crAtoms(el, '', atoms);
+  return { shell, atoms };
+}
+const crKey = a => a.e != null ? '\u0003' + (a.f || '') + '\u0004' + a.e : a.f + '\u0004' + a.t;
+const crLen = a => a.e != null ? 1 : a.t.length;
+function crAtomsOf(yt) { const out = []; yt.toDelta().forEach(d => { if (typeof d.insert === 'string') { const f = (d.attributes && d.attributes.f) || ''; for (const ch of d.insert) out.push({ t: ch, f }); } else out.push({ e: String((d.insert && d.insert.e) || ''), f: (d.attributes && d.attributes.f) || '' }); }); return out; }
+function crRender(m) { // formatting is rebuilt as nesting: runs that share outer tags share the elements
+  if (m.get('whole') != null) return m.get('whole');
+  const shell = m.get('shell') || '<p>', tag = crTag(shell), seg = CR_SEG.test(tag.toUpperCase()), t = m.get('text');
+  let html = '', stack = [], open = null;
+  const to = f => {
+    const want = f ? f.split('\u0001').filter(Boolean) : []; let k = 0;
+    while (k < stack.length && k < want.length && stack[k] === want[k]) k++;
+    while (stack.length > k) html += '</' + crTag(stack.pop()) + '>';
+    for (; k < want.length; k++) { html += want[k]; stack.push(want[k]); }
+  };
+  for (const a of t ? crAtomsOf(t) : []) {
+    if (a.e != null && seg && a.e[0] === '\u0002') { to(''); if (open) html += '</' + open + '>'; const o = a.e.slice(1); open = crTag(o); html += o; continue; }
+    to(a.f);
+    html += a.e != null ? a.e : a.t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  }
+  to(''); if (open) html += '</' + open + '>';
+  return shell + html + '</' + tag + '>';
+}
+const crHTML = y => y.getArray('blocks').toArray().map(crRender).join('');
+function crInsertAtoms(yt, at, atoms) {
+  let i = 0;
+  while (i < atoms.length) {
+    const a = atoms[i];
+    if (a.e != null) { yt.insertEmbed(at, { e: a.e }, { f: a.f || null }); at += 1; i++; continue; }
+    let s = ''; const f = a.f; while (i < atoms.length && atoms[i].e == null && atoms[i].f === f) s += atoms[i++].t;
+    yt.insert(at, s, { f: f || null }); at += s.length;
+  }
+}
+function crFill(Y, m, nb) { // put a block's content into a fresh map
+  m.set('shell', nb.shell);
+  if (nb.whole != null) { m.set('whole', nb.whole); return; }
+  const t = new Y.Text(); m.set('text', t); crInsertAtoms(t, 0, nb.atoms);
+}
+function crUpdate(Y, m, nb) { // one block changed: record only what differs, down to characters
+  if (nb.whole != null || m.get('whole') != null) {
+    if (nb.whole != null && m.get('whole') === nb.whole) return;
+    ['whole', 'text'].forEach(k => m.has(k) && m.delete(k)); crFill(Y, m, nb); return;
+  }
+  if (m.get('shell') !== nb.shell) m.set('shell', nb.shell);
+  const yt = m.get('text'), old = crAtomsOf(yt);
+  let at = 0, i = 0, j = 0;
+  Diff.diffArrays(old.map(crKey), nb.atoms.map(crKey)).forEach(p => {
+    const c = p.count || p.value.length;
+    if (p.removed) { let len = 0; for (let k = 0; k < c; k++) len += crLen(old[i + k]); yt.delete(at, len); i += c; }
+    else if (p.added) { const add = nb.atoms.slice(j, j + c); crInsertAtoms(yt, at, add); add.forEach(a => { at += crLen(a); }); j += c; }
+    else { for (let k = 0; k < c; k++) at += crLen(old[i + k]); i += c; j += c; }
+  });
+}
+function crNewDoc(Y) { const y = new Y.Doc(); y.getMap('meta').set('origin', uid('cr')); return y; }
+/* a document's current HTML into its CRDT: only what changed since the last time */
+function crSync(y, html) {
+  const Y = yReady(), arr = y.getArray('blocks'), now = blocksOf(html), was = blocksOf(crHTML(y));
+  const hs = fineHunks(hunks(was, now));
+  y.transact(() => {
+    for (let k = hs.length - 1; k >= 0; k--) {
+      const h = hs[k];
+      if (h.b1 - h.b0 === 1 && h.rep.length === 1) { crUpdate(Y, arr.get(h.b0), crBlock(h.rep[0])); continue; }
+      if (h.b1 > h.b0) arr.delete(h.b0, h.b1 - h.b0);
+      if (h.rep.length) {
+        const maps = h.rep.map(() => new Y.Map());
+        arr.insert(h.b0, maps);
+        maps.forEach((m, n) => { m.set('id', uid('b')); crFill(Y, m, crBlock(h.rep[n])); });
+      }
+    }
+  }, 'local');
+}
+/* every document of a project object (as saved) into the CRDTs; returns their states for the package */
+function crSyncAll(o) {
+  const Y = yReady();
+  if (CRD_PID !== o.id) { CRD = new Map(); CRD_PID = o.id; }
+  const states = new Map();
+  (o.docs || []).forEach(d => {
+    let r = CRD.get(d.id);
+    if (!r) { r = { y: crNewDoc(Y), html: null }; CRD.set(d.id, r); }
+    if (r.html !== d.html || !r.state) { crSync(r.y, d.html || ''); r.html = d.html; r.state = Y.encodeStateAsUpdate(r.y); } // unchanged chapters reuse their last record
+    states.set(d.id, r.state);
+  });
+  return states;
+}
+function crAdopt(pid, states) { // after opening a package: its CRDTs become this session's (checked against the text at the next save)
+  const Y = yReady(); CRD = new Map(); CRD_PID = pid;
+  states.forEach((s, id) => { const y = new Y.Doc(); Y.applyUpdate(y, s); CRD.set(id, { y, html: null }); });
+}
+/* what one copy did that the other has not seen, read from the record itself: blocks it changed, added and removed */
+function crSide(Y, doc, other) {
+  const sv = Y.decodeStateVector(Y.encodeStateVector(other)), ds = Y.createDeleteSetFromStructStore(other.store);
+  const known = id => id.clock < (sv.get(id.client) || 0), did = it => !known(it.id) || (it.deleted && !Y.isDeleted(ds, it.id));
+  const changed = new Set(), added = new Set(), live = new Map();
+  doc.getArray('blocks').toArray().forEach(m => {
+    const id = m.get('id'); live.set(id, m);
+    if (!known(m._item.id)) { added.add(id); return; }
+    let hit = [...m._map.values()].some(did);
+    const t = m.get('text'); for (let it = t && t._start; it && !hit; it = it.right) hit = did(it);
+    if (hit) changed.add(id);
+  });
+  return { changed, added, live, known, did };
+}
+/* where in the shared text each copy made its changes, as sentence numbers, so that two edits to one sentence can be told
+   from two edits to different sentences of one paragraph */
+function crSentencesTouched(Y, merged, id, A0, B0, a, b) {
+  const m = merged.getArray('blocks').toArray().find(x => x.get('id') === id), t = m && m.get('text');
+  if (!t) return null; // a table, figure or other whole block: any two changes collide
+  const textOf = (it, k) => { // one character of an item, from whichever copy still has it
+    for (const d of [null, A0, B0]) {
+      let src = it;
+      if (d) { try { src = Y.getItem(d.store, Y.createID(it.id.client, it.id.clock + k)); } catch (e) { continue; } if (!src || src.deleted) continue; return src.content.str != null ? src.content.str[it.id.clock + k - src.id.clock] : '\u0003'; }
+      if (!src.deleted) return src.content.str != null ? src.content.str[k] : '\u0003';
+    }
+    return '\u0000';
+  };
+  let S = ''; const marks = { a: [], b: [] }; // [start, end) in the shared text; an insertion is [p, p]
+  for (let it = t._start; it; it = it.right) {
+    if (!it.countable) continue;
+    const insA = !a.known(it.id), insB = !b.known(it.id); // a.known: the other copy (theirs) has seen it
+    if (insA || insB) { (insA ? marks.a : marks.b).push([S.length, S.length]); continue; }
+    const from = S.length; for (let k = 0; k < it.length; k++) S += textOf(it, k);
+    if (it.deleted) { // deleted by whom: the copy that no longer has it (both: deleted long ago, or the same cut twice)
+      const inA = (() => { try { const x = Y.getItem(A0.store, it.id); return x && !x.deleted; } catch (e) { return false; } })();
+      const inB = (() => { try { const x = Y.getItem(B0.store, it.id); return x && !x.deleted; } catch (e) { return false; } })();
+      if (!inA && inB) marks.a.push([from, S.length]); if (inA && !inB) marks.b.push([from, S.length]);
+    }
+  }
+  const ends = []; // sentence boundaries: . ! ? (then closing quotes, brackets or notes) then a space; list items and lines too
+  for (let i = 0; i < S.length; i++) {
+    if (S[i] === '\u0002' || S[i] === '\n') { ends.push(i + 1); continue; }
+    if (!/[.!?]/.test(S[i])) continue;
+    let j = i + 1; while (j < S.length && /["'”’)\]\u0003]/.test(S[j])) j++;
+    if (j >= S.length || /\s/.test(S[j])) ends.push(j);
+  }
+  const sent = p => { let n = 0; while (n < ends.length && ends[n] <= p) n++; return n; };
+  const span = ([s0, e0]) => { const x = sent(s0), y = e0 > s0 ? sent(e0 - 1) : x; const r = []; for (let n = x; n <= y; n++) r.push(n); return r; };
+  const A = new Set(marks.a.flatMap(span));
+  return marks.b.flatMap(span).some(n => A.has(n));
+}
+/* two copies of one document: their merged HTML, the blocks to review, and anything rescued.
+   Edits to different paragraphs, or different sentences of one paragraph, simply merge. When both copies rewrote the
+   same sentence (or the same table or figure), both versions are kept one after the other, outlined, mine first. */
+function crMergeDoc(mineState, theirsState) {
+  const Y = yReady(), A = new Y.Doc(), A0 = new Y.Doc(), B0 = new Y.Doc();
+  Y.applyUpdate(A, mineState); Y.applyUpdate(A0, mineState); Y.applyUpdate(B0, theirsState);
+  const oa = A.getMap('meta').get('origin'), ob = B0.getMap('meta').get('origin');
+  if (!oa || oa !== ob) return { unrelated: true };
+  const a = crSide(Y, A0, B0), b = crSide(Y, B0, A0);
+  const removedBy = (side, other) => new Set([...other.live.keys()].filter(id => !side.live.has(id) && other.known(other.live.get(id)._item.id))); // side had it, and it's gone
+  const aRemoved = removedBy(a, b), bRemoved = removedBy(b, a);
+  const both = [...a.changed].filter(id => b.changed.has(id));
+  const rescue = [...b.changed].filter(id => aRemoved.has(id)).map(id => ({ id, src: b })).concat([...a.changed].filter(id => bRemoved.has(id)).map(id => ({ id, src: a })));
+  const before = (side, id) => { const ids = [...side.live.keys()]; return ids.slice(0, ids.indexOf(id)).reverse(); };
+  const keep = rescue.map(r => ({ html: crRender(r.src.live.get(r.id)), before: before(r.src, r.id) }));
+  Y.applyUpdate(A, Y.encodeStateAsUpdate(B0, Y.encodeStateVector(A)));
+  const arr = A.getArray('blocks'), flag = new Set(), at = id => arr.toArray().findIndex(m => m.get('id') === id);
+  const add = (i, html) => { const m = new Y.Map(); arr.insert(Math.max(0, i), [m]); m.set('id', uid('b')); crFill(Y, m, crBlock(blocksOf(html)[0])); flag.add(m.get('id')); return m; };
+  let split = 0;
+  A.transact(() => {
+    both.forEach(id => {
+      if (crSentencesTouched(Y, A, id, A0, B0, a, b) === false) { flag.add(id); return; } // different sentences: merged, read it through
+      const i = at(id); if (i < 0) return;
+      const mine = crRender(a.live.get(id)), theirs = crRender(b.live.get(id));
+      crUpdate(Y, arr.get(i), crBlock(blocksOf(mine)[0])); flag.add(id);   // the paragraph as I left it…
+      add(i + 1, theirs); split++;                                         // …and right after it, as they left it
+    });
+    keep.forEach(k => { const p = k.before.find(id => at(id) >= 0); add(p ? at(p) + 1 : 0, k.html); }); // back in, after the nearest paragraph it followed
+  }, 'merge');
+  const marked = arr.toArray().map(m => { const h = crRender(m); return flag.has(m.get('id')) ? h.replace(/^<([a-z0-9-]+)/i, '<$1 data-cp-merge="check"') : h; }).join('');
+  return { y: A, html: crHTML(A), marked, review: flag.size, rescued: keep.length, split };
+}
+
+/* Merge another copy (3.0 alpha): a copy of this project edited on another device or by someone else joins this one.
+   Words merge by themselves; paragraphs both copies changed are marked to check; nothing either copy wrote is lost. */
+async function openMergeCopy() {
+  let f = null;
+  if (window.showOpenFilePicker) { try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'] } }] }); f = await h.getFile(); } catch (e) { return; } }
+  else f = await pickFile('.anabasis');
+  if (f) return mergeCopy(f);
+}
+async function mergeCopy(f) {
+  const fail = msg => ask('This copy can’t be merged', msg, 'OK');
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (!isZip(u8)) return fail('Only .anabasis files saved by Anabasis 3.0 can be merged this way. For a 2.x copy, use Take changes back.');
+  let pk; try { pk = await packageOpen(u8); } catch (e) { return fail(e.message); }
+  if (!pk.o) return fail('That copy is locked. Unlock it, save it, and merge again.');
+  if (pk.o.id !== P.id) return fail(`“${f.name}” is a different project, not a copy of “${P.title}”.`);
+  if (!pk.crdt) return fail('That copy has no merge record yet. Open it, save it once, and merge again.');
+  syncEditor();
+  const theirs = normalize(JSON.parse(pk.text)), mine = crSyncAll(JSON.parse(projectJSON()));
+  const st = { docs: 0, review: 0, rescued: 0, newDocs: 0, unrelated: 0, notes: 0, sources: 0 };
+  for (const td of theirs.docs || []) {
+    const md = P.docs.find(d => d.id === td.id), ts = pk.crdt.get(td.id);
+    if (!md) { // a document only that copy has
+      const nd = Object.assign(newDoc(), JSON.parse(JSON.stringify(td)), { snapshots: [], order: P.docs.length });
+      P.docs.push(nd); if (ts) { const y = new (yReady().Doc)(); yReady().applyUpdate(y, ts); CRD.set(nd.id, { y, html: null }); } st.newDocs++; continue;
+    }
+    if (!ts || !mine.get(md.id)) continue;
+    const r = crMergeDoc(mine.get(md.id), ts);
+    if (r.unrelated) { st.unrelated++; continue; }
+    if (r.html !== md.html) { snapshot(md, 'Before merging a copy', 'safety'); md.html = scrubHTML(r.marked); md.modified = nowISO(); st.docs++; }
+    CRD.set(md.id, { y: r.y, html: r.html }); st.review += r.review; st.rescued += r.rescued;
+  }
+  ['notes', 'sources'].forEach(k => { // the rest of the project: theirs added, and the newer of any both changed
+    if (!Array.isArray(theirs[k]) || !Array.isArray(P[k])) return;
+    theirs[k].forEach(x => { const i = P[k].findIndex(y => y.id === x.id); if (i < 0) { P[k].push(x); st[k]++; } else if (String(x.modified || '') > String(P[k][i].modified || '')) { P[k][i] = x; st[k]++; } });
+  });
+  if (st.sources) srcVersion++;
+  markDirty(); openDoc(curDocId, true); renderAll();
+  const lines = [`${st.docs} document${st.docs === 1 ? '' : 's'} merged${st.newDocs ? `, ${st.newDocs} new` : ''}; ${st.notes} note${st.notes === 1 ? '' : 's'} and ${st.sources} source${st.sources === 1 ? '' : 's'} brought in.`];
+  if (st.review) lines.push(`${st.review} paragraph${st.review === 1 ? ' was' : 's were'} changed in both copies and ${st.review === 1 ? 'is' : 'are'} outlined in the text: read ${st.review === 1 ? 'it' : 'them'} over.`);
+  if (st.rescued) lines.push(`${st.rescued} paragraph${st.rescued === 1 ? '' : 's'} deleted in one copy but edited in the other came back, outlined, so nothing is lost.`);
+  if (st.unrelated) lines.push(`${st.unrelated} document${st.unrelated === 1 ? '' : 's'} couldn’t merge because the copies were started separately; use Take changes back for those.`);
+  lines.push('A safety copy of each merged document is in its drafts.');
+  await ask('Copies merged', lines.join(' '), 'OK');
+  return st;
+}
 
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {

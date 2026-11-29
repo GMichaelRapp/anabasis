@@ -25,6 +25,7 @@ Anabasis bundles the following open-source software, data and fonts in `dist/ana
 | [React](https://react.dev) and ReactDOM | 18.3.1 | © Meta Platforms, Inc. and affiliates | MIT | the sketch frame |
 | Virgil, [Cascadia Code](https://github.com/microsoft/cascadia-code) and [Assistant](https://fonts.google.com/specimen/Assistant), as shipped with Excalidraw 0.17.6 | 0.17.6 | © Excalidraw (Virgil); © Microsoft Corporation (Cascadia Code); © The Assistant Project Authors | SIL Open Font License 1.1 | lettering in sketches |
 | [SQLite](https://sqlite.org), WebAssembly build ([@sqlite.org/sqlite-wasm](https://www.npmjs.com/package/@sqlite.org/sqlite-wasm)) | 3.54.1 | SQLite: none (public domain); Emscripten glue: © Emscripten authors | SQLite: public domain; Emscripten: MIT / NCSA; npm package: Apache-2.0 | the project database inside .anabasis packages (3.0 alpha; read only when used) |
+| [Yjs](https://github.com/yjs/yjs), with [lib0](https://github.com/dmonad/lib0) | 13.6.33 (lib0 0.2.120) | © 2014 Kevin Jahns | MIT | merging copies of a project edited apart (3.0 alpha; read only when used) |
 | [fflate](https://github.com/101arrowz/fflate) | 0.8.3 | © 2023 Arjun Barrett | MIT | packing and unpacking .anabasis packages (3.0 alpha; read only when used) |
 | [topojson-client](https://github.com/topojson/topojson-client) | 3.1.0 | © Mike Bostock | ISC | map data decoding |
 | [world-atlas](https://github.com/topojson/world-atlas) | 2.0.2 | © Mike Bostock | ISC | country outlines (Crimea assigned to Ukraine; see tools/data) |

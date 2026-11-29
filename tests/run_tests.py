@@ -68,6 +68,7 @@ SUITES = {
     't61': '2.12: themes and contrast, drafting colors, code snippets, task lists for any part of the work, the notecard converter, Excalidraw sketches, Project home you arrange, workspaces, Socrates’ grammar, the Oracle’s manners',
     't62': '2.12 load test: 300,000 words, 1,500 sources, 3,000 notes, colors throughout, 780 task lists, 25 large sketches; open, switch, home, save and typing within budget',
     't64': '3.0 alpha project package: SQLite inside a zip, round trip, readable copy, search, tampering and hostile packages refused, locked packages',
+    't65': '3.0 alpha merging copies: CRDT record fidelity, edits in different paragraphs and sentences, same-sentence collisions kept side by side, delete-vs-edit rescue, unrelated copies refused, end to end through a package, 300k-word timing',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

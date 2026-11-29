@@ -854,5 +854,13 @@
     "license": "MIT",
     "source": "npm:fflate@0.8.3 umd/index.js",
     "sha256": "462ef8041fc970e3615a20a9dd2b2e3047a073b2da729ef4f02b634bba8b7b83"
+  },
+  {
+    "file": "vendor/js/yjs.iife.js",
+    "name": "Yjs (with lib0)",
+    "version": "13.6.33 (lib0 0.2.120)",
+    "license": "MIT",
+    "source": "npm:yjs@13.6.33, bundled by esbuild 0.25 to one script (see the first line of the file for the command)",
+    "sha256": "b00851beec5b203240ba67debac9a05ae74da214682ebe92344abc4c29d07d8a"
   }
 ]
