@@ -434,6 +434,19 @@ ul.cols2{columns:2;padding-left:18px}
 .tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
 .tpl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;text-align:left;border-radius:8px}
 .tpl span{font-size:11px;color:var(--muted)}
+.cite-note-h{display:flex;align-items:flex-end;gap:8px;justify-content:space-between}.cite-note-h label{flex:1}
+.ak-scroll{max-height:60vh;overflow:auto;margin-top:8px}.ak-tbl{width:100%;border-collapse:collapse}.ak-tbl th,.ak-tbl td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--line)}.ak-tbl tbody th{white-space:nowrap;font-weight:400}
+.st-flow{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;counter-reset:st}
+.st-flow li{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}.st-flow li p{margin:0}.st-flow li button{margin-top:auto;align-self:flex-start}
+.st-flow .st-h{display:flex;justify-content:space-between;align-items:baseline}.st-flow .st-h b::before{counter-increment:st;content:counter(st) ". "}.st-flow .st-n{font-size:20px;font-weight:650}
+.st-flow .st-gap{border-style:dashed}.st-flow .st-here{border:2px solid var(--accent);background:var(--accent-soft)}.st-next{color:var(--ink)}
+.gr-svg{width:100%;height:auto;max-height:62vh;border:1px solid var(--line);border-radius:8px;background:var(--page);margin-top:6px}
+.gr-svg .gr-e{stroke:var(--muted);stroke-opacity:.45;stroke-width:1}.gr-svg .gr-e.gr-tag{stroke-dasharray:3 3}
+.gr-svg .gr-n circle{fill:var(--accent);stroke:var(--page);stroke-width:1.5}.gr-svg .gr-n rect{fill:var(--warn,#B8860B);stroke:var(--page);stroke-width:1.5}
+.gr-svg .gr-n{cursor:pointer}.gr-svg .gr-n:focus{outline:none}.gr-svg .gr-n:focus circle,.gr-svg .gr-n:focus rect,.gr-svg .gr-n:hover circle,.gr-svg .gr-n:hover rect{stroke:var(--ink);stroke-width:2.5}
+.gr-svg text{font-size:11px;fill:var(--ink);paint-order:stroke;stroke:var(--page);stroke-width:3px}.gr-svg .gr-empty{font-size:14px;fill:var(--muted);stroke:none}
+.gr-top{columns:2;margin:4px 0 0;padding-left:1.4em}
+.gr-opts{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}.gr-opts label{margin:0}
 .tpl{min-width:0;white-space:normal}.tpl b,.tpl span{overflow-wrap:break-word;white-space:normal}
 .tpl-h{margin:14px 0 6px;font-size:13px}.tpl-h:first-child{margin-top:0}
 .tpl:hover{border-color:var(--accent)}
@@ -2644,6 +2657,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <div class="pane-head">
         <div class="row"><button id="btnDesk" class="primary-soft" style="flex:1" title="Read threads through, check claims, see evidence and what’s due"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M8 12l2.5-3 2 2 3.5-4"/></svg> Research desk</button></div>
         <div class="row"><button id="btnAbout" style="flex:1" title="Everything you have on one name or term, across the project">Everything about…</button><button id="btnOracle" class="orc-open" style="flex:1" title="Talk your research through, beside the writing. No AI: it asks, and answers from your notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M6 7a6 6 0 0 0 12 0"/><path d="M8.5 12 6 20M15.5 12 18 20M12 13v7"/></svg> The Oracle</button></div>
+        <div class="row"><button id="btnStation" style="flex:1" title="Where the research stands, stage by stage, and the next step">Station</button><button id="btnGraph" style="flex:1" title="Notes and sources as a graph of what links to what">Connections</button><button id="btnAbbrKey" style="flex:1" title="A key to research abbreviations: cf., ibid., s.v., fl. and more">Abbrev.</button></div>
         <label class="inline small rs-show"><input type="checkbox" id="rmShow" checked> Show marks in the draft</label>
       </div>
       <div class="ol-scroll">
@@ -2951,7 +2965,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <ul class="pick" id="citePick"></ul>
     <label>In this citation <span class="muted">(add several sources for a combined note or parenthetical)</span></label>
     <div id="citeCluster"></div>
-    <label for="citeNote">Note text <span class="muted">(optional, your own words: <span id="citeNoteHint">it follows the citation in the same note.</span> *Italics* with asterisks.)</span></label>
+    <div class="cite-note-h"><label for="citeNote">Note text <span class="muted">(optional, your own words: <span id="citeNoteHint">it goes in the same note as the citation.</span> *Italics* with asterisks.)</span></label><select id="citeNotePos" aria-label="Where your note text goes"><option value="after">After the citation</option><option value="before">Before the citation</option></select></div>
     <textarea id="citeNote" rows="2" placeholder="e.g. Dakyns places the mountain farther east; see also Bury, *History of Greece*, 512."></textarea>
     <div class="preview-box"><h5>Preview</h5><div id="citePreview" class="muted">Choose a source above.</div></div>
   </div>
@@ -4039,6 +4053,30 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <p class="small muted">Open on GitHub needs a free GitHub account. Without one, choose Copy and paste it into an email or a message.</p>
   </div>
   <footer><button id="fbClose">Cancel</button><span class="spacer"></span><button id="fbCopy">Copy</button><button id="fbGitHub" class="primary">Open on GitHub</button></footer>
+</div></dialog>
+
+<!-- research tools (3.0) -->
+<dialog id="akDlg" class="wide"><div class="dlg">
+  <h3>Research abbreviations</h3>
+  <div class="body">
+    <input id="akQ" type="search" placeholder="Search: ibid, compare, folio…" aria-label="Search the abbreviations">
+    <div class="ak-scroll"><table class="ak-tbl"><thead><tr><th scope="col">Abbreviation</th><th scope="col">Meaning and use</th><th scope="col"><span class="sr-only">Insert</span></th></tr></thead><tbody id="akRows"></tbody></table></div>
+  </div>
+  <footer><button id="akClose">Close</button></footer>
+</div></dialog>
+<dialog id="stationDlg" class="wide"><div class="dlg">
+  <h3>Research station</h3>
+  <div class="body"><p class="small muted" id="stSum" style="margin-top:0"></p><ol class="st-flow" id="stFlow"></ol></div>
+  <footer><button id="stClose">Close</button></footer>
+</div></dialog>
+<dialog id="graphDlg" class="wide"><div class="dlg">
+  <h3>Connections</h3>
+  <div class="body">
+    <div class="small gr-opts"><label class="inline"><input type="checkbox" id="grSrc" checked> Sources</label><label class="inline"><input type="checkbox" id="grTags"> Notes that share a tag</label><span class="muted" id="grSum"></span></div>
+    <svg id="grSvg" class="gr-svg" viewBox="0 0 900 600" role="group" aria-label="Notes and sources, linked"></svg>
+    <h5 class="small">Most connected</h5><ol class="gr-top small" id="grTop"></ol>
+  </div>
+  <footer><button id="grClose">Close</button></footer>
 </div></dialog>
 
 <!-- paper details: affiliation, author note, running head -->
