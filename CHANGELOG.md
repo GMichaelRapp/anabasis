@@ -13,6 +13,11 @@ The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download
 - **Merge another copy of this project.** Edits from another device or a co-author merge by themselves, down to the word. If both copies rewrote the same sentence, both versions are kept, outlined, so you choose; a paragraph deleted in one copy but edited in the other comes back.
 - **The Alpha button.** What this build is, what to try, how much of the browser's storage it's using, and Report a problem, which fills in the version, browser, device, storage and recent error messages, and nothing from your project.
 - **A warning before the browser's space runs out**, at four-fifths full.
+- **A parts library.** Templates, grouped: front matter (foreword, author’s note, a note on translation and transliteration, dramatis personae, maps), inside a chapter (sidebar, case study, key points, chapter epigraph, at the cursor), chapters (prologue, interlude, epilogue, screenplay), back matter (afterword, appendix, notes on method, further reading, permissions and credits), for papers (introduction–method–results–discussion, limitations, data availability, ethics, author contributions) and for reports (bottom line up front, executive summary, key findings, scope, methodology, implications, recommendations, about the organization).
+- **Paper details** (Page setup): affiliation, ORCID iD, author note, funding, conflicts of interest, correspondence and a running head. They appear in the title block in APA order and in HTML, Markdown, Word and PDF; the running head goes at the top of each page.
+- **Screenplays.** A screenplay document in 12-point Courier with standard margins: scene heading, action, character, parenthetical, dialogue, transition and shot. Tab changes the element, Enter moves to the next one, typing INT. or EXT. starts a scene. Exports set capitals, and Word gets the standard indents. Fountain (`.fountain`) files import and export.
+- **Script cues** in Insert for video and podcast scripts: VO, SOT, B-roll, graphic, lower third, on-screen text, music, sound effect, and more in the command search.
+- **New kinds of project**: journal article or paper, thesis chapter, grant proposal, book review, memoir or personal essay, how-to guide, podcast script and screenplay, each with an outline to start the plan.
 
 ## [2.12.0] — 2026-11-28
 

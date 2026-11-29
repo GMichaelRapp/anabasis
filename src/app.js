@@ -136,6 +136,10 @@ function normalize(p) {
   // an abstract (2.5): text, keywords and settings, whatever a damaged or hand-edited file holds
   if (p && Array.isArray(p.docs)) p.docs.forEach(x => { const a = x.meta && x.meta.abstract; if (!a) return; if (typeof a !== 'object') { delete x.meta.abstract; return; }
     x.meta.abstract = { shape: ABS_SHAPES[a.shape] ? a.shape : 'humanities', parts: a.parts && typeof a.parts === 'object' ? Object.fromEntries(Object.entries(a.parts).map(([k, v]) => [k, asStr(v)])) : {}, text: asStr(a.text), keywords: Array.isArray(a.keywords) ? a.keywords.map(asStr).filter(Boolean).slice(0, 30) : [], limit: Math.max(0, parseInt(a.limit, 10) || 0), include: a.include !== false, auto: !!a.auto }; });
+  if (p && Array.isArray(p.docs)) p.docs.forEach(x => { if (x.form !== 'screenplay') delete x.form; });
+  // paper details (3.0): affiliation, author note, funding, conflicts, running head; plain text only, kept short
+  if (p && Array.isArray(p.docs)) p.docs.forEach(x => { const q = x.meta && x.meta.paper; if (!q) return; if (typeof q !== 'object' || Array.isArray(q)) { delete x.meta.paper; return; }
+    x.meta.paper = Object.fromEntries(PAPER_FIELDS.map(([k, , max]) => [k, asStr(q[k]).slice(0, max)])); });
   if (p && Array.isArray(p.notes)) p.notes = p.notes.filter(x => x && typeof x === 'object');
   if (p && Array.isArray(p.sources)) p.sources = p.sources.filter(x => x && typeof x === 'object' && x.id).map(x => Object.assign(x, { csl: x.csl && typeof x.csl === 'object' ? x.csl : {} }));
   if (p) p.title = asStr(p.title) || 'Untitled project';
@@ -1114,6 +1118,8 @@ function applyLayout(el, doc) {
   const L = doc.layout;
   el.classList.toggle('f-times', L.font === 'times');
   el.classList.toggle('f-sans', L.font === 'sans');
+  el.classList.toggle('f-courier', L.font === 'courier');
+  el.classList.toggle('screenplay', doc.form === 'screenplay');
   el.classList.toggle('indent', !!L.indent);
   el.classList.toggle('bib-ds', !!STYLES[doc.style].ds && L.spacing === '2');
   el.style.setProperty('--doc-size', L.size + 'pt');
@@ -1128,9 +1134,23 @@ function applyScreen(L) {
   pg.style.setProperty('--scr-scale', size / 100); pg.style.setProperty('--scr-lh', lh);
   pg.dataset.scrFont = ['sans', 'serif', 'mono'].includes(PREFS.scrFont) ? PREFS.scrFont : '';
 }
+/* paper details (3.0): what a journal or a professor asks for on the title page */
+const PAPER_FIELDS = [['affil', 'Affiliation', 400], ['orcid', 'ORCID iD', 60], ['note', 'Author note', 1500], ['funding', 'Funding', 1500], ['coi', 'Conflicts of interest', 1000], ['corr', 'Correspondence', 600], ['runhead', 'Running head', 80]];
+const paperOf = d => (d.meta && d.meta.paper) || {};
+function authorNoteHTML(doc) { // in the order APA asks for: ORCID, other notes, funding and conflicts, correspondence
+  const q = paperOf(doc), ps = [];
+  if (q.orcid) ps.push(`${esc(doc.meta.author || 'Author')}: ORCID iD ${esc(/^https?:/.test(q.orcid) ? q.orcid : 'https://orcid.org/' + q.orcid.replace(/^orcid\.org\//i, ''))}`);
+  if (q.note) ps.push(esc(q.note));
+  if (q.funding) ps.push(esc(/^(this|the|funding|support)/i.test(q.funding) ? q.funding : 'Funding: ' + q.funding));
+  if (q.coi) ps.push(esc(/^(the author|we |i |no |none)/i.test(q.coi) ? q.coi : 'Conflicts of interest: ' + q.coi));
+  if (q.corr) ps.push(esc(/^correspondence/i.test(q.corr) ? q.corr : `Correspondence concerning this ${doc.role === 'body' ? 'paper' : 'work'} should be addressed to ${q.corr}`));
+  return ps.length ? `<div class="tb-note"><p class="tb-nh">Author note</p>${ps.map(t => `<p>${t}</p>`).join('')}</div>` : '';
+}
 function titleBlockHTML(doc) {
   const m = doc.meta; if (!m.showTitleBlock) return '';
-  return `<p class="tb-title">${esc(doc.title)}</p>` + [m.subtitle, m.author, m.date].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+  const q = paperOf(doc);
+  return `<p class="tb-title">${esc(doc.title)}</p>` + [m.subtitle, m.author].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') +
+    (q.affil ? q.affil.split(/\n+/).filter(Boolean).map(x => `<p class="tb-affil">${esc(x)}</p>`).join('') : '') + (m.date ? `<p>${esc(m.date)}</p>` : '') + authorNoteHTML(doc);
 }
 function openDoc(id, skipSync = false) {
   rcTouch('d', id);
@@ -1153,7 +1173,7 @@ function openDoc(id, skipSync = false) {
   $('#titleBlock').innerHTML = titleBlockHTML(d);
   applyLayout($('#page'), d);
   editor.spellcheck = PREFS.spellcheck !== false;
-  lastSig = ''; renderRefs(true); updateWordCount();
+  lastSig = ''; renderRefs(true); updateWordCount(); if (typeof spShow === 'function') spShow();
   renderDocList(); renderOutline(); updateTargets();
   if (!$('#findBar').classList.contains('hidden')) runFind();
   $('#scroller').scrollTop = 0; tipCheck();
@@ -1627,7 +1647,7 @@ $('#docList').addEventListener('drop', e => {
 function addDoc(d) {
   syncEditor();
   const cur = curDoc();
-  if (cur) { d.style = d.style === DEFAULT_STYLE ? cur.style : d.style; d.layout = Object.assign({}, cur.layout); d.meta.author = d.meta.author || cur.meta.author; d.partId = cur.partId || ''; d.order = cur.order + 0.5; }
+  if (cur) { d.style = d.style === DEFAULT_STYLE ? cur.style : d.style; if (d.form !== 'screenplay') d.layout = Object.assign({}, cur.layout); /* a screenplay keeps its own page */ d.meta.author = d.meta.author || cur.meta.author; d.partId = cur.partId || ''; d.order = cur.order + 0.5; }
   else d.order = 1e6;
   P.docs.push(d); renumber(d.partId || ''); openDoc(d.id); markDirty();
 }
@@ -1648,6 +1668,18 @@ $('#btnPageSetup').addEventListener('click', () => {
   $('#setupDlg').showModal();
 });
 $('#suCancel').addEventListener('click', () => $('#setupDlg').close());
+function openPaper() {
+  const d = curDoc(), q = paperOf(d);
+  $('#paperFields').innerHTML = PAPER_FIELDS.map(([k, l, max]) => `<label for="pp-${k}">${esc(l)}</label>${max > 100 || k === 'affil' ? `<textarea id="pp-${k}" rows="${k === 'affil' ? 2 : 2}" maxlength="${max}">${esc(q[k] || '')}</textarea>` : `<input id="pp-${k}" maxlength="${max}" value="${esc(q[k] || '')}">`}`).join('');
+  $('#paperDlg').showModal();
+}
+$('#suPaperBtn').addEventListener('click', openPaper);
+$('#paperCancel').addEventListener('click', () => $('#paperDlg').close());
+$('#paperOk').addEventListener('click', () => {
+  const d = curDoc(), q = Object.fromEntries(PAPER_FIELDS.map(([k, , max]) => [k, $('#pp-' + k).value.trim().slice(0, max)]));
+  if (Object.values(q).some(Boolean)) { d.meta.paper = q; d.meta.showTitleBlock = true; $('#suTitleBlock').checked = true; } else delete d.meta.paper;
+  $('#paperDlg').close(); $('#titleBlock').innerHTML = titleBlockHTML(d); markDirty(); toast('Paper details saved. They show in the title block and every export.');
+});
 $('#suOk').addEventListener('click', () => {
   const d = curDoc();
   Object.assign(d.meta, { showTitleBlock: $('#suTitleBlock').checked, author: $('#suAuthor').value.trim(), date: $('#suDate').value.trim(), subtitle: $('#suSubtitle').value.trim() });
@@ -2497,6 +2529,7 @@ function buildExport(doc, mode = 'html', opt = {}) {
   if (doc.id === curDocId) syncEditor();
   const tmp = document.createElement('div'); tmp.innerHTML = stripCp(doc.html); if (typeof v212Export === 'function') v212Export(tmp);
   $$('.flag', tmp).forEach(f => { const m = document.createElement('mark'); m.textContent = `[${(FLAG_KINDS[f.dataset.kind] || FLAG_KINDS.tk).label}${f.dataset.note ? ': ' + f.dataset.note : ''}]`; f.replaceWith(m); });
+  if (doc.form === 'screenplay') spExportPrep(tmp);
   $$('.qlink', tmp).forEach(q => q.replaceWith(...q.childNodes));
   $$('[data-qn]', tmp).forEach(q => q.removeAttribute('data-qn'));
   const figs = prepExportFigures(tmp); prepExportNavs(tmp); prepExportParaNums(tmp, mode, doc); prepExportXrefs(tmp, mode, doc); prepExportMath(tmp, opt.texMath ? 'substack' : mode); fillAbbreviations(tmp);
@@ -2560,7 +2593,8 @@ function exportPDF(doc = curDoc()) {
 function exportMarkdown(doc) {
   const x = buildExport(doc, 'md');
   const td = addMathRules(addTableRules(new TurndownService({ headingStyle: 'atx', emDelimiter: '*', bulletListMarker: '-' })));
-  let md = `# ${doc.title}\n\n` + [doc.meta.subtitle, doc.meta.author, doc.meta.date].filter(Boolean).map(s => `*${s}*`).join('  \n') + '\n\n';
+  let md = `# ${doc.title}\n\n` + [doc.meta.subtitle, doc.meta.author, paperOf(doc).affil, doc.meta.date].filter(Boolean).map(s => `*${s.replace(/\n+/g, '; ')}*`).join('  \n') + '\n\n';
+  if (doc.meta.showTitleBlock) { const an = authorNoteHTML(doc); if (an) { const t = document.createElement('div'); t.innerHTML = an; md += '**Author note.** ' + $$('p', t).slice(1).map(p => p.textContent).join(' ') + '\n\n'; } }
   if (absOn(doc)) { const a = doc.meta.abstract; md += `**Abstract.** ${a.text.trim()}\n\n` + (a.keywords.length ? `*Keywords:* ${a.keywords.join('; ')}\n\n` : ''); }
   md += td.turndown(x.body).replace(/@@FN(\d+)@@/g, '[^$1]').replace(/@@PN(\d+)@@/g, '[$1]');
   if (x.out.notes.length) md += '\n\n' + x.out.notes.map(n => `[^${n.n}]: ${td.turndown(n.html).replace(/\n+/g, ' ')}`).join('\n');
@@ -3079,7 +3113,7 @@ async function exportDocx(doc, opt = {}) {
   const ms = opt.ms || null; // manuscript format: Times 12, double-spaced, running head, title page; margin notes left out
   if (ms) doc = Object.assign({}, doc, { layout: Object.assign({}, doc.layout, { font: 'times', size: '12', spacing: '2', indent: true, pageNums: false, marginalia: 'none' }) });
   const D = docx, x = buildExport(doc, 'docx'), L = doc.layout;
-  const font = { book: 'Palatino Linotype', times: 'Times New Roman', sans: 'Arial' }[L.font] || 'Times New Roman';
+  const font = { book: 'Palatino Linotype', times: 'Times New Roman', sans: 'Arial', courier: 'Courier New' }[L.font] || 'Times New Roman';
   const size = Math.round(parseFloat(L.size) * 2), line = Math.round(parseFloat(L.spacing) * 240);
   const isNote = x.out.isNote;
   const cmtIds = {}, cmtList = [];
@@ -3093,7 +3127,9 @@ async function exportDocx(doc, opt = {}) {
   if (ms) children.push(...msTitlePage(doc, ms, { font, size, W: ctxBody.textW }));
   else if (x.title) {
     const tb = document.createElement('div'); tb.innerHTML = x.title; const ab = tb.querySelector('.abstract'); if (ab) ab.remove();
+    const an = tb.querySelector('.tb-note'); if (an) an.remove();
     $$('p', tb).forEach((p, i) => children.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { after: i ? 0 : 120, line: 276 }, children: [new D.TextRun({ text: p.textContent, bold: i === 0, size: i === 0 ? size + 8 : size, font })] })));
+    if (an) $$('p', an).forEach((p, i) => children.push(new D.Paragraph({ alignment: i ? D.AlignmentType.LEFT : D.AlignmentType.CENTER, indent: i ? { firstLine: 720 } : undefined, spacing: { before: i ? 0 : 360, after: 0, line: 276 }, children: [new D.TextRun({ text: p.textContent, bold: !i, font, size })] })));
     children.push(new D.Paragraph({ spacing: { after: 240 }, children: [] }));
     if (ab) {
       const ind = { left: 720, right: 720 }, t = ab.querySelector('.ab-t'), k = ab.querySelector('.ab-kw');
@@ -3129,7 +3165,8 @@ async function exportDocx(doc, opt = {}) {
   const page = L.paper === 'A4' ? { width: 11906, height: 16838 } : { width: 12240, height: 15840 };
   const footers = L.pageNums ? { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [new D.TextRun({ children: [D.PageNumber.CURRENT], font, size: 20 })] })] }) } : undefined;
   const hstyle = (sz, it) => ({ run: { font, size: ms ? size : sz, bold: true, italics: !!it, color: '000000' }, paragraph: { spacing: ms ? { before: 480, after: 0, line: 480 } : { before: 360, after: 160, line: 276 }, keepNext: true } });
-  const headers = ms ? { default: new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [new D.TextRun({ children: [`${ms.surname} / ${ms.short} / `, D.PageNumber.CURRENT], font, size })] })] }), first: new D.Header({ children: [new D.Paragraph({ children: [] })] }) } : undefined;
+  const rh = !ms && paperOf(doc).runhead ? paperOf(doc).runhead : '';
+  const headers = rh ? { default: new D.Header({ children: [new D.Paragraph({ children: [new D.TextRun({ text: rh.toUpperCase(), font, size })] })] }) } : ms ? { default: new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [new D.TextRun({ children: [`${ms.surname} / ${ms.short} / `, D.PageNumber.CURRENT], font, size })] })] }), first: new D.Header({ children: [new D.Paragraph({ children: [] })] }) } : undefined;
   const bullets = ['•', '◦', '▪'];
   const wdoc = new D.Document({
     creator: doc.meta.author || 'Anabasis', title: doc.title, ...(x.index || (x.mg && x.mg.length) || /<nav class="toc/.test(x.body) ? { features: { updateFields: true } } : {}),
@@ -3264,6 +3301,7 @@ function htmlToDocx(html, ctx, opt = {}) {
     if (tag === 'UL' || tag === 'OL') { list(el, 0); prevHeading = false; return; }
     if (tag === 'FIGURE') { out.push(...figureToDocx(el, ctx, runs, trimRuns)); prevHeading = true; return; }
     if (tag === 'P' && el.classList.contains('eq') && el.hasAttribute('data-tex')) { out.push(eqToDocx(el, ctx)); prevHeading = true; return; }
+    if (tag === 'P' && /(^|\s)sp-/.test(el.className)) { const k = spKind(el); out.push(para(el, SP_DOCX[k](el.previousElementSibling ? spKind(el.previousElementSibling) : ''))); prevHeading = true; return; }
     if (tag === 'TABLE') { out.push(tableToDocx(el, ctx, runs, trimRuns)); prevHeading = true; return; }
     if (tag === 'NAV' && el.classList.contains('toc')) { // Word builds the real contents, with page numbers, from the headings
       out.push(new D.Paragraph({ pageBreakBefore: true, spacing: { after: 240 }, children: [new D.TextRun({ text: 'Contents', bold: true, font: ctx.font, size: ctx.size + 4 })] }));
@@ -3741,7 +3779,7 @@ function exportPagedPDF(doc, opt = {}) {
   const bib = refsHTML(Object.assign({}, x.out, { notes: [] }), true);
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileSafe(doc.title))}</title><style>${$('#docCss').textContent}\n${pagedCSS(doc)}${opt.review ? '\n' + reviewCSS() : doc.layout.lineNums ? '\n.pagedjs_page{position:relative}.cp-ln{position:absolute;width:30px;text-align:right;font:7.5pt/12px Helvetica,Arial,sans-serif;color:#888;user-select:none}' : ''}</style>
 <script>${IX_PAGES_JS}${opt.review || doc.layout.lineNums ? LINE_NUMS_JS : ''}window.PagedConfig={auto:true,after:function(){try{cpIndexPages()}catch(e){}${opt.review || doc.layout.lineNums ? 'try{cpLineNums()}catch(e){}' : ''}parent.postMessage({cpPaged:1},'*')}};<\/script><script>${lib}<\/script></head>
-<body><article class="${cs.cls}" style="${cs.style}"><p class="rh">${esc(doc.title)}</p>${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${bib}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
+<body><article class="${cs.cls}" style="${cs.style}"><p class="rh">${esc(paperOf(doc).runhead || doc.title)}</p>${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${bib}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
   $$('iframe.paged-print').forEach(f => f.remove());
   const f = document.createElement('iframe'); f.className = 'paged-print';
   f.style.cssText = 'position:fixed;left:-10000px;top:0;width:8.5in;height:11in;border:0';
@@ -4852,23 +4890,64 @@ $('#lensBar').addEventListener('click', e => { if (e.target.closest('#lensClose'
 editor.addEventListener('input', runLensSoon);
 
 /* ---------- book furniture: templates & annotated bibliography ---------- */
+/* the parts library: [key, title, role, html, group, how]. how = 'doc' starts a new document with its manuscript role,
+   'here' puts a section into the document you're in, at the cursor */
+const TPL_GROUPS = [['front', 'Front matter', 'Before the chapters'], ['inside', 'Inside a chapter', 'At the cursor'], ['body', 'Chapters', 'A new chapter'], ['back', 'Back matter', 'After the chapters'], ['paper', 'For papers', 'Sections for an article, thesis or conference paper'], ['report', 'For reports and white papers', 'Sections for a report, brief or white paper']];
+const sec = (h, p) => `<h2>${h}</h2><p>${p}</p>`;
 const TEMPLATES = [
   ['dedication', 'Dedication', 'front', '<p style="text-align: center;"><i>For …</i></p>'],
   ['epigraph', 'Epigraph', 'front', '<blockquote><p>Quotation.</p><p style="text-align: right;">— Author, <i>Work</i></p></blockquote>'],
+  ['foreword', 'Foreword', 'front', '<p>Written by someone other than the author: why this book matters, and why this author should write it.</p><p style="text-align: right;">— Name, place, date</p>'],
+  ['preface', 'Preface', 'front', '<p>Why you wrote this book, and how it came to be.</p>'],
+  ['authors-note', 'Author’s Note', 'front', '<p>What the reader should know before starting: how you worked, what is reconstructed, which names are changed, and why.</p>'],
+  ['translation-note', 'A Note on Translation and Transliteration', 'front', '<p>Which translations are yours, which system you used to transliterate names (and where you kept familiar spellings instead), and how dates and units are given.</p>'],
+  ['dramatis', 'Dramatis Personae', 'front', '<p>The people who appear most often in these pages, with who they were at the time.</p><table><tbody><tr><th>Name</th><th>Who they were</th></tr><tr><td>Name</td><td>Role, and the years that matter</td></tr><tr><td>Name</td><td>Role, and the years that matter</td></tr></tbody></table>'],
   ['abbreviations', 'List of Abbreviations', 'front', '<nav class="abbr" contenteditable="false"><p>List of abbreviations — filled in when you export.</p></nav>'],
   ['lof', 'List of Figures and Tables', 'front', '<nav class="lof" contenteditable="false"><p>List of figures and tables — filled in when you export.</p></nav>'],
-  ['preface', 'Preface', 'front', '<p>Why you wrote this book, and how it came to be.</p>'],
+  ['maps', 'Maps', 'front', '<p>Put your maps here, one to a page, each with a caption and a source (Insert → Map draws one from your places).</p>'],
+  ['prologue', 'Prologue', 'body', '<p>A scene or moment from later in the story, to open the book.</p>'],
   ['introduction', 'Introduction', 'body', '<p>The question, the stakes, and the road map.</p>'],
   ['chapter', 'Chapter', 'body', '<p><br></p>'],
+  ['interlude', 'Interlude', 'body', '<p>A short piece between parts: a document, a scene or a pause in the argument.</p>'],
   ['conclusion', 'Conclusion', 'body', '<p>What it all adds up to.</p>'],
+  ['epilogue', 'Epilogue', 'body', '<p>What happened afterward, to the people and the places.</p>'],
+  ['sidebar', 'Sidebar', 'body', '<blockquote class="box"><p><b>Sidebar title</b></p><p>Background the reader may want but the argument doesn’t need: a term, a person, a technology.</p></blockquote><p><br></p>', 'inside', 'here'],
+  ['case-study', 'Case study', 'body', '<blockquote class="box"><p><b>Case study: name</b></p><p><b>What happened.</b> …</p><p><b>Why it matters here.</b> …</p></blockquote><p><br></p>', 'inside', 'here'],
+  ['takeaways', 'Key points', 'body', '<blockquote class="box"><p><b>Key points</b></p><ul><li>…</li><li>…</li><li>…</li></ul></blockquote><p><br></p>', 'inside', 'here'],
+  ['chapter-epigraph', 'Chapter epigraph', 'body', '<blockquote class="ch-epigraph"><p>Quotation.</p><p style="text-align: right;">— Author, <i>Work</i></p></blockquote><p><br></p>', 'inside', 'here'],
+  ['afterword', 'Afterword', 'back', '<p>Looking back on the book: what has changed since, or what you would add.</p>'],
   ['acknowledgments', 'Acknowledgments', 'back', '<p>Thank the people, institutions and archives that made the book possible.</p>'],
+  ['appendix', 'Appendix', 'back', '<p>Material the argument rests on but a reader shouldn’t have to wade through: documents, data, a fuller account of method.</p>'],
+  ['method-note', 'Notes on Method', 'back', '<p>How you did the research: the archives and interviews, what you could and couldn’t verify, and how you handled conflicting accounts.</p>'],
   ['sources-note', 'A Note on Sources', 'back', '<p>Describe the sources you relied on, how you weighed them, and any limits, such as gaps, translation, or access.</p>'],
+  ['further-reading', 'Further Reading', 'back', '<p>A short, annotated list for readers who want to go further: a sentence on what each offers.</p>'],
   ['glossary', 'Glossary', 'back', '<p><b>Term</b> — Definition.</p>'],
+  ['credits', 'Permissions and Credits', 'back', '<p>Credits for photographs, maps and quoted material, and the permissions you obtained.</p>'],
   ['about', 'About the Author', 'back', '<p>Name is …</p>'],
+  ['imrad', 'Introduction, Method, Results, Discussion', 'body', sec('Introduction', 'The problem, what is known, the gap, and your question or hypothesis.') + sec('Method', 'Participants or materials, procedure, and analysis, in enough detail to repeat.') + sec('Results', 'What you found, without interpreting it yet.') + sec('Discussion', 'What the results mean, how they fit what is known, limitations, and what next.'), 'paper', 'here'],
+  ['lit-review-sec', 'Literature review', 'body', sec('Literature Review', 'What the field has found, grouped by theme or debate, and the gap your work fills.'), 'paper', 'here'],
+  ['limitations', 'Limitations', 'body', sec('Limitations', 'What this study can’t show, and why: sample, sources, method, time.'), 'paper', 'here'],
+  ['data-availability', 'Data availability statement', 'body', sec('Data Availability', 'Where the data and materials can be found (a repository and identifier), or why they can’t be shared.'), 'paper', 'here'],
+  ['ethics', 'Ethics statement', 'body', sec('Ethics', 'Approval from an ethics board (name and number), and how consent was obtained.'), 'paper', 'here'],
+  ['contributions', 'Author contributions', 'body', sec('Author Contributions', 'Who did what: conceptualization, research, analysis, writing, review and editing.'), 'paper', 'here'],
+  ['bluf', 'Bottom line up front', 'body', sec('Bottom Line Up Front', 'The conclusion and what to do about it, in two or three sentences.'), 'report', 'here'],
+  ['exec-summary', 'Executive Summary', 'front', '<p>The whole report on one page: the problem, what you found, and what you recommend. Written last, read first.</p>', 'report'],
+  ['key-findings', 'Key findings', 'body', '<h2>Key Findings</h2><ol><li>The most important finding, stated plainly.</li><li>…</li><li>…</li></ol>', 'report', 'here'],
+  ['scope', 'Scope and purpose', 'body', sec('Scope and Purpose', 'What this covers and what it doesn’t, who it is for, and the question it answers.'), 'report', 'here'],
+  ['methodology', 'Methodology', 'body', sec('Methodology', 'How the evidence was gathered and weighed: sources, dates, methods, and how confident you can be.'), 'report', 'here'],
+  ['implications', 'Implications', 'body', sec('Implications', 'What the findings mean for the reader: risks, opportunities, what changes.'), 'report', 'here'],
+  ['recommendations', 'Recommendations', 'body', '<h2>Recommendations</h2><ol><li><b>Who should do what.</b> Why, and by when.</li><li>…</li></ol>', 'report', 'here'],
+  ['report-limits', 'Limitations', 'body', sec('Limitations', 'What this report can’t show, gaps in the evidence, and what would change the assessment.'), 'report', 'here'],
+  ['about-org', 'About the Organization', 'back', '<p>Who published this, what you do, how you are funded, and how to reach you.</p>', 'report'],
 ];
+const tplGroup = x => x[4] || x[2];
 function openTemplates() {
-  $('#tplList').innerHTML = TEMPLATES.map(([k, t, r]) => `<button class="tpl" data-t="${k}"><b>${t}</b><span>${r === 'front' ? 'Front matter' : r === 'back' ? 'Back matter' : 'Chapter'}</span></button>`).join('') +
-    `<button class="tpl" data-t="__chron"><b>Chronology</b><span>Built from your dated notes</span></button><button class="tpl" data-t="__annot"><b>Annotated bibliography</b><span>Sources with your annotations</span></button><button class="tpl" data-t="__litrev"><b>Literature review</b><span>Drafted from your literature grid</span></button>`;
+  const special = { body: [['__screenplay', 'Screenplay', 'Scenes, characters and dialogue']], front: [['__chron', 'Chronology', 'Built from your dated notes']], back: [['__annot', 'Annotated bibliography', 'Sources with your annotations']], paper: [['__litrev', 'Literature review', 'Drafted from your literature grid'], ['__paper', 'Title page details', 'Affiliation, author note, running head'], ['__abstract', 'Abstract and keywords', 'For this document']] };
+  $('#tplList').innerHTML = TPL_GROUPS.map(([g, h, sub]) => {
+    const items = TEMPLATES.filter(x => tplGroup(x) === g).map(([k, t, , , , how]) => `<button class="tpl" data-t="${k}"><b>${esc(t)}</b><span>${how === 'here' ? 'At the cursor' : g === 'paper' || g === 'report' ? 'A new document' : esc(sub)}</span></button>`)
+      .concat((special[g] || []).map(([k, t, d]) => `<button class="tpl" data-t="${k}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`));
+    return items.length ? `<h4 class="tpl-h">${esc(h)}</h4><div class="tpl-grid">${items.join('')}</div>` : '';
+  }).join('');
   $('#tplDlg').showModal();
 }
 $('#tplList').addEventListener('click', e => {
@@ -4876,11 +4955,15 @@ $('#tplList').addEventListener('click', e => {
   if (b.dataset.t === '__chron') { chronologyDoc(); return; }
   if (b.dataset.t === '__annot') { annotatedBibliography(); return; }
   if (b.dataset.t === '__litrev') { lgReview(); return; }
-  const [k, t, role, html] = TEMPLATES.find(x => x[0] === b.dataset.t);
+  if (b.dataset.t === '__paper') { openPaper(); return; }
+  if (b.dataset.t === '__screenplay') { const d = newScreenplay(); addDoc(d); renderDocList(); openDoc(d.id); return; }
+  if (b.dataset.t === '__abstract') { openAbstract(); return; }
+  const [k, t, role, html, , how] = TEMPLATES.find(x => x[0] === b.dataset.t);
+  if (how === 'here') { insertBlocksAtCursor(html); toast(`${t} added at the cursor.`); return; }
   const d = newDoc(t, html); d.role = role; d.template = k; addDoc(d); d.role = role; renderDocList(); toast(`${t} added as ${role === 'body' ? 'a chapter' : role + ' matter'}. Manuscript compile puts it in the right place.`);
 });
 $('#tplClose').addEventListener('click', () => $('#tplDlg').close());
-$('#btnTemplates').addEventListener('click', openTemplates);
+$('#btnTemplates').addEventListener('click', () => { saveSelectionNow(); openTemplates(); });
 async function annotatedBibliography() {
   syncEditor();
   const cited = new Set(); P.docs.forEach(d => { for (const m of d.html.matchAll(/&quot;id&quot;:&quot;([^&]+)&quot;/g)) cited.add(m[1]); });
@@ -6714,6 +6797,14 @@ const PLAN_TEMPLATES = {
   'Nonfiction book': ['section:Introduction', 'section:Part I', ['section:Chapter 1', 'section:Chapter 2', 'section:Chapter 3'], 'section:Part II', ['section:Chapter 4', 'section:Chapter 5', 'section:Chapter 6'], 'section:Conclusion'],
   'Literature review': ['section:Introduction — the question and why it matters', ['section:Scope and search: databases, terms, what you included and left out'], 'section:Theme 1', ['claim:What the sources agree on', 'counter:Where they disagree, and why', 'evidence:Key studies'], 'section:Theme 2', ['claim:What the sources agree on', 'counter:Where they disagree, and why', 'evidence:Key studies'], 'section:Theme 3', ['claim:What the sources agree on', 'evidence:Key studies'], 'section:Gaps and open questions', ['question:What has nobody examined?'], 'section:What this review sets up — your question'],
   'Book proposal': ['section:Overview — the book in two pages', 'section:Audience', 'section:Comparable titles', 'section:About the author', 'section:Marketing and platform', 'section:Chapter-by-chapter outline', 'section:Sample chapter'],
+  'Journal article (IMRaD)': ['section:Title, abstract and keywords', 'section:Introduction', ['question:Research question or hypothesis', 'evidence:What is already known', 'idea:The gap this fills'], 'section:Method', ['section:Participants or materials', 'section:Procedure', 'section:Analysis'], 'section:Results', 'section:Discussion', ['claim:The main finding and what it means', 'counter:Limitations', 'idea:Future work'], 'section:Conclusion'],
+  'Thesis chapter': ['section:Chapter introduction — the question and the argument', 'section:Context and literature', 'claim:Argument, part 1', ['evidence:Evidence'], 'claim:Argument, part 2', ['evidence:Evidence'], 'counter:Objections and other readings', 'section:Chapter conclusion — what it adds, and the bridge to the next'],
+  'Grant proposal': ['section:Summary', 'section:Need — the problem and who it affects', 'section:Goals and objectives', 'section:Approach and methods', 'section:Timeline and milestones', 'section:Evaluation — how you’ll know it worked', 'section:Budget and justification', 'section:Team and qualifications', 'section:Sustainability — what happens after the grant'],
+  'Screenplay (documentary or drama)': ['section:Logline', 'section:Act one — setup', ['section:Opening image', 'section:Inciting incident'], 'section:Act two — confrontation', ['section:Midpoint', 'section:Low point'], 'section:Act three — resolution', ['section:Climax', 'section:Final image']],
+  'Podcast episode': ['section:Cold open', 'section:Intro and theme', 'section:Segment 1', ['evidence:Clip or interview'], 'section:Ad break', 'section:Segment 2', ['evidence:Clip or interview'], 'section:Wrap-up and what’s next', 'section:Credits and sources'],
+  'Memoir / personal essay': ['section:Opening scene', 'section:What was at stake', 'section:Backstory', 'section:Scenes of change', ['section:Scene', 'section:Scene'], 'section:Reflection — what you understand now', 'section:Closing image'],
+  'How-to guide': ['section:Who this is for, and what they’ll be able to do', 'section:What you need', 'section:Steps', ['section:Step 1', 'section:Step 2', 'section:Step 3'], 'section:Troubleshooting', 'section:Next steps'],
+  'Book review': ['section:The book in a sentence, and the verdict', 'section:What the author argues', 'evidence:How they make the case', 'claim:What works', 'counter:What doesn’t', 'section:Who should read it'],
 };
 function plApplyTemplate(name, parent) {
   const walk = (list, pid) => { let last = null; list.forEach(x => { if (Array.isArray(x)) { if (last) walk(x, last.id); return; } const [type, title] = x.split(/:(.+)/); last = plNewItem(pid, last ? last.id : (plKids(pid).slice(-1)[0] || {}).id || null, { type, title }); }); };
@@ -6875,6 +6966,14 @@ const PKINDS = {
   brief: { label: 'Intelligence brief', blurb: 'Key judgments, analysis, indicators.', tpl: 'Intelligence brief', style: 'osint', target: 2000, days: 7 },
   script: { label: 'Video script', blurb: 'Hook, promise, points, payoff.', tpl: 'Explainer / video script', style: 'osint', target: 2500, days: 7 },
   narrative: { label: 'Literary journalism', blurb: 'Scenes, nut graf, turn, kicker.', tpl: 'Narrative / literary journalism', style: 'chicago-notes-bibliography', target: 8000, days: 60 },
+  paper: { label: 'Journal article or paper', blurb: 'Abstract, method, results, discussion.', tpl: 'Journal article (IMRaD)', style: 'apa', target: 8000, days: 90, titleBlock: true },
+  thesis: { label: 'Thesis chapter', blurb: 'An argued chapter with its literature.', tpl: 'Thesis chapter', style: 'chicago-notes-bibliography', target: 12000, days: 60, titleBlock: true },
+  proposal: { label: 'Grant proposal', blurb: 'Need, approach, budget, evaluation.', tpl: 'Grant proposal', style: 'chicago-author-date', target: 5000, days: 30 },
+  review: { label: 'Book review', blurb: 'The argument, the case, the verdict.', tpl: 'Book review', style: 'chicago-notes-bibliography', target: 1200, days: 14 },
+  memoir: { label: 'Memoir or personal essay', blurb: 'Scenes, then what they meant.', tpl: 'Memoir / personal essay', style: 'chicago-notes-bibliography', target: 5000, days: 45 },
+  guide: { label: 'How-to guide', blurb: 'What you need, the steps, what goes wrong.', tpl: 'How-to guide', style: 'chicago-author-date', target: 4000, days: 21 },
+  podcast: { label: 'Podcast script', blurb: 'Cold open, segments, clips, credits.', tpl: 'Podcast episode', style: 'osint', target: 4000, days: 7 },
+  screenplay: { label: 'Screenplay', blurb: 'Scenes, action and dialogue, in screenplay format.', tpl: 'Screenplay (documentary or drama)', style: 'osint', target: 20000, days: 120 },
   blank: { label: 'Blank', blurb: 'No template; set it up yourself.', tpl: '', style: DEFAULT_STYLE, target: 0, days: 0 },
 };
 const DAY = 864e5;
@@ -7157,7 +7256,7 @@ $('#npOk').addEventListener('click', async () => {
   syncEditor();
   P = blankProject(); P.title = title; LOCK = null; document.body.classList.remove('locked'); pendingHandle = null;
   P.goal = { kind: npKind === 'blank' ? '' : npKind, target: Math.max(0, parseInt($('#npTarget').value.replace(/[^\d]/g, ''), 10) || 0), deadline: $('#npDeadline').value || '', started: todayKey() };
-  const d = newDoc(npKind === 'book' || npKind === 'series' ? 'Notes toward a draft' : title); d.style = $('#npStyle').value; P.docs.push(d);
+  const d = npKind === 'screenplay' ? newScreenplay(title) : newDoc(npKind === 'book' || npKind === 'series' ? 'Notes toward a draft' : title); if (npKind !== 'screenplay') d.style = $('#npStyle').value; if (K.titleBlock) d.meta.showTitleBlock = true; P.docs.push(d);
   if ($('#npPlan').checked && K.tpl && PLAN_TEMPLATES[K.tpl]) plApplyTemplate(K.tpl, '');
   fileHandle = null; dirtyFile = true; dirtySince = Date.now(); lastFileSave = null; lastFileName = ''; srcVersion++; curDocId = d.id;
   if (typeof R !== 'undefined' && R.doc) { try { R.doc.destroy(); } catch (e) {} R.doc = null; showReader(false); }
@@ -10883,6 +10982,10 @@ const WHATS_NEW = {
   '3.0.0-alpha.1': ['This is a test build of Anabasis 3.0. Keep your 2.12 project files, and keep backups of anything you write here.',
     'Projects save as one .anabasis file: the project as a small SQLite database, with a plain Markdown copy of every document inside, so your writing can be read without Anabasis. 2.x .json projects open as before.',
     'Merge another copy of this project (command palette): edit a copy on another device, or send one to a co-author, then bring the two together. If you both rewrote the same sentence, both versions are kept, outlined, so you choose.',
+    'Templates has become a parts library: front matter (foreword, author’s note, dramatis personae, a note on translation), sidebars and case studies inside a chapter, back matter (afterword, appendix, further reading, credits), and sections for papers and reports (BLUF, executive summary, methodology, limitations, data availability and more).',
+    'Paper details in Page setup: affiliation, ORCID, funding, conflicts of interest, correspondence and a running head, in the title block and every export.',
+    'Screenplays: scene headings, action, characters, parentheticals, dialogue and transitions in standard format. Tab changes the element, Enter moves to the next, and Fountain files go in and out. Video and podcast scripts get cues (VO, SOT, B-roll and more) in Insert.',
+    'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
     'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
     'Workspaces: any part full screen with another beside it, smaller (notes large and sources small, sources large and the writing small). And Project home is yours to arrange, with new cards for tasks, pinned notes, a question from Socrates and a quick note.',
@@ -19414,6 +19517,139 @@ async function mergeCopy(f) {
   await ask('Copies merged', lines.join(' '), 'OK');
   return st;
 }
+
+/* ================================================================
+   Screenplays (3.0): scene headings, action, character, parenthetical, dialogue, transition and shot,
+   each a paragraph with its own class; Tab changes the element and Enter moves on to the next one,
+   as in screenwriting programs. Fountain (fountain.io), the plain-text screenplay format, in and out.
+   ================================================================ */
+const SP_EL = [['scene', 'Scene heading'], ['action', 'Action'], ['char', 'Character'], ['paren', 'Parenthetical'], ['dial', 'Dialogue'], ['trans', 'Transition'], ['shot', 'Shot']];
+const SP_TAB = ['action', 'char', 'dial', 'paren', 'trans', 'scene', 'shot'];
+const SP_NEXT = { scene: 'action', action: 'action', char: 'dial', paren: 'dial', dial: 'action', trans: 'scene', shot: 'action' };
+const spKind = p => ((/(?:^|\s)sp-(\w+)/.exec(p && p.className || '') || [])[1]) || 'action';
+const isScreenplay = () => { if (!P || !P.docs) return false; const d = curDoc(); return !!d && d.form === 'screenplay'; }; // no project while a locked one waits for its password
+function spSet(p, k) { if (!p || p.nodeName !== 'P') return; [...p.classList].filter(c => c.startsWith('sp-')).forEach(c => p.classList.remove(c)); p.classList.add('sp-' + k); spShow(); }
+function spBlock() { const s = getSelection(); if (!s.rangeCount) return null; let n = s.anchorNode; while (n && n.parentNode !== editor) n = n.parentNode; return n && n.nodeType === 1 && n.nodeName === 'P' ? n : null; }
+function spShow() { const sel = $('#spEl'); if (!sel) return; sel.classList.toggle('hidden', !isScreenplay()); if (isScreenplay()) { const b = spBlock(); if (b) sel.value = spKind(b); } }
+// the margins of a screenplay page in Word, in twentieths of a point (1 inch = 1440), from a 1.5-inch left margin
+const SP_DOCX = {
+  scene: () => ({ spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
+  action: () => ({ spacing: { before: 240, after: 0, line: 240 } }),
+  char: () => ({ indent: { left: 3168 }, spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
+  paren: () => ({ indent: { left: 2304, right: 2880 }, spacing: { before: 0, after: 0, line: 240 }, keepNext: true }),
+  dial: () => ({ indent: { left: 1440, right: 2160 }, spacing: { before: 0, after: 0, line: 240 } }),
+  trans: () => ({ alignment: docx.AlignmentType.RIGHT, spacing: { before: 240, after: 0, line: 240 } }),
+  shot: () => ({ spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
+};
+function spUpper(el) { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) n.data = n.data.toUpperCase(); }
+function spExportPrep(root) {
+  $$('p.sp-scene, p.sp-char, p.sp-trans, p.sp-shot', root).forEach(spUpper);
+  $$('p.sp-paren', root).forEach(p => { const t = p.textContent.trim(); if (t && !/^\(/.test(t)) p.insertBefore(document.createTextNode('('), p.firstChild); if (t && !/\)$/.test(t)) p.append(')'); });
+}
+editor.addEventListener('keydown', e => {
+  if (!isScreenplay() || e.isComposing) return;
+  const b = spBlock(); if (!b) return;
+  if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    const i = SP_TAB.indexOf(spKind(b)); spSet(b, SP_TAB[(i + (e.shiftKey ? SP_TAB.length - 1 : 1)) % SP_TAB.length]); onEdit(); return;
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    const k = spKind(b), empty = !b.textContent.trim();
+    if (empty && k !== 'action') { e.preventDefault(); e.stopImmediatePropagation(); spSet(b, 'action'); onEdit(); return; } // Enter on an empty element turns it back into action
+    setTimeout(() => { const nb = spBlock(); if (nb && nb !== b) { spSet(nb, SP_NEXT[k] || 'action'); onEdit(); } }, 0);
+  }
+}, true);
+editor.addEventListener('input', () => {
+  if (!isScreenplay()) return;
+  const b = spBlock(); if (!b) return;
+  const t = b.textContent.trim(), k = spKind(b);
+  if (!/(^|\s)sp-/.test(b.className)) spSet(b, 'action');
+  if (k !== 'scene' && /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i.test(t)) spSet(b, 'scene');
+  else if (k === 'action' && t.length > 3 && /^[A-Z0-9 .'’-]+TO:$/.test(t)) spSet(b, 'trans');
+});
+document.addEventListener('selectionchange', () => { if (isScreenplay()) spShow(); });
+$('#spEl').addEventListener('change', e => { const b = spBlock() || (savedRange && (() => { let n = savedRange.startContainer; while (n && n.parentNode !== editor) n = n.parentNode; return n; })()); if (b) { spSet(b, e.target.value); onEdit(); } editor.focus(); });
+$('#spEl').addEventListener('mousedown', () => saveSelectionNow());
+function newScreenplay(title = 'Screenplay') {
+  const d = newDoc(title, '<p class="sp-trans">FADE IN:</p><p class="sp-scene">INT. A ROOM - DAY</p><p class="sp-action">Describe what we see.</p><p class="sp-char">NAME</p><p class="sp-dial">What they say.</p>');
+  d.form = 'screenplay'; d.style = 'osint'; Object.assign(d.layout, { font: 'courier', size: '12', spacing: '1.25', indent: false, bib: 'none', pageNums: true }); return d;
+}
+/* Fountain out */
+function toFountain(doc) {
+  const box = document.createElement('div'); box.innerHTML = stripCp(doc.html);
+  const inl = el => { let o = ''; el.childNodes.forEach(n => { if (n.nodeType === 3) o += n.data; else if (n.nodeType === 1) { const t = inl(n); o += /^(B|STRONG)$/.test(n.nodeName) ? `**${t}**` : /^(I|EM)$/.test(n.nodeName) ? `*${t}*` : n.nodeName === 'U' ? `_${t}_` : n.nodeName === 'BR' ? '\n' : t; } }); return o; };
+  const m = doc.meta || {}, head = [['Title', doc.title], ['Credit', m.author ? 'Written by' : ''], ['Author', m.author], ['Draft date', m.date]].filter(x => x[1]).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const out = []; let prev = '';
+  [...box.children].forEach(el => {
+    const k = el.nodeName === 'P' ? spKind(el) : el.nodeName === 'HR' ? 'break' : 'action', t = inl(el).trim();
+    if (!t && k !== 'break') return;
+    const tight = (k === 'dial' || k === 'paren') && (prev === 'char' || prev === 'paren' || prev === 'dial');
+    let line;
+    if (k === 'scene') line = /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i.test(t) ? t.toUpperCase() : '.' + t.toUpperCase();
+    else if (k === 'char') line = /[a-z]/.test(t.replace(/\(.*\)/, '')) ? '@' + t : t.toUpperCase();
+    else if (k === 'paren') line = /^\(.*\)$/.test(t) ? t : `(${t.replace(/^\(|\)$/g, '')})`;
+    else if (k === 'trans') line = /^[A-Z0-9 .'’-]+TO:$|^(FADE (IN|OUT)|FADE TO BLACK|CUT TO BLACK)[:.]?$/.test(t.toUpperCase()) ? t.toUpperCase() : '> ' + t.toUpperCase();
+    else if (k === 'shot') line = t.toUpperCase();
+    else if (k === 'break') line = '===';
+    else if (el.style && el.style.textAlign === 'center') line = `> ${t} <`;
+    else line = (/^[A-Z0-9 .'’-]+$/.test(t) && /[A-Z]/.test(t) ? '!' : '') + t; // action in capitals would read as a character
+    out.push((tight ? '' : '\n') + line); prev = k;
+  });
+  return (head ? head + '\n\n' : '') + out.join('\n').replace(/^\n+/, '') + '\n';
+}
+/* Fountain in: the parts a screenplay needs; notes, boneyard, sections and synopses left out */
+function fromFountain(text) {
+  let src = String(text || '').replace(/\r\n?/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\[\[[\s\S]*?\]\]/g, '');
+  const meta = {};
+  const tp = /^((?:[A-Za-z][A-Za-z ]*:[^\n]*\n(?:[ \t]+[^\n]*\n)*)+)\n/.exec(src.trimStart() + '\n');
+  if (tp && /^(title|credit|author|authors|source|draft date|contact)\s*:/im.test(tp[1])) {
+    tp[1].split(/\n(?=[A-Za-z][A-Za-z ]*:)/).forEach(l => { const m = /^([^:]+):\s*([\s\S]*)$/.exec(l.trim()); if (m) meta[m[1].toLowerCase()] = m[2].split('\n').map(x => x.trim()).filter(Boolean).join(' '); });
+    src = src.trimStart().slice(tp[0].length);
+  }
+  const em = s => esc(s).replace(/\*\*\*(.+?)\*\*\*/g, '<b><i>$1</i></b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').replace(/_(.+?)_/g, '<u>$1</u>');
+  const P = (k, t) => `<p class="sp-${k}">${em(t)}</p>`, html = [];
+  const blocks = src.split(/\n{2,}/);
+  blocks.forEach(blk => {
+    const lines = blk.split('\n').filter(l => l.trim() !== '' || false); if (!lines.length) return;
+    const first = lines[0].trim();
+    if (/^(#|=(?!==))/.test(first)) return;                       // sections and synopses: for the writer, not the page
+    if (/^={3,}$/.test(first)) { html.push('<hr>'); return; }     // page break
+    if (lines.length === 1 && (/^\.(?!\.)/.test(first) || /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i.test(first))) { html.push(P('scene', first.replace(/^\./, '').replace(/\s*#[^#]+#\s*$/, ''))); return; }
+    if (lines.length === 1 && /^>.*<$/.test(first)) { html.push(`<p class="sp-action" style="text-align: center;">${em(first.slice(1, -1).trim())}</p>`); return; }
+    if (lines.length === 1 && (/^>/.test(first) || /^[A-Z0-9 .'’-]+TO:$/.test(first) || /^(FADE (IN|OUT)|FADE TO BLACK|CUT TO BLACK)[:.]?$/.test(first))) { html.push(P('trans', first.replace(/^>\s*/, ''))); return; }
+    const isChar = /^@/.test(first) || (lines.length > 1 && /^[^a-z!]*[A-Z][^a-z]*$/.test(first.replace(/\(.*?\)/g, '')) && !/^!/.test(first));
+    if (isChar) {
+      html.push(P('char', first.replace(/^@/, '').replace(/\s*\^$/, '')));
+      lines.slice(1).forEach(l => { const t = l.trim(); html.push(P(/^\(.*\)$/.test(t) ? 'paren' : 'dial', t)); });
+      return;
+    }
+    lines.forEach(l => { const t = l.replace(/^!/, ''); if (t.trim()) html.push(P('action', t.trim())); });
+  });
+  return { title: meta.title || '', author: meta.author || meta.authors || '', date: meta['draft date'] || '', html: html.join('') };
+}
+async function importFountain() {
+  const f = await pickFile('.fountain,.spmd,.txt'); if (!f) return;
+  if (f.size > 5e6) { toast('That file is too large for a screenplay.'); return; }
+  const r = fromFountain(await f.text());
+  if (!r.html) { toast('No screenplay found in that file.'); return; }
+  const d = newScreenplay(r.title || f.name.replace(/\.(fountain|spmd|txt)$/i, '')); d.html = scrubHTML(r.html); d.meta.author = r.author; d.meta.date = r.date; d.meta.showTitleBlock = !!(r.author || r.date);
+  addDoc(d); renderDocList(); openDoc(d.id); toast(`Screenplay imported: ${$$('p.sp-scene', editor).length} scenes.`);
+}
+function exportFountain(doc = curDoc()) {
+  if (!doc) return; if (doc.id === curDocId) syncEditor();
+  download(fileSafe(doc.title) + '.fountain', toFountain(doc), 'text/plain;charset=utf-8');
+}
+/* cues for video and podcast scripts: a bold label, then what's said or shown */
+const SCRIPT_CUES = [['VO', 'Voice-over'], ['SOT', 'Sound on tape'], ['B-ROLL', 'B-roll'], ['GFX', 'Graphic'], ['LOWER THIRD', 'Lower third'], ['ON SCREEN', 'On-screen text'], ['MUSIC', 'Music'], ['SFX', 'Sound effect'], ['HOST', 'Host'], ['GUEST', 'Guest'], ['AD BREAK', 'Ad break'], ['SCENE', 'Scene']];
+function insertCue(label) { insertBlocksAtCursor(`<p><b>${esc(label)}:</b> </p>`); }
+COMMANDS.push(
+  ['New screenplay document', () => { const d = newScreenplay(); addDoc(d); renderDocList(); openDoc(d.id); toast('Screenplay: Tab changes the element, Enter moves to the next. Type INT. or EXT. to start a scene.'); }],
+  ['Import a Fountain screenplay (.fountain)…', () => importFountain()],
+  ['Export this screenplay as Fountain (.fountain)', () => exportFountain()],
+  ...SCRIPT_CUES.map(([k, l]) => [`Script cue: ${k} (${l})`, () => { saveSelectionNow(); insertCue(k); }]),
+);
+INSERT_ITEMS.push(['Script cues', SCRIPT_CUES.slice(0, 8).map(([k, l]) => ['cue-' + k, `${l} (${k})`, '<path d="M5 6h14M5 12h9M5 18h12"/>'])]);
+SCRIPT_CUES.forEach(([k]) => { INSERT_EXTRA['cue-' + k] = () => insertCue(k); });
 
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {
