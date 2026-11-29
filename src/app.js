@@ -111,7 +111,7 @@ let noteTagFilter = null;
 let homeOn = false;      // project home dashboard showing
 
 function blankProject() {
-  return { app: 'Anabasis', format: FORMAT, id: uid('p'), title: 'Untitled project', created: nowISO(), modified: nowISO(), parts: [], piles: [], docs: [], notes: [], sources: [], entities: [], threads: [], claims: [], reviewKeys: [], journal: { design: {}, hypotheses: [], log: [], searches: [], known: [] }, events: [], scratch: '', trash: [], datasets: [], dashboards: [], stats: { days: {}, base: {} }, indexTerms: [], indexOpts: { names: false }, plan: { items: [], hoist: '' }, goal: { kind: '', target: 0, deadline: '', started: '' }, assets: {} };
+  return { app: 'Anabasis', format: FORMAT, id: uid('p'), title: 'Untitled project', created: nowISO(), modified: nowISO(), parts: [], piles: [], docs: [], notes: [], sources: [], entities: [], threads: [], claims: [], reviewKeys: [], journal: { design: {}, hypotheses: [], log: [], searches: [], known: [], plain: [] }, events: [], scratch: '', trash: [], datasets: [], dashboards: [], stats: { days: {}, base: {} }, indexTerms: [], indexOpts: { names: false }, plan: { items: [], hoist: '' }, goal: { kind: '', target: 0, deadline: '', started: '' }, assets: {} };
 }
 function newDoc(title = 'Untitled document', html = '<p><br></p>') {
   return { id: uid('d'), title, html, style: DEFAULT_STYLE, created: nowISO(), modified: nowISO(), partId: '', order: 0, target: 0,
@@ -211,6 +211,9 @@ function normalize(p) {
       known: arr(J.known).filter(k => k && typeof k === 'object').slice(0, 5000).map(k => ({ id: String(k.id || uid('k')), text: rstr(k.text).slice(0, 4000), how: rstr(k.how).slice(0, 4000), state: Object.prototype.hasOwnProperty.call(K_ST, k.state) ? k.state : 'unknown',
         history: (Array.isArray(k.history) ? k.history : []).filter(x => x && typeof x === 'object').slice(-200).map(x => ({ at: rstr(x.at) || nowISO(), from: Object.prototype.hasOwnProperty.call(K_ST, x.from) ? x.from : 'unknown', to: Object.prototype.hasOwnProperty.call(K_ST, x.to) ? x.to : 'unknown', note: rstr(x.note).slice(0, 2000) })),
         created: rstr(k.created) || nowISO(), modified: rstr(k.modified) || nowISO() })),
+      plain: arr(J.plain).filter(x => x && typeof x === 'object').slice(0, 2000).map(x => ({ id: String(x.id || uid('fx')), idea: rstr(x.idea).slice(0, 300), text: rstr(x.text).slice(0, 20000), stuck: rstr(x.stuck).slice(0, 4000),
+        tries: (Array.isArray(x.tries) ? x.tries : []).filter(t => t && typeof t === 'object').slice(-50).map(t => ({ at: rstr(t.at) || nowISO(), text: rstr(t.text).slice(0, 20000), grade: Math.max(0, Math.min(30, +t.grade || 0)), flags: Math.max(0, Math.min(9999, +t.flags | 0)) })),
+        created: rstr(x.created) || nowISO(), modified: rstr(x.modified) || nowISO() })),
       searches: arr(J.searches).map(x => ({ id: String(x.id), date: dayOk(x.date) || todayISOof(x.created), where: rstr(x.where), terms: rstr(x.terms), filters: rstr(x.filters), results: num(x.results), kept: num(x.kept), notes: rstr(x.notes), created: rstr(x.created) || nowISO() })),
     };
     { const c = J.checks; out.journal.checks = c && typeof c === 'object' && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [asStr(k), Object.fromEntries(Object.entries(v).map(([i, d]) => [asStr(i), asStr(d)]))])) : {}; }
@@ -13893,13 +13896,13 @@ function deskJournal() {
   const J = jr(), sec = PREFS.jSec || 'design';
   const hs = J.hypotheses, counts = Object.keys(H_ST).map(k => [k, hs.filter(h => h.status === k).length]).filter(x => x[1]);
   const nOpen = J.log.filter(e => e.kind === 'next' && !e.done).length;
-  const nav = [['week', 'This week', nOpen ? nOpen + ' to do' : ''], ['design', 'Research design', ''], ['hyp', 'Hypotheses', hs.length || ''], ['known', 'Known and unknown', (J.known || []).length || ''], ['log', 'Log', J.log.length || ''], ['search', 'Searches', J.searches.length || ''], ['guide', 'Research guide', gdChecksLeft() || ''], ['trans', 'Translation', (P.journal.trans && P.journal.trans.glossary.length) || '']];
+  const nav = [['week', 'This week', nOpen ? nOpen + ' to do' : ''], ['design', 'Research design', ''], ['hyp', 'Hypotheses', hs.length || ''], ['known', 'Known and unknown', (J.known || []).length || ''], ['plain', 'Explain it plainly', (J.plain || []).length || ''], ['log', 'Log', J.log.length || ''], ['search', 'Searches', J.searches.length || ''], ['guide', 'Research guide', gdChecksLeft() || ''], ['trans', 'Translation', (P.journal.trans && P.journal.trans.glossary.length) || '']];
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => journalDoc('memo'))}" title="A document summing up the research so far">Research memo</button><button data-j="${DJ(() => journalDoc('appendix'))}" title="Methods, sources, searches and limitations, as back matter">Methods appendix</button>`;
   const side = `<aside class="desk-side j-side"><button class="primary j-today" data-j="${DJ(() => jSection('log', true))}">＋ Today’s entry</button>
     <ul class="desk-list" role="tablist" aria-label="Journal sections">${nav.map(([k, l, n]) => `<li role="tab" aria-selected="${k === sec}" class="${k === sec ? 'on' : ''}" data-j="${DJ(() => jSection(k))}"><span class="t">${l}</span><em>${n}</em></li>`).join('')}</ul>
     ${hs.length ? `<p class="small muted j-sum">${counts.map(([k, n]) => `<span class="h-chip h-${k}">${n} ${H_ST[k].toLowerCase()}</span>`).join(' ')}</p>` : ''}
     ${J.log.length ? `<p class="small muted">Last entry ${esc(relDay(J.log.reduce((a, e) => (e.date > a ? e.date : a), '')))}</p>` : ''}</aside>`;
-  const main = { week: jWeek, design: jDesign, hyp: jHyps, known: jKnown, log: jLogView, search: jSearches, guide: jGuide, trans: jTrans }[sec] || jDesign;
+  const main = { week: jWeek, design: jDesign, hyp: jHyps, known: jKnown, plain: jPlain, log: jLogView, search: jSearches, guide: jGuide, trans: jTrans }[sec] || jDesign;
   $('#deskBody').innerHTML = `<div class="desk-split">${side}<div class="desk-main j-main">${main()}</div></div>`;
   jWire(sec); if (sec === 'trans') trWire();
 }
@@ -14111,6 +14114,83 @@ function kWire(B) {
     }));
   });
 }
+/* ---------- Explain it plainly (3.0): the Feynman test. Explain an idea as if to a bright twelve-year-old; where you
+   reach for jargon or get stuck is where your understanding runs out. The check is counting, not judgment: long
+   words, long sentences, academic stock phrases and the project's own acronyms, plus a reading grade. ---------- */
+const FX_JARGON = ['paradigm', 'discourse', 'hegemony', 'hegemonic', 'operationalize', 'operationalise', 'leverage', 'synergy', 'nexus', 'multifaceted', 'problematize', 'problematise', 'interrogate', 'heuristic', 'praxis', 'ontological', 'epistemological', 'epistemic', 'salient', 'salience', 'instantiate', 'reify', 'dialectic', 'dialectical', 'framework', 'modality', 'modalities', 'stakeholder', 'stakeholders', 'utilize', 'utilise', 'facilitate', 'paradigmatic', 'normative', 'exogenous', 'endogenous', 'asymmetric', 'asymmetrical', 'kinetic', 'granular', 'actionable', 'optimize', 'robust', 'holistic', 'ecosystem', 'agency', 'positionality', 'liminal', 'hermeneutic', 'teleological', 'contingent', 'contingency', 'securitize', 'securitization', 'multipolar', 'bandwagoning', 'deterrence', 'escalatory'];
+const fxSyl = w => { w = w.toLowerCase().replace(/[^a-z]/g, ''); if (!w) return 0; if (w.length <= 3) return 1; w = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, ''); const m = w.match(/[aeiouy]{1,2}/g); return Math.max(1, m ? m.length : 1); };
+function fxCheck(text) {
+  const t = String(text || '').trim(); if (!t) return { words: 0, sents: 0, grade: 0, flags: [] };
+  const sents = t.split(/(?<=[.!?])\s+|\n+/).map(x => x.trim()).filter(x => /[A-Za-z]/.test(x));
+  const words = t.match(/[A-Za-z][A-Za-z'’-]*/g) || [], syl = words.reduce((a, w) => a + fxSyl(w), 0);
+  const grade = words.length ? Math.max(0, 0.39 * (words.length / Math.max(1, sents.length)) + 11.8 * (syl / words.length) - 15.59) : 0;
+  const acr = new Set((P.acronyms || []).map(a => String(a.short || a.abbr || a.term || '').toLowerCase()).filter(Boolean));
+  const seen = new Set(), flags = [];
+  words.forEach(w => {
+    const lw = w.toLowerCase().replace(/[’']s$/, ''), key = lw; if (seen.has(key)) return;
+    if (FX_JARGON.includes(lw)) { seen.add(key); flags.push({ kind: 'jargon', w, tip: 'a word specialists use; say what it means instead' }); }
+    else if (/^[A-Z]{2,}s?$/.test(w) || acr.has(lw)) { seen.add(key); flags.push({ kind: 'acronym', w, tip: 'an abbreviation; spell out what it stands for, or what it does' }); }
+    else if (fxSyl(w) >= 5 || (fxSyl(w) >= 4 && w.length >= 12)) { seen.add(key); flags.push({ kind: 'long', w, tip: 'a long word; is there a shorter one?' }); }
+  });
+  sents.forEach(x => { const n = (x.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length; if (n > 25) flags.push({ kind: 'sentence', w: x.slice(0, 60) + (x.length > 60 ? '…' : ''), tip: `${n} words` }); });
+  return { words: words.length, sents: sents.length, grade: Math.round(grade * 10) / 10, flags };
+}
+const FX_KINDS = [['jargon', 'Specialists’ words:', 'Say what each means instead.'], ['acronym', 'Abbreviations:', 'Spell them out, or say what they do.'], ['long', 'Long words:', 'Is there a shorter one?'], ['sentence', 'Long sentences:', 'Try two.']];
+const fxGrade = g => g <= 0 ? '' : g < 7 ? 'easy for a twelve-year-old' : g < 10 ? 'plain' : g < 13 ? 'a high-school reader' : 'hard going: a specialist’s explanation';
+function fxAdd(idea = '') { const x = { id: uid('fx'), idea, text: '', stuck: '', tries: [], created: nowISO(), modified: nowISO() }; (jr().plain = jr().plain || []).push(x); markDirty(); return x; }
+function fxFlagsHTML(c) {
+  if (!c.words) return '<p class="small muted fx-none">Write your explanation, and the check appears here.</p>';
+  const g = fxGrade(c.grade);
+  return `<p class="small fx-sum"><b>${nf(c.words)} words</b> in ${c.sents} sentence${c.sents === 1 ? '' : 's'} · reading grade ${c.grade}${g ? ` (${g})` : ''} · ${c.flags.length ? `${c.flags.length} thing${c.flags.length === 1 ? '' : 's'} to look at` : 'nothing flagged'}</p>`
+    + (c.flags.length ? `<ul class="fx-flags small">${FX_KINDS.map(([k, head, tip]) => { const fs = c.flags.filter(f => f.kind === k); return fs.length ? `<li class="fx-${k}"><span class="fx-k">${head}</span> ${k === 'sentence' ? fs.map(f => `<b>“${esc(f.w)}”</b> (${esc(f.tip)})`).join('; ') : fs.slice(0, 30).map(f => `<b>${esc(f.w)}</b>`).join(', ')}. <span class="muted">${tip}</span></li>` : ''; }).join('')}</ul>` : '');
+}
+function jPlain() {
+  const X = jr().plain || [];
+  const card = x => { const c = fxCheck(x.text); return `<article class="h-card fx-card" data-fx="${esc(x.id)}">
+      <header><input data-ff="idea" value="${esc(x.idea)}" placeholder="The idea, term or argument" aria-label="The idea"></header>
+      <label class="small muted" for="fxt-${esc(x.id)}">Explain it as if to a bright twelve-year-old</label>
+      <textarea id="fxt-${esc(x.id)}" data-ff="text" rows="4" placeholder="No jargon, no shortcuts. If you need a term, say what it means.">${esc(x.text)}</textarea>
+      <div class="fx-check" aria-live="polite">${fxFlagsHTML(c)}</div>
+      <label class="small muted" for="fxs-${esc(x.id)}">Where I got stuck, or had to wave my hands</label>
+      <textarea id="fxs-${esc(x.id)}" data-ff="stuck" rows="1" placeholder="The part you couldn’t explain simply: that’s a gap to fill.">${esc(x.stuck)}</textarea>
+      ${x.tries.length ? `<details class="h-hist"><summary class="small">Earlier attempts (${x.tries.length})</summary><ul class="small">${x.tries.slice().reverse().map(t => `<li><b>${esc(fmtDay(new Date(t.at)))}</b> grade ${t.grade}, ${t.flags} flagged: ${esc(t.text.slice(0, 220))}${t.text.length > 220 ? '…' : ''}</li>`).join('')}</ul></details>` : ''}
+      <footer class="row"><button class="small" data-fxa="gap" title="Adds it under I don’t know yet, in Known and unknown">Make the gap an unknown</button><button class="small" data-fxa="try" title="Keep this version, dated, and start again simpler">Save this attempt</button><span class="spacer"></span><button class="ghost small danger" data-fxa="del">Remove</button></footer>
+    </article>`; };
+  return `<div class="j-head"><h5>Explain it plainly</h5><button data-j="${DJ(() => plainDoc())}" ${X.some(x => x.text) ? '' : 'disabled'} title="A document of your plain explanations">As a document</button></div>
+    <p class="small muted">The Feynman test: explain an idea in plain words, as if to a bright twelve-year-old. Where you reach for jargon or get stuck is where your understanding runs out. Note the gap, go back to the sources, and try again. Each saved attempt is dated, so you can see it get simpler.</p>
+    <div class="row k-quick"><input id="fxQuick" placeholder="An idea to explain: a term, a mechanism, your main argument" aria-label="An idea to explain"><button class="primary" id="fxQuickGo">Start</button></div>
+    ${X.length ? `<div class="fx-list">${X.slice().reverse().map(card).join('')}</div>` : '<div class="desk-empty"><p><b>Can you explain it simply?</b></p><p>Pick the idea your piece depends on most and write it out plainly. The check counts long words, long sentences, specialists’ words and abbreviations, and gives a reading grade. It doesn’t judge whether you’re right; that’s your part.</p></div>'}`;
+}
+function fxWire(B) {
+  const go = () => { const t = $('#fxQuick').value.trim(); fxAdd(t); renderDesk(); setTimeout(() => $('#deskBody .fx-card textarea[data-ff=text]')?.focus(), 30); };
+  $('#fxQuickGo')?.addEventListener('click', go);
+  $('#fxQuick')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  $$('.fx-card', B).forEach(card => {
+    const x = (jr().plain || []).find(y => y.id === card.dataset.fx); if (!x) return;
+    $$('[data-ff]', card).forEach(f => {
+      f.addEventListener('input', () => { x[f.dataset.ff] = f.value; x.modified = nowISO(); markDirty(); if (f.dataset.ff === 'text') { clearTimeout(f._t); f._t = setTimeout(() => { $('.fx-check', card).innerHTML = fxFlagsHTML(fxCheck(x.text)); }, 250); } });
+      f.addEventListener('change', () => { x[f.dataset.ff] = f.value.trim(); x.modified = nowISO(); markDirty(); });
+    });
+    $$('[data-fxa]', card).forEach(b => b.addEventListener('click', async () => {
+      const a = b.dataset.fxa;
+      if (a === 'gap') {
+        const t = (x.stuck || '').trim(); if (!t) { $('[data-ff=stuck]', card).focus(); toast('Write down where you got stuck first.'); return; }
+        kAdd('unknown', x.idea ? `${x.idea}: ${t}` : t); jLog('auto', `Gap found explaining “${(x.idea || 'an idea').slice(0, 100)}”: ${t.slice(0, 200)}`);
+        x.stuck = ''; markDirty(); renderDesk(); toast('Added to Known and unknown, under I don’t know yet.', { label: 'Show', fn: () => jSection('known') });
+      }
+      if (a === 'try') {
+        if (!x.text.trim()) { toast('Write an explanation first.'); return; }
+        const c = fxCheck(x.text); x.tries.push({ at: nowISO(), text: x.text, grade: c.grade, flags: c.flags.length }); x.modified = nowISO(); markDirty(); renderDesk(); toast('Attempt saved. Try it again, simpler.');
+      }
+      if (a === 'del' && await ask('Remove this explanation?', 'It and its earlier attempts come off the list.', 'Remove')) { jr().plain = jr().plain.filter(y => y !== x); markDirty(); renderDesk(); }
+    }));
+  });
+}
+function plainDoc() {
+  const X = (jr().plain || []).filter(x => x.text.trim());
+  const d = newDoc('In plain words', `<p>As of ${esc(fmtDay(new Date()))}.</p>` + X.map(x => `<h2>${esc(x.idea || 'Untitled')}</h2>${jParas(x.text).map(t => `<p>${esc(t)}</p>`).join('')}${x.stuck ? `<p><i>Still unclear: ${esc(x.stuck)}</i></p>` : ''}`).join(''));
+  addDoc(d); renderDocList(); closeDesk && closeDesk(); openDoc(d.id); toast('A document of your plain explanations.');
+}
 function knownDoc() {
   const K = (jr().known || []).filter(k => k.text), sec = (st, h, lead) => { const ks = K.filter(k => k.state === st); return ks.length ? `<h2>${h}</h2>${lead ? `<p><i>${lead}</i></p>` : ''}<ul>${ks.map(k => `<li>${esc(k.text)}${k.how ? ` <i>(${esc(k.how)})</i>` : ''}</li>`).join('')}</ul>` : ''; };
   const d = newDoc('What we know, and what we don’t', `<p>As of ${esc(fmtDay(new Date()))}.</p>` + sec('know', 'What we know') + sec('think', 'What we believe but haven’t confirmed', 'Assumptions to check.') + sec('unknown', 'What we don’t know yet', 'Gaps, and where the answers might be.') + sec('wrong', 'What turned out to be wrong'));
@@ -14162,6 +14242,7 @@ function jSearches() {
 function jWire(sec) {
   const B = $('#deskBody');
   if (sec === 'known') kWire(B);
+  if (sec === 'plain') fxWire(B);
   $$('[data-qdone]', B).forEach(cb => cb.addEventListener('change', () => { const i = plItem(cb.dataset.qdone); if (!i) return; i.status = cb.checked ? 'answered' : 'open'; jLog('auto', `Question ${cb.checked ? 'answered' : 'reopened'}: “${i.title || 'Untitled'}”`, { links: [{ k: 'q', id: i.id }] }); markDirty(); rmRefresh(); }));
   $$('[data-jd]', B).forEach(t => t.addEventListener('change', () => { jr().design[t.dataset.jd] = t.value; markDirty(); }));
   $('#jTplGo')?.addEventListener('click', () => { const v = $('#jTpl').value; if (v) jApplyTpl(v); else $('#jTpl').focus(); });
@@ -14259,7 +14340,7 @@ function researchLoose() {
 }
 
 COMMANDS.push(
-  ['Journal: today’s entry', () => openJournal('log', true)], ['Journal: known and unknown (what you know, think, and don’t know yet)', () => openJournal('known')], ['Beside the writing: notes', () => splitOpen('notes')], ['Beside the writing: sources', () => splitOpen('sources')], ['Beside the writing: research desk', () => splitOpen('desk')], ['Beside the writing: another document', () => splitOpen('doc')], ['New window: notes', () => popOut('notes')], ['New window: sources', () => popOut('sources')], ['New window: research desk', () => popOut('desk', { dv: deskView })], ['Data and dashboards', () => openDesk('data')], ['Update from data: redraw figures, tables and numbers', () => refreshFromData()], ['Journal: this week (weekly review)', () => openJournal('week')], ['Journal: make a summary of this week', () => weekDoc(0)], ['Journal: research design', () => openJournal('design')], ['Journal: hypotheses', () => openJournal('hyp')], ['Journal: log a search', () => openJournal('search')],
+  ['Journal: today’s entry', () => openJournal('log', true)], ['Journal: known and unknown (what you know, think, and don’t know yet)', () => openJournal('known')], ['Journal: explain it plainly (the Feynman test)', () => openJournal('plain')], ['Beside the writing: notes', () => splitOpen('notes')], ['Beside the writing: sources', () => splitOpen('sources')], ['Beside the writing: research desk', () => splitOpen('desk')], ['Beside the writing: another document', () => splitOpen('doc')], ['New window: notes', () => popOut('notes')], ['New window: sources', () => popOut('sources')], ['New window: research desk', () => popOut('desk', { dv: deskView })], ['Data and dashboards', () => openDesk('data')], ['Update from data: redraw figures, tables and numbers', () => refreshFromData()], ['Journal: this week (weekly review)', () => openJournal('week')], ['Journal: make a summary of this week', () => weekDoc(0)], ['Journal: research design', () => openJournal('design')], ['Journal: hypotheses', () => openJournal('hyp')], ['Journal: log a search', () => openJournal('search')],
   ['Journal: make a research memo', () => journalDoc('memo')], ['Journal: make a methods appendix', () => journalDoc('appendix')],
   ['Open an example project: thesis chapter', () => openStarter('thesis')], ['Open an example project: long-form article', () => openStarter('article')], ['Open an example project: white paper', () => openStarter('whitepaper')],
   ['Open an example project: book proposal', () => openStarter('proposal')], ['Open an example project: investigative piece', () => openStarter('investigation')],
