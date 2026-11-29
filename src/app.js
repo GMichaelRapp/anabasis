@@ -10997,6 +10997,7 @@ const WHATS_NEW = {
     'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
     'Research: the station shows where the research stands, from question to draft, and the next step; Connections draws your notes and sources as a graph of what links to what; and a key to research abbreviations (cf., ibid., s.v., fl. and forty more) says what each means and inserts it.',
     'Note text on a citation can now go before the citation (“On the route, see Xenophon…”) as well as after it.',
+    'Co-authors can work in Word or on a PDF: Export → Import a review now takes their Word document (comments and tracked changes) or annotated PDF (highlights, notes, strike-throughs), and puts each comment in the margin under their name and each change in as a suggestion, on your original chapter.',
     'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
     'Workspaces: any part full screen with another beside it, smaller (notes large and sources small, sources large and the writing small). And Project home is yours to arrange, with new cards for tasks, pinned notes, a question from Socrates and a quick note.',
@@ -16852,6 +16853,7 @@ function rvApply(rev, doc) {
 }
 $('#rviFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (await importFeedbackFile(f)) return; // a co-author's Word document or annotated PDF
   let rev; try { rev = JSON.parse(await f.text()); } catch (err) { toast('That file isn’t a review from Anabasis.'); return; }
   if (!rev || rev.app !== 'Anabasis review' || !Array.isArray(rev.ops)) { toast('That file isn’t a review from Anabasis.'); return; }
   let doc = P.docs.find(d => d.id === rev.docId);
@@ -19809,6 +19811,127 @@ COMMANDS.push(
   ['Connections: notes and sources as a graph of what links to what', () => openGraph()],
   ['Key to research abbreviations: cf., ibid., s.v., fl. and more', () => openAbbrKey()],
 );
+
+/* ================================================================
+   Feedback from Word and PDF (3.0): a co-author's comments and tracked changes in a .docx, or their highlights,
+   notes and strike-throughs on a PDF, come back onto the original chapter the way an Anabasis review does: each
+   one found by its words and what's around them, comments in the margin under their name, changes as suggestions.
+   Both files are read as untrusted: only the parts needed are unpacked, sizes are capped, and everything taken
+   from them is plain text.
+   ================================================================ */
+const FB_CTX = 32;
+const fbOp = (base, a, z, extra) => Object.assign({ b: -1, a, z, quote: base.slice(a, z), prefix: base.slice(Math.max(0, a - FB_CTX), a), suffix: base.slice(z, z + FB_CTX) }, extra);
+async function docxFeedback(buf) {
+  const ff = fflateReady(); let files;
+  try { files = ff.unzipSync(new Uint8Array(buf), { filter: f => /^word\/(document|comments)\.xml$/.test(f.name) && f.originalSize < 40e6 }); }
+  catch (e) { throw new Error('That isn’t a Word document (.docx) Anabasis can read.'); }
+  if (!files['word/document.xml']) throw new Error('That isn’t a Word document (.docx) Anabasis can read.');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const parse = u8 => { const d = new DOMParser().parseFromString(new TextDecoder().decode(u8), 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('That Word document is damaged.'); return d; };
+  const attr = (el, n) => el.getAttributeNS(W, n) || el.getAttribute('w:' + n) || '';
+  const doc = parse(files['word/document.xml']), comments = new Map();
+  if (files['word/comments.xml']) for (const c of parse(files['word/comments.xml']).getElementsByTagNameNS(W, 'comment')) {
+    if (comments.size >= 5000) break;
+    const text = [...c.getElementsByTagNameNS(W, 'p')].map(p => [...p.getElementsByTagNameNS(W, 't')].map(t => t.textContent).join('')).filter(s => s.trim()).join('\n').slice(0, 4000);
+    comments.set(attr(c, 'id'), { by: attr(c, 'author').slice(0, 60) || 'Reviewer', at: attr(c, 'date'), text });
+  }
+  const ops = [], open = new Map(), done = new Set();
+  for (const p of doc.getElementsByTagNameNS(W, 'p')) {
+    if (ops.length > 20000) break;
+    if (p.getElementsByTagNameNS(W, 'p').length) continue; // a text box's paragraphs are read on their own
+    let base = ''; const ins = [], dels = [], starts = new Map(), ends = new Map();
+    const put = (t, mode, who) => { if (mode === 'ins') ins.push(Object.assign({ pos: base.length, t }, who)); else { if (mode === 'del') dels.push(Object.assign({ a: base.length, z: base.length + t.length }, who)); base += t; } };
+    const walk = (el, mode, who) => {
+      for (const n of el.children) {
+        const ln = n.localName;
+        if (ln === 'ins' || ln === 'del') { walk(n, ln, { by: attr(n, 'author').slice(0, 60) || 'Reviewer', at: attr(n, 'date') }); continue; }
+        if (ln === 'commentRangeStart') { starts.set(attr(n, 'id'), base.length); continue; }
+        if (ln === 'commentRangeEnd') { ends.set(attr(n, 'id'), base.length); continue; }
+        if (ln === 'commentReference') { const id = attr(n, 'id'); if (!starts.has(id) && !open.has(id)) starts.set(id, base.length); if (!ends.has(id)) ends.set(id, base.length); continue; }
+        if (ln === 't' || ln === 'delText') { put(n.textContent, mode, who); continue; }
+        if (ln === 'tab') { put('\t', mode, who); continue; }
+        if (ln === 'noBreakHyphen') { put('‑', mode, who); continue; }
+        if (/^(pPr|rPr|footnoteReference|endnoteReference|fldChar|instrText|drawing|pict|object|fldSimple)$/.test(ln)) continue;
+        if (n.children.length) walk(n, mode, who);
+      }
+    };
+    walk(p, '', null);
+    // comments: a range may start in an earlier paragraph; it is placed on the words in this one
+    starts.forEach((a, id) => { if (done.has(id)) return; if (!ends.has(id)) { open.set(id, true); ends.set(id, base.length); } });
+    ends.forEach((z, id) => { if (done.has(id)) return; const c = comments.get(id); if (!c) return; const a = starts.has(id) ? starts.get(id) : 0; done.add(id); open.delete(id);
+      ops.push(fbOp(base, Math.min(a, z), Math.max(a, z), { type: 'comment', text: c.text || '(comment)', by: c.by, at: c.at })); });
+    // tracked changes: deletions next to each other join; an insertion where a deletion ends replaces it
+    dels.sort((x, y) => x.a - y.a);
+    const dj = []; dels.forEach(d => { const l = dj[dj.length - 1]; if (l && l.z === d.a && l.by === d.by) l.z = d.z; else dj.push(Object.assign({}, d)); });
+    const ij = []; ins.forEach(i => { const l = ij[ij.length - 1]; if (l && l.pos === i.pos && l.by === i.by) l.t += i.t; else ij.push(Object.assign({}, i)); });
+    dj.forEach(d => { const k = ij.findIndex(i => (i.pos === d.z || i.pos === d.a) && i.by === d.by); const w = k >= 0 ? ij.splice(k, 1)[0].t : ''; ops.push(fbOp(base, d.a, d.z, { type: 'change', with: w, by: d.by, at: d.at })); });
+    ij.forEach(i => ops.push(fbOp(base, i.pos, i.pos, { type: 'change', with: i.t, by: i.by, at: i.at || '' })));
+  }
+  return ops;
+}
+async function pdfFeedback(buf) {
+  const lib = await loadPdfjs(); let pdf;
+  try { pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, enableXfa: false }).promise; }
+  catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'That PDF is locked with a password.' : 'That PDF can’t be read.'); }
+  const ops = [], tidy = s => s.replace(/(\w)-\s+(?=[a-z])/g, '$1').replace(/\s+/g, ' ').trim();
+  for (let pn = 1; pn <= Math.min(pdf.numPages, 2000); pn++) {
+    const page = await pdf.getPage(pn), anns = (await page.getAnnotations()).filter(a => /^(Highlight|Underline|Squiggly|StrikeOut|Text|FreeText)$/.test(a.subtype));
+    if (!anns.length) continue;
+    const items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim()).map(it => { const [, , c, d, e, f] = it.transform, h = Math.hypot(c, d) || it.height || 10; return { s: it.str, x0: e, x1: e + (it.width || it.str.length * h * 0.5), y0: f - h * 0.2, y1: f + h * 0.8 }; });
+    const lineOf = it => items.filter(o => Math.abs((o.y0 + o.y1) / 2 - (it.y0 + it.y1) / 2) < (it.y1 - it.y0) / 2).sort((a, b) => a.x0 - b.x0);
+    for (const an of anns) {
+      if (ops.length > 20000) break;
+      const text = String((an.contentsObj && an.contentsObj.str) || an.contents || '').trim().slice(0, 4000), by = String((an.titleObj && an.titleObj.str) || an.title || '').trim().slice(0, 60) || 'Reviewer';
+      const at = String(an.modificationDate || '').replace(/^D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?.*$/, (m, y, mo, d, h, mi) => `${y}-${mo}-${d}${h ? `T${h}:${mi || '00'}` : ''}`);
+      if (/^(Text|FreeText)$/.test(an.subtype)) { // a note pinned to the page: it belongs to the line it sits beside
+        const [x0, , , y1] = an.rect, near = items.slice().sort((a, b) => (Math.abs((a.y0 + a.y1) / 2 - y1) + Math.abs(a.x0 - x0) / 4) - (Math.abs((b.y0 + b.y1) / 2 - y1) + Math.abs(b.x0 - x0) / 4))[0];
+        if (!near || !text) continue;
+        const line = tidy(lineOf(near).map(o => o.s).join(' '));
+        ops.push({ type: 'comment', b: -1, a: 0, z: 0, quote: '', prefix: line.slice(-FB_CTX), suffix: '', text, by, at });
+        continue;
+      }
+      const q = an.quadPoints || []; const rects = [];
+      for (let i = 0; i + 7 < q.length; i += 8) { const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]], ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]]; rects.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }); }
+      if (!rects.length && an.rect) { const [x0, y0, x1, y1] = an.rect; rects.push({ x0, y0, x1, y1 }); }
+      const pieces = []; let before = '', after = '';
+      rects.forEach((r, ri) => {
+        const line = items.filter(o => { const cy = (o.y0 + o.y1) / 2; return cy >= r.y0 - 1 && cy <= r.y1 + 1; }).sort((a, b) => a.x0 - b.x0);
+        line.forEach(o => {
+          const w = o.x1 - o.x0 || 1, f0 = Math.max(0, (r.x0 - o.x0) / w), f1 = Math.min(1, (r.x1 - o.x0) / w); if (f1 <= f0 + 0.01) { if (ri === 0 && o.x1 <= r.x0 + 1) before += o.s + ' '; if (ri === rects.length - 1 && o.x0 >= r.x1 - 1) after += o.s + ' '; return; }
+          const n = o.s.length, i0 = Math.round(f0 * n), i1 = Math.round(f1 * n);
+          if (ri === 0 && i0 > 0) before += o.s.slice(0, i0); if (ri === rects.length - 1 && i1 < n) after += o.s.slice(i1);
+          pieces.push(o.s.slice(i0, i1));
+        });
+      });
+      const quote = tidy(pieces.join(' ').replace(/\s+/g, ' ')); if (!quote) continue;
+      const pre = tidy(before).slice(-FB_CTX), suf = tidy(after).slice(0, FB_CTX), ctx = { b: -1, a: 0, z: 0, quote, prefix: pre ? pre + (/\s$/.test(before) ? ' ' : '') : '', suffix: suf ? (/^\s/.test(after) ? ' ' : '') + suf : '', by, at };
+      if (an.subtype === 'StrikeOut') { ops.push(Object.assign({ type: 'change', with: '' }, ctx)); if (text) ops.push(Object.assign({ type: 'comment', text }, ctx)); }
+      else ops.push(Object.assign({ type: 'comment', text: text || (an.subtype === 'Highlight' ? 'Highlighted.' : 'Underlined.') }, ctx));
+    }
+  }
+  return ops;
+}
+/* every co-author's notes go in under their own name */
+async function applyFeedback(ops, source) {
+  if (!ops.length) { toast(`No comments or changes found in that ${source}.`); return; }
+  const doc = curDoc(); syncEditor(); try { snapshot(doc, `Before the ${source}’s comments`); } catch (e) { /* drafts unavailable */ }
+  const by = new Map(); ops.forEach(o => { const k = o.by || 'Reviewer'; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
+  let placed = [], lost = [];
+  by.forEach((list, who) => { const r = rvApply({ reviewer: who, ops: list.map(o => Object.assign({}, o, { at: o.at || nowISO() })) }, doc); placed = placed.concat(r.placed); lost = lost.concat(r.lost.map(o => Object.assign({ by: who }, o))); });
+  onEdit(); syncEditor(); markDirty(); try { renderMargin(); } catch (e) { /* margin not shown */ } renderEditMarks();
+  const nC = placed.filter(o => o.type === 'comment').length, nS = placed.length - nC, names = [...by.keys()];
+  toast(`From the ${source} (${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}): ${nC} comment${nC === 1 ? '' : 's'} and ${nS} suggested change${nS === 1 ? '' : 's'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
+  if (lost.length) infoDialog(`${lost.length} ${lost.length === 1 ? 'note' : 'notes'} couldn’t be placed`, `<p>Their words aren’t in “${esc(doc.title)}” as it stands now: perhaps the text has changed, or the file is of another document. Here they are, so nothing is lost:</p><ul>${lost.map(o => `<li><b>${esc(o.by || 'Reviewer')}</b>${o.quote ? ` on “${esc(o.quote.slice(0, 120))}”` : ''}: ${o.type === 'change' ? (o.with ? `change to “${esc(o.with.slice(0, 200))}”` : 'delete') : esc((o.text || '').slice(0, 600))}</li>`).join('')}</ul>`);
+}
+async function importFeedbackFile(f) {
+  if (f.size > 100e6) { toast('That file is too large to read.'); return true; }
+  const head = new Uint8Array(await f.slice(0, 5).arrayBuffer()), isZip = head[0] === 0x50 && head[1] === 0x4b, isPdf = String.fromCharCode(...head) === '%PDF-';
+  if (!isZip && !isPdf) return false; // not Word or PDF: an Anabasis review, perhaps
+  try { const buf = await f.arrayBuffer(); await applyFeedback(isZip ? await docxFeedback(buf) : await pdfFeedback(buf), isZip ? 'Word document' : 'PDF'); }
+  catch (e) { toast(e.message || 'That file couldn’t be read.'); }
+  return true;
+}
+COMMANDS.push(['Bring in comments and changes from Word or a PDF…', () => openReviewImport()]);
 
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {

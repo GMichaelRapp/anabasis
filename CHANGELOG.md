@@ -22,6 +22,7 @@ The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download
 - **The research station** (Research tab): six stages, question, find, read, note, argue and draft, with what each holds from the project, where the gaps are, and the next step, each a click from the tool for it.
 - **Connections** (Research tab): notes linked by `[[titles]]`, by the source they came from and, if you like, by shared tags, drawn as a graph; click a note to open it. It names the most connected notes and counts the ones that connect to nothing.
 - **A key to research abbreviations** (Research tab): forty abbreviations from c. and cf. to s.v., fl. and fol., with what each means, how styles treat it, and Insert.
+- **Comments and changes from Word and PDF.** Export → Import a review takes a co-author’s Word document or annotated PDF as well as an Anabasis review. Word comments land on the words they were made on and tracked changes become suggestions; PDF highlights and notes become comments, strike-throughs suggested deletions, and a sticky note goes beside its line. Each goes in under its author’s name, on your original chapter, even after you’ve kept writing; a draft is saved first, and anything whose words have gone is listed. Both kinds of file are read as untrusted: only the parts needed are unpacked, sizes are capped, and everything taken from them is plain text.
 
 ## [2.12.0] — 2026-11-28
 
