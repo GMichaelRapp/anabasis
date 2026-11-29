@@ -9,6 +9,8 @@ in the sandboxed Excalidraw frame, saves the project, reopens it and exports HTM
 """
 import argparse, asyncio, functools, http.server, json, pathlib, sys, threading
 from playwright.async_api import async_playwright
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from projfile import load_project  # reads a 3.0 .anabasis package or a 2.x .json file
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / 'tests' / 'out'
 
@@ -58,7 +60,7 @@ async def run(browser, url):
         await pg.evaluate("setPalette('map')")
         async with pg.expect_download() as d: await pg.click('#btnSave')
         dl = await d.value; path = OUT / f'smoke-{browser}.json'; await dl.save_as(path)
-        saved = json.loads(path.read_text())
+        saved = load_project(str(path))  # a 3.0 .anabasis package or a 2.x .json file
         check('project saves as a file', saved.get('format') == 2 and '(edited)' in json.dumps(saved))
         await pg.set_input_files('#fileOpen', str(path)); await pg.wait_for_timeout(1500)
         check('project reopens', '(edited)' in await pg.inner_text('#editor h1'))
