@@ -56,26 +56,42 @@ def main(out=SITE, app=None, version=None, alpha=False):
     print(f'site/ for Anabasis {version}: {", ".join(sorted(p.name for p in out.iterdir()))}')
 
 
-# Network first, so a new release arrives as soon as you're online; the cached copy
-# opens the app when you're not. Only this site's own files are cached: citation
-# lookups and GitHub backups go to the network as usual and are never stored.
-SW = """/* Anabasis __VERSION__ service worker: lets the installed app open offline. */
-const CACHE = 'anabasis-__VERSION__';
+# Network first, so a new release arrives as soon as you're online; the cached copy opens the app when you're not.
+# Only this site's own files are cached: citation lookups and GitHub backups go to the network and are never stored.
+#
+# 3.0: updates you control. Caches are named for the folder the app is served from (its scope), so a copy at
+# /app/ and an earlier version kept at /v/3.0.0/ on the same site never clear each other's. "Stay on this
+# version" (Settings) writes the name of the current cache into <tag>-hold; while it's there, the app's files come
+# from that cache first and it is never cleared, so the version you chose is the one that opens.
+SW = """/* Anabasis __VERSION__ service worker: lets the installed app open offline, and stay on a version if you choose. */
+const SCOPE = new URL(self.registration.scope).pathname;
+const TAG = 'anabasis-' + SCOPE.replace(/[^A-Za-z0-9]+/g, '_'), CACHE = TAG + '-__VERSION__', HOLD = TAG + '-hold';
 const FILES = __FILES__;
+const held = () => caches.has(HOLD).then(y => y ? caches.open(HOLD).then(c => c.match('./hold')) : null).then(r => r ? r.text() : '').then(n => /^anabasis-[\\w.-]{1,120}$/.test(n) ? caches.has(n).then(y => y ? n : '') : '').catch(() => '');
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('anabasis-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(held().then(h => caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith(TAG + '-') && k !== CACHE && k !== HOLD && k !== h) || /^anabasis-(alpha-)?\\d/.test(k)).map(k => caches.delete(k))))).then(() => self.clients.claim()));
+});
+// after you stop staying on a version, the page asks the worker to clear what it no longer needs
+self.addEventListener('message', e => {
+  if (!e.data || e.data.anabasis !== 'tidy') return;
+  e.waitUntil(held().then(h => caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith(TAG + '-') && k !== CACHE && k !== HOLD && k !== h).map(k => caches.delete(k))))));
 });
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   // only the app's own files: nothing from other sites, nothing elsewhere on this one
-  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-  e.respondWith(fetch(req).then(res => {
-    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-    return res;
-  }).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))));
+  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(SCOPE)) return;
+  e.respondWith(held().then(h => {
+    const cached = name => caches.open(name).then(c => c.match(req, { ignoreSearch: true }).then(hit => hit || (req.mode === 'navigate' ? c.match('./index.html') : null)));
+    const net = () => fetch(req).then(res => {
+      if (res.ok && res.type === 'basic' && !h) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+      return res;
+    });
+    if (h) return cached(h).then(hit => hit || net()); // staying on a version: its files first, the network only for anything it lacks
+    return net().catch(() => cached(CACHE).then(hit => hit || caches.match(req, { ignoreSearch: true })).then(hit => hit || Response.error()));
+  }));
 });
 """
 

@@ -65,6 +65,18 @@ HEADERS = """{P}/*
 {P}/app/*
   Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
 
+{P}/versions/
+  Content-Security-Policy: {CSP}
+  X-Frame-Options: DENY
+
+{P}/versions/index.html
+  Content-Security-Policy: {CSP}
+  X-Frame-Options: DENY
+
+{P}/v/*
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
+  X-Robots-Tag: noindex
+
 {P}/app/sw.js
   Cache-Control: no-cache
 
@@ -81,7 +93,7 @@ REDIRECTS = """{P}/download        {P}/anabasis.html                            
 """
 
 
-def main(out=SITE, base='/', host=None, folder=None):
+def main(out=SITE, base='/', host=None, folder=None, earlier=()):
     app = ROOT / 'dist' / 'anabasis.html'
     if not app.exists(): sys.exit('Build first (python build.py), or download a release into dist/anabasis.html')
     html = app.read_text(encoding='utf-8')
@@ -101,6 +113,8 @@ def main(out=SITE, base='/', host=None, folder=None):
     story = (ROOT / 'web' / 'story' / 'index.html').read_text(encoding='utf-8').replace('{{VERSION}}', version)
     assert '{{' not in story, 'unfilled placeholder in web/story/index.html'
     story = story.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<base href="{base}">', 1)
+    (out / 'versions').mkdir()
+    (out / 'versions' / 'index.html').write_text(versions_page(version, earlier, base), encoding='utf-8')
     (out / 'story').mkdir()
     (out / 'story' / 'index.html').write_text(story, encoding='utf-8')
     (out / 'fonts').mkdir()
@@ -127,12 +141,55 @@ def main(out=SITE, base='/', host=None, folder=None):
     print(f'site/ for Anabasis {version} ({size}): front page, app/, download, {len(FONTS)} fonts, {len(SHOTS)} screenshots')
 
 
+
+VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+
+
+def versions_page(version, earlier, base='/'):
+    """The page of earlier versions (3.0): each kept whole at /v/<version>/ beside the current one, for someone who
+    needs to go back. They share this site's browser storage with the current version, so the page says how to go
+    back safely: save a project file first, and don't save over newer work in an older version."""
+    import html as H
+    vs = [v for v in earlier if VERSION_RE.match(v)]
+    rows = ''.join(f'<li><a href="v/{H.escape(v)}/"><b>Anabasis {H.escape(v)}</b></a> <span>· <a href="https://github.com/gmichaelrapp/anabasis/releases/tag/v{H.escape(v)}">what was in it</a></span></li>' for v in vs) \
+        or '<li>None yet. Earlier versions are kept here from 3.0 on.</li>'
+    b = f'<base href="{H.escape(base)}">'  # one level down, like the story: its links are written from the front page
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">{b}
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Earlier versions of Anabasis</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="img/icon.svg">
+<style>
+@font-face{{font-family:Atkinson;src:url(fonts/atkinson-hyperlegible-next-latin-400-normal.woff2) format("woff2");font-weight:400}}
+@font-face{{font-family:Atkinson;src:url(fonts/atkinson-hyperlegible-next-latin-700-normal.woff2) format("woff2");font-weight:700}}
+@font-face{{font-family:Alegreya;src:url(fonts/alegreya-latin-700-normal.woff2) format("woff2");font-weight:700}}
+body{{margin:0;background:#E7EBE4;color:#16202C;font:17px/1.6 Atkinson,system-ui,sans-serif}}
+main{{max-width:40rem;margin:0 auto;padding:3rem 1.25rem 4rem}}
+h1{{font:700 2.1rem/1.15 Alegreya,Georgia,serif;margin:0 0 1rem}}
+a{{color:#24456E}}ul{{padding-left:1.2rem}}li{{margin:.4rem 0}}li span{{color:#4A5763;font-size:.9em}}
+.note{{border-left:4px solid #b26a00;background:#F4F6F1;padding:.8rem 1rem;margin:1.5rem 0}}
+@media (prefers-color-scheme:dark){{body{{background:#101720;color:#E3E8EE}}a{{color:#9cc0ea}}.note{{background:#17202B}}li span{{color:#AAB5C1}}}}
+</style></head>
+<body><main>
+<p><a href="./">← Anabasis</a></p>
+<h1>Earlier versions</h1>
+<p>The current version is <a href="app/">Anabasis {H.escape(version)}</a>. If an update gets in your way, the versions before it are kept here, whole, so you can go back while it’s fixed. Each opens and installs like the current one.</p>
+<div class="note"><p style="margin-top:0"><b>Before you go back:</b> choose <b>Save</b> in the version you’re using now, to keep your project as a file.</p>
+<p style="margin-bottom:0">Every version here shares this website’s storage in your browser. An earlier version may not understand what a newer one added, so if it says a newer version saved your work, open the newest version, or open your saved project file instead.</p></div>
+<ul>{rows}</ul>
+<p>To keep the version you have instead of going back, use <b>Settings → Stay on this version</b> in the installed app.</p>
+</main></body></html>
+"""
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', type=Path, default=SITE)
     ap.add_argument('--base', default='/')
     ap.add_argument('--host', help='serve at an address of its own, such as anabasis.zerohistory.net')
     ap.add_argument('--dir', default='/_anabasis/', help='with --host: the folder Netlify serves at that address')
+    ap.add_argument('--earlier', default='', help='comma-separated earlier versions kept at /v/<version>/ (listed on /versions/)')
     a = ap.parse_args()
     if a.host and a.base != '/': ap.error('--host serves from /; leave out --base')
-    main(a.out.resolve(), a.base if a.base.endswith('/') else a.base + '/', a.host, a.dir)
+    main(a.out.resolve(), a.base if a.base.endswith('/') else a.base + '/', a.host, a.dir, [v.strip() for v in a.earlier.split(',') if v.strip()])

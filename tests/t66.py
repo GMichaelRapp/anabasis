@@ -80,7 +80,7 @@ async def main():
     man = json.loads((out / 'manifest.webmanifest').read_text()); html = (out / 'index.html').read_text(encoding='utf-8'); sw = (out / 'sw.js').read_text()
     check('the hosted alpha installs as “Anabasis Alpha”', man['name'] == 'Anabasis Alpha' and man['scope'] == './', man['name'])
     check('…stays out of search results', '<meta name="robots" content="noindex, nofollow">' in html[:3000])
-    check('…keeps its own offline caches, so it never clears another copy’s', "CACHE = 'anabasis-alpha-" in sw and "startsWith('anabasis-alpha-')" in sw and "'anabasis-2" not in sw)
+    check('…keeps its own offline caches, so it never clears another copy’s', "TAG = 'anabasis-alpha-' + SCOPE" in sw and "k.startsWith(TAG + '-')" in sw and "'anabasis-2" not in sw)
     check('…and offers the same single file to download', (out / 'anabasis.html').exists())
     plain = Path(tempfile.mkdtemp()) / 'site'
     subprocess.run([sys.executable, str(ROOT / 'tools' / 'site' / 'build_site.py'), '--out', str(plain)], check=True, capture_output=True)
