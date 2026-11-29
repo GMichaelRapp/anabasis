@@ -115,6 +115,8 @@ mjx-container[jax="SVG"]{direction:ltr}mjx-container[jax="SVG"]>svg{overflow:vis
 .docbody.screenplay p.sp-paren{margin:0 0 0 16ch;max-width:19ch}
 .docbody.screenplay p.sp-dial{margin:0 0 0 10ch;max-width:35ch}
 .docbody.screenplay p.sp-trans{text-align:right}
+.docbody.screenplay.scene-nums{counter-reset:spscene}.docbody.screenplay.scene-nums p.sp-scene{counter-increment:spscene;position:relative}
+.docbody.screenplay.scene-nums p.sp-scene::before{content:counter(spscene) ".";position:absolute;left:-4ch}.docbody.screenplay.scene-nums p.sp-scene::after{content:counter(spscene) ".";position:absolute;right:-4ch}
 
 /* table looks and notes (3.0) */
 .docbody table.tb-lines{border-top:1.5px solid currentColor;border-bottom:1.5px solid currentColor}

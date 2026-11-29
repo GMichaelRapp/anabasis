@@ -88,7 +88,7 @@ async def main():
         # ---- the parts library
         await pg.evaluate("openTemplates()"); await pg.wait_for_timeout(150)
         r = await pg.evaluate("({ groups: $$('#tplList .tpl-h').map(h => h.textContent), n: $$('#tplList .tpl').length })")
-        check('Templates are grouped: front, inside a chapter, chapters, back, papers, reports', r['groups'] == ['Front matter', 'Inside a chapter', 'Chapters', 'Back matter', 'For papers', 'For reports and white papers'] and r['n'] >= 50, r)
+        check('Templates are grouped: front, inside a chapter, chapters, back, papers, reports, scripts', r['groups'] == ['Front matter', 'Inside a chapter', 'Chapters', 'Back matter', 'For papers', 'For reports and white papers', 'For video and podcast scripts'] and r['n'] >= 50, r)
         await pg.click('#tplList [data-t=dramatis]'); await pg.wait_for_timeout(200)
         r = await pg.evaluate("({ t: curDoc().title, role: curDoc().role, table: !!editor.querySelector('table th') })")
         check('Dramatis personae starts a front-matter document with a table to fill in', r == {'t': 'Dramatis Personae', 'role': 'front', 'table': True}, r)
