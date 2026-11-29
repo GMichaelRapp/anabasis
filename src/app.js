@@ -1150,7 +1150,7 @@ function applyLayout(el, doc) {
   el.classList.toggle('f-times', L.font === 'times');
   el.classList.toggle('f-sans', L.font === 'sans');
   el.classList.toggle('f-courier', L.font === 'courier');
-  el.classList.toggle('screenplay', doc.form === 'screenplay');
+  el.classList.toggle('screenplay', doc.form === 'screenplay'); el.classList.toggle('scene-nums', doc.form === 'screenplay' && !!doc.layout.sceneNums);
   el.classList.toggle('indent', !!L.indent);
   el.classList.toggle('bib-ds', !!STYLES[doc.style].ds && L.spacing === '2');
   el.style.setProperty('--doc-size', L.size + 'pt');
@@ -2564,7 +2564,7 @@ function buildExport(doc, mode = 'html', opt = {}) {
   if (doc.id === curDocId) syncEditor();
   const tmp = document.createElement('div'); tmp.innerHTML = stripCp(doc.html); if (typeof v212Export === 'function') v212Export(tmp);
   $$('.flag', tmp).forEach(f => { const m = document.createElement('mark'); m.textContent = `[${(FLAG_KINDS[f.dataset.kind] || FLAG_KINDS.tk).label}${f.dataset.note ? ': ' + f.dataset.note : ''}]`; f.replaceWith(m); });
-  if (doc.form === 'screenplay') spExportPrep(tmp);
+  if (doc.form === 'screenplay') { spExportPrep(tmp); if (doc.layout.sceneNums) $$('p.sp-scene', tmp).forEach((p, i) => { p.insertBefore(document.createTextNode(`${i + 1}.  `), p.firstChild); p.append(`  ${i + 1}.`); }); }
   $$('.qlink', tmp).forEach(q => q.replaceWith(...q.childNodes));
   $$('[data-qn]', tmp).forEach(q => q.removeAttribute('data-qn'));
   tmp.setAttribute('data-docid', doc.id); const figs = prepExportFigures(tmp); prepExportNavs(tmp); prepExportParaNums(tmp, mode, doc); prepExportXrefs(tmp, mode, doc); prepExportMath(tmp, opt.texMath ? 'substack' : mode); fillAbbreviations(tmp);
@@ -4930,7 +4930,7 @@ editor.addEventListener('input', runLensSoon);
 /* ---------- book furniture: templates & annotated bibliography ---------- */
 /* the parts library: [key, title, role, html, group, how]. how = 'doc' starts a new document with its manuscript role,
    'here' puts a section into the document you're in, at the cursor */
-const TPL_GROUPS = [['front', 'Front matter', 'Before the chapters'], ['inside', 'Inside a chapter', 'At the cursor'], ['body', 'Chapters', 'A new chapter'], ['back', 'Back matter', 'After the chapters'], ['paper', 'For papers', 'Sections for an article, thesis or conference paper'], ['report', 'For reports and white papers', 'Sections for a report, brief or white paper']];
+const TPL_GROUPS = [['front', 'Front matter', 'Before the chapters'], ['inside', 'Inside a chapter', 'At the cursor'], ['body', 'Chapters', 'A new chapter'], ['back', 'Back matter', 'After the chapters'], ['paper', 'For papers', 'Sections for an article, thesis or conference paper'], ['report', 'For reports and white papers', 'Sections for a report, brief or white paper'], ['script', 'For video and podcast scripts', 'Formats to start from, at the cursor']];
 const sec = (h, p) => `<h2>${h}</h2><p>${p}</p>`;
 const TEMPLATES = [
   ['half-title', 'Half title', 'front', '<p class="half-title" style="text-align: center;">{{TITLE}}</p>'],
@@ -4974,6 +4974,8 @@ const TEMPLATES = [
   ['data-availability', 'Data availability statement', 'body', sec('Data Availability', 'Where the data and materials can be found (a repository and identifier), or why they can’t be shared.'), 'paper', 'here'],
   ['ethics', 'Ethics statement', 'body', sec('Ethics', 'Approval from an ethics board (name and number), and how consent was obtained.'), 'paper', 'here'],
   ['contributions', 'Author contributions', 'body', sec('Author Contributions', 'Who did what: conceptualization, research, analysis, writing, review and editing.'), 'paper', 'here'],
+  ['interview-rundown', 'Interview rundown', 'body', '<h2>Interview rundown</h2><p><b>Guest:</b> name, who they are, and why them.</p><p><b>Length:</b> 30 minutes. <b>Recorded:</b> date, place or link.</p><h3>Open (2 min)</h3><p><b>HOST:</b> Who we’re talking to and why it matters now.</p><h3>Questions</h3><ol><li>The question that gets the story started.</li><li>The one the audience most wants answered.</li><li>The hard one, with the evidence you’ll put to them.</li></ol><h3>Close (1 min)</h3><p><b>HOST:</b> Thanks, where to find them, what’s next.</p><p><b>SOT:</b> Clips to pull afterward, with times.</p>', 'script', 'here'],
+  ['short-script', 'Short video (60 seconds)', 'body', '<p><b>HOOK:</b> One sentence that makes someone stop scrolling (0–3 s).</p><p><b>ON SCREEN:</b> The words on screen with it.</p><p><b>VO:</b> The setup: what happened, in two sentences.</p><p><b>B-ROLL:</b> What we see.</p><p><b>VO:</b> Why it matters: the one fact to remember.</p><p><b>GFX:</b> A map, chart or number.</p><p><b>VO:</b> The payoff, and what to watch next.</p><p><b>ON SCREEN:</b> Source and handle.</p>', 'script', 'here'],
   ['bluf', 'Bottom line up front', 'body', sec('Bottom Line Up Front', 'The conclusion and what to do about it, in two or three sentences.'), 'report', 'here'],
   ['exec-summary', 'Executive Summary', 'front', '<p>The whole report on one page: the problem, what you found, and what you recommend. Written last, read first.</p>', 'report'],
   ['key-findings', 'Key findings', 'body', '<h2>Key Findings</h2><ol><li>The most important finding, stated plainly.</li><li>…</li><li>…</li></ol>', 'report', 'here'],
@@ -19974,7 +19976,7 @@ const spKind = p => ((/(?:^|\s)sp-(\w+)/.exec(p && p.className || '') || [])[1])
 const isScreenplay = () => { if (!P || !P.docs) return false; const d = curDoc(); return !!d && d.form === 'screenplay'; }; // no project while a locked one waits for its password
 function spSet(p, k) { if (!p || p.nodeName !== 'P') return; [...p.classList].filter(c => c.startsWith('sp-')).forEach(c => p.classList.remove(c)); p.classList.add('sp-' + k); spShow(); }
 function spBlock() { const s = getSelection(); if (!s.rangeCount) return null; let n = s.anchorNode; while (n && n.parentNode !== editor) n = n.parentNode; return n && n.nodeType === 1 && n.nodeName === 'P' ? n : null; }
-function spShow() { const sel = $('#spEl'); if (!sel) return; sel.classList.toggle('hidden', !isScreenplay()); if (isScreenplay()) { const b = spBlock(); if (b) sel.value = spKind(b); } }
+function spShow() { const sel = $('#spEl'); if (!sel) return; sel.classList.toggle('hidden', !isScreenplay()); $('#spTools')?.classList.toggle('hidden', !isScreenplay()); if (isScreenplay()) { const b = spBlock(); if (b) sel.value = spKind(b); } }
 // the margins of a screenplay page in Word, in twentieths of a point (1 inch = 1440), from a 1.5-inch left margin
 const SP_DOCX = {
   scene: () => ({ spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
@@ -20083,6 +20085,94 @@ function exportFountain(doc = curDoc()) {
   if (!doc) return; if (doc.id === curDocId) syncEditor();
   download(fileSafe(doc.title) + '.fountain', toFountain(doc), 'text/plain;charset=utf-8');
 }
+/* ---------- Script tools (3.0): scenes with their length and cast, scene numbers, and the copies a production needs:
+   a clean copy for the cast (no notes, marks or suggestions), sides (one character's lines, or all dialogue), a shot
+   list, and for video and podcast scripts a rundown of the cues with their times. Each is a new document, so it
+   can be edited, printed (Quick print) or exported like any other. ---------- */
+const SP_LINES = { scene: 60, action: 60, char: 60, paren: 19, dial: 35, trans: 60, shot: 60 }; // characters a line, as on the page
+function spPages(ps) { // a screenplay page holds about 55 lines; a page plays for about a minute
+  let lines = 0; ps.forEach(p => { const k = spKind(p), n = Math.max(1, Math.ceil(p.textContent.trim().length / SP_LINES[k])); lines += n + (k === 'dial' || k === 'paren' ? 0 : 1); });
+  return lines / 55;
+}
+function spScenes(root) {
+  const out = []; let cur = null;
+  [...root.children].forEach(p => { if (p.nodeName !== 'P') return; const k = spKind(p);
+    if (k === 'scene') { cur = { head: p.textContent.trim().toUpperCase(), el: p, ps: [p], cast: new Set() }; out.push(cur); return; }
+    if (!cur) { cur = { head: '(before the first scene)', el: p, ps: [], cast: new Set(), pre: true }; out.push(cur); }
+    cur.ps.push(p); if (k === 'char') cur.cast.add(p.textContent.replace(/\(.*?\)/g, '').trim().toUpperCase()); });
+  return out.filter(x => !x.pre || x.ps.some(p => p.textContent.trim() && spKind(p) !== 'trans')).map(x => Object.assign(x, { pages: spPages(x.ps) }));
+}
+const fmtMin = m => m < 1 ? `${Math.max(1, Math.round(m * 60 / 5) * 5)} s` : `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, '0')}`;
+function cleanScriptHTML(html) { // what the cast and crew get: no flags, marks, notes, links to questions or suggestions
+  const b = new DOMParser().parseFromString('<body>' + acceptAllSg(stripCp(html || '')) + '</body>', 'text/html').body;
+  $$('.flag,.cite,.fn,del.sg', b).forEach(x => x.remove());
+  $$('.qlink,span.ink,mark', b).forEach(x => x.replaceWith(...x.childNodes));
+  $$('*', b).forEach(x => [...x.attributes].forEach(a => { if (/^data-/.test(a.name) && a.name !== 'data-asset') x.removeAttribute(a.name); })); // pictures keep their link to the project's files
+  return b.innerHTML;
+}
+function scriptDocFrom(src, title, html) { const d = newDoc(title, html); d.form = src.form; d.style = src.style; d.layout = Object.assign({}, src.layout, { bib: 'none' }); addDoc(d); renderDocList(); openDoc(d.id); return d; }
+function scriptCueRows(root) { // video and podcast scripts: paragraphs that start with a bold LABEL:
+  const wpm = (curDoc().layout.script && curDoc().layout.script.wpm) || 150; let t = 0; const rows = [];
+  [...root.children].forEach(p => { if (p.nodeName !== 'P' && !/^H[1-4]$/.test(p.nodeName)) return; const txt = p.textContent.trim(); if (!txt) return;
+    const b = p.firstElementChild, m = b && b.nodeName === 'B' && p.textContent.trimStart().startsWith(b.textContent.trim()) && /^([A-Z][A-Z0-9 -]{0,20}):?$/.exec(b.textContent.trim());
+    const n = (txt.match(/\S+/g) || []).length;
+    rows.push({ at: t, cue: m ? m[1] : (/^H/.test(p.nodeName) ? 'SECTION' : ''), text: m ? txt.slice(b.textContent.trim().length).replace(/^\s*:?\s*/, '') : txt }); t += n / wpm;
+  });
+  return { rows, total: t };
+}
+function openScriptTools() {
+  const d = curDoc(); if (!d) return; if (d.id === curDocId) syncEditor();
+  const box = document.createElement('div'); box.innerHTML = d.html;
+  const sp = d.form === 'screenplay', S = $('#scrBody');
+  if (sp) {
+    const sc = spScenes(box), total = sc.reduce((a, x) => a + x.pages, 0), cast = [...new Set(sc.flatMap(x => [...x.cast]))].filter(Boolean).sort();
+    S.innerHTML = `<p class="small muted" style="margin-top:0">${sc.filter(x => !x.pre).length} scenes, about ${total.toFixed(1)} pages: roughly ${fmtMin(total)} on screen at a page a minute.</p>
+      <label class="inline"><input type="checkbox" id="scrNums" ${d.layout.sceneNums ? 'checked' : ''}> Number the scenes (on the page and in every export)</label>
+      <div class="scr-list" role="list">${sc.map((x, i) => `<button class="scr-row" role="listitem" data-scr="${i}"><span class="scr-n">${x.pre ? '' : sc.slice(0, i + 1).filter(y => !y.pre).length}</span><span class="scr-h">${esc(x.head.slice(0, 80))}</span><span class="scr-c small muted">${esc([...x.cast].slice(0, 4).join(', '))}${x.cast.size > 4 ? '…' : ''}</span><span class="scr-t small">${x.pages.toFixed(1)} pp · ${fmtMin(x.pages)}</span></button>`).join('') || '<p class="small muted">No scenes yet. Start one with INT. or EXT.</p>'}</div>
+      <h4>Make a copy for the production</h4>
+      <div class="scr-make"><button data-mk="clean">Clean copy for the cast</button><span class="small muted">No notes, flags, marks or suggestions</span>
+      <button data-mk="sides">Sides</button><span class="small muted"><select id="scrWho" aria-label="Whose lines"><option value="">All dialogue</option>${cast.map(c => `<option>${esc(c)}</option>`).join('')}</select> with the cue lines before each</span>
+      <button data-mk="shots">Shot list</button><span class="small muted">Scene by scene, a row for each shot and action, to fill in</span></div>`;
+    $$('.scr-row', S).forEach(b => b.addEventListener('click', () => { const x = sc[+b.dataset.scr]; $('#scrDlg').close(); const i = [...box.children].indexOf(x.el); const el = editor.children[i]; if (el) { el.scrollIntoView({ block: 'center' }); caretInto(el); } }));
+    $('#scrNums').addEventListener('change', e => { d.layout.sceneNums = e.target.checked; markDirty(); if (d.id === curDocId) $('#page').classList.toggle('scene-nums', d.layout.sceneNums); });
+  } else {
+    const { rows, total } = scriptCueRows(box);
+    S.innerHTML = `<p class="small muted" style="margin-top:0">${rows.length} lines and cues, about ${fmtMin(total)} at ${(d.layout.script && d.layout.script.wpm) || 150} words a minute (Page setup → Script mode changes the pace).</p>
+      <div class="scr-make"><button data-mk="rundown">Rundown</button><span class="small muted">A table of every cue with its start time: for the host, the editor or the control room</span>
+      <button data-mk="clean">Clean copy</button><span class="small muted">No notes, flags, marks or suggestions</span></div>`;
+  }
+  $$('[data-mk]', S).forEach(b => b.addEventListener('click', () => scriptMake(b.dataset.mk)));
+  $('#scrDlg').showModal();
+}
+function scriptMake(kind) {
+  const d = curDoc(); if (!d) return; if (d.id === curDocId) syncEditor();
+  const box = document.createElement('div'); box.innerHTML = cleanScriptHTML(d.html); const t = d.title || 'Script';
+  $('#scrDlg').close();
+  if (kind === 'clean') { scriptDocFrom(d, `${t} (clean copy)`, box.innerHTML); toast('A clean copy: nothing but the script.'); return; }
+  if (kind === 'sides') {
+    const who = $('#scrWho') ? $('#scrWho').value : '', ps = [...box.children]; const keep = new Set();
+    ps.forEach((p, i) => { if (spKind(p) !== 'char') return; const name = p.textContent.replace(/\(.*?\)/g, '').trim().toUpperCase(); if (who && name !== who) return;
+      let j = i; while (j > 0 && spKind(ps[j - 1]) !== 'scene' && i - j < 3) j--; for (let k = j; k < ps.length && (k <= i || ['paren', 'dial'].includes(spKind(ps[k]))); k++) keep.add(k); // a little lead-in, then the lines
+      let s = i; while (s > 0 && spKind(ps[s]) !== 'scene') s--; if (spKind(ps[s]) === 'scene') keep.add(s); });
+    const html = ps.filter((_, i) => keep.has(i)).map(p => p.outerHTML).join('');
+    if (!html) { toast(who ? `${who} has no lines yet.` : 'There’s no dialogue yet.'); return; }
+    scriptDocFrom(d, `${t}: sides${who ? ' for ' + who : ''}`, html); toast('Sides: the lines, with the scene and the cue before each.'); return;
+  }
+  if (kind === 'shots') {
+    const sc = spScenes(box).filter(x => !x.pre);
+    const html = `<h1>${esc(t)}: shot list</h1>` + sc.map((x, i) => `<h2>${i + 1}. ${esc(x.head)}</h2><table><tbody><tr><th>Shot</th><th>What we see</th><th>Size and angle</th><th>Notes</th></tr>${x.ps.filter(p => ['shot', 'action'].includes(spKind(p)) && p.textContent.trim()).map((p, j) => `<tr><td>${i + 1}${String.fromCharCode(65 + (j % 26))}</td><td>${esc(p.textContent.trim())}</td><td></td><td></td></tr>`).join('') || '<tr><td></td><td></td><td></td><td></td></tr>'}</tbody></table>`).join('');
+    const n = newDoc(`${t}: shot list`, html); n.style = d.style; addDoc(n); renderDocList(); openDoc(n.id); toast('A shot list, scene by scene, ready to fill in.'); return;
+  }
+  if (kind === 'rundown') {
+    const { rows, total } = scriptCueRows(box), mm = m => { const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const html = `<h1>${esc(t)}: rundown</h1><p>Running time about ${mm(total)}.</p><table><tbody><tr><th>Time</th><th>Cue</th><th>What’s said or shown</th></tr>${rows.map(r => `<tr><td>${mm(r.at)}</td><td>${esc(r.cue)}</td><td>${esc(r.text.slice(0, 400))}</td></tr>`).join('')}</tbody></table>`;
+    const n = newDoc(`${t}: rundown`, html); addDoc(n); renderDocList(); openDoc(n.id); toast('A rundown with each cue’s start time.');
+  }
+}
+$('#scrClose').addEventListener('click', () => $('#scrDlg').close());
+$('#spTools').addEventListener('click', () => openScriptTools()); $('#scTools').addEventListener('click', () => openScriptTools());
+COMMANDS.push(['Script tools: scenes and their length, scene numbers, clean copy, sides, shot list, rundown', () => openScriptTools()]);
+
 /* cues for video and podcast scripts: a bold label, then what's said or shown */
 const SCRIPT_CUES = [['VO', 'Voice-over'], ['SOT', 'Sound on tape'], ['B-ROLL', 'B-roll'], ['GFX', 'Graphic'], ['LOWER THIRD', 'Lower third'], ['ON SCREEN', 'On-screen text'], ['MUSIC', 'Music'], ['SFX', 'Sound effect'], ['HOST', 'Host'], ['GUEST', 'Guest'], ['AD BREAK', 'Ad break'], ['SCENE', 'Scene']];
 function insertCue(label) { insertBlocksAtCursor(`<p><b>${esc(label)}:</b> </p>`); }
