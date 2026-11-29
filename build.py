@@ -3,7 +3,6 @@
 
     python build.py            writes dist/anabasis.html
     python build.py --check    also verifies every vendored file against vendor/manifest.json
-    python build.py --desktop  writes desktop/dist/index.html, the same app with the desktop bridge (3.0 alpha)
 
 Needs only the Python standard library. Every third-party file is committed under vendor/, data/ and
 assets/ with its version, license and SHA-256 recorded in vendor/manifest.json, so the build never
@@ -70,13 +69,8 @@ def sqlite_classic():
     return '/*! SQLite 3.54.1 WebAssembly | SQLite: public domain; Emscripten: MIT/NCSA; package: Apache-2.0 */(function(){' + t + '\n})();'
 
 
-def build(desktop=False):
+def build():
     shell, doc_css, app = read(SRC / 'shell.html'), read(SRC / 'doc.css'), read(SRC / 'app.js')
-    if desktop:  # the desktop bridge runs first, so the app finds native open and save already in place
-        app = read(SRC / 'desktop.js') + '\n' + app
-        before = 'connect-src data: blob:'
-        if shell.count(before) != 1: sys.exit('the content security policy has changed shape: expected exactly one ' + before)
-        shell = shell.replace(before, 'connect-src ipc: http://ipc.localhost data: blob:', 1)  # Tauri's messages to the app's own Rust side
     lazy = ''.join(f'<script type="text/plain" id="csl-{s}">{read(CSL / (s + ".csl"))}</script>\n' for s in STYLES)
     lazy += '<script type="text/plain" id="lib-pdfjs">/*! PDF.js 6.5.438 | Apache-2.0 | (c) Mozilla Foundation | github.com/mozilla/pdf.js */' + read(VJ / 'pdf.min.mjs') + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-pdfworker">/*! PDF.js 6.5.438 worker | Apache-2.0 */' +
@@ -167,12 +161,10 @@ def pin_scripts(html):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--check', action='store_true', help='verify vendored files against vendor/manifest.json')
-    ap.add_argument('--desktop', action='store_true', help='build the desktop app\'s page (with the native bridge) into desktop/dist/')
-    ap.add_argument('--out', default=None)
+    ap.add_argument('--out', default=str(DIST / 'anabasis.html'))
     a = ap.parse_args()
     if a.check: check_manifest()
-    a.out = a.out or str(ROOT / 'desktop/dist/index.html' if a.desktop else DIST / 'anabasis.html')
-    out = pin_scripts(build(desktop=a.desktop))
+    out = pin_scripts(build())
     size = len(out.encode('utf-8'))
     if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB hard cap')
     if size > AIM: print(f'warning: {size / 1048576:.2f} MB is over the {AIM / 1048576:.0f} MB aim')
