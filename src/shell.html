@@ -2592,7 +2592,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <button data-x="latex">LaTeX package (.tex + .bib)</button>
       <button data-x="notesmd">All notes as Markdown</button>
       <button data-x="rvsend">For a reviewer: comments and suggestions in any browser…</button>
-      <button data-x="rvimport">Import a review…</button>
+      <button data-x="rvimport">Import a review: Anabasis, Word or PDF…</button>
       <button data-x="annot">Annotated bibliography (new document)</button>
       <button data-x="litrev">Literature review draft (new document)</button>
       <button data-x="refs">Sources as BibTeX, RIS or CSL-JSON…</button>
@@ -3281,7 +3281,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 <dialog id="rvsDlg" aria-labelledby="rvsTitle"><div class="dlg">
   <h3 id="rvsTitle">Send for review</h3>
   <div class="body"><p class="small">Anabasis makes one file. Your reviewer opens it in any browser, with nothing to install or sign up for, selects words to comment on them or suggest a change, and sends back the small file it saves. <b>Import a review…</b> then puts their comments in the margin and their changes in as suggestions you can accept or reject.</p>
-    <label for="rvsMsg">A note at the top <span class="muted">(optional)</span></label><textarea id="rvsMsg" rows="4"></textarea><input type="file" id="rviFile" accept=".json,application/json" hidden></div>
+    <label for="rvsMsg">A note at the top <span class="muted">(optional)</span></label><textarea id="rvsMsg" rows="4"></textarea><input type="file" id="rviFile" accept=".json,application/json,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,application/pdf" hidden></div>
   <footer><button id="rvsCancel">Cancel</button><button id="rvsGo" class="primary">Save the review file</button></footer>
 </div></dialog>
 <dialog id="ocrDlg" class="ocr-dlg" aria-labelledby="ocrTitle">
@@ -4201,6 +4201,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <li><b>Export → PDF for reviewers</b> numbers every line (starting again on each page), widens the outer margin for handwritten notes, and marks each page “Review copy” with the date, so comments can say “p. 4, line 12”.</li>
       <li><b>Export → Word in manuscript format</b> sets what agents and editors expect: Times New Roman 12, double-spaced, one-inch margins, indented paragraphs, # for section breaks, “Surname / Short title / page” at the top of each page after the first, and a first page with your name, contact details, rounded word count, title and byline. Footnotes stay; margin notes are left out. It’s also an output in <b>Compile manuscript</b>.</li>
       <li><b>Export → For a reviewer…</b> makes one web page of the open document, with a note to the reader if you like. Send it to anyone: they open it in any browser, with nothing to install, select words and choose <b>Comment</b> or <b>Suggest a change</b>, and press <b>Save my review</b> to download a small file to send back. Their notes survive closing the page. A copyeditor can also choose <b>Editing mark…</b> on the page; marks come back as editing marks.</li>
+      <li><b>Co-authors who work in Word or on a PDF:</b> export the chapter to Word or PDF and send that. Import a review takes back the Word document they return (its comments and tracked changes) or the PDF they annotated (highlights, notes and strike-throughs), and places them the same way, each under its author’s name.</li>
       <li><b>Export → Import a review…</b> takes that file. Comments go in the margin under the reviewer’s name; changes go in as suggestions you accept or reject, as in Suggest mode. Each note is found by its words and what’s around them, so it lands in the right place even after you’ve kept writing. A draft is saved first, and any note whose words have gone is listed so nothing is lost.</li>
     </ul>
     <h4>Equations</h4>
