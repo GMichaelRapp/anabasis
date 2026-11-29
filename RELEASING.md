@@ -42,6 +42,13 @@ The **Release** workflow checks that the tag matches `APP_VERSION`, builds, runs
 
 If something goes wrong, delete the tag (`git push --delete origin v1.0.0` and `git tag -d v1.0.0`), fix the problem, and tag again.
 
+## Test builds (pre-releases)
+
+A version with a hyphen, such as `3.0.0-alpha.1`, is a test build. Pushing its tag runs the same workflow, but the
+release is published as a pre-release and never marked latest; GitHub Pages is not updated (pages.yml skips
+pre-releases), and zerohistory.net rebuilds so `build-alpha.sh` in the zerohistory repo serves it at
+alpha.zerohistory.net. See ALPHA.md.
+
 ## Before a major release
 
 - Try a real project for a week in Chrome, Firefox and Safari.

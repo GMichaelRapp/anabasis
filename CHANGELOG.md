@@ -4,6 +4,16 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+## [3.0.0-alpha.1] — test build
+
+The first test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.
+
+### Added
+- **The .anabasis project file.** One file per project: the project as a SQLite database inside a zip, with a manifest and checksum, and a plain Markdown copy of every document so the writing can be read without Anabasis. Pictures are stored as pictures. 2.x `.json` projects open as before.
+- **Merge another copy of this project.** Edits from another device or a co-author merge by themselves, down to the word. If both copies rewrote the same sentence, both versions are kept, outlined, so you choose; a paragraph deleted in one copy but edited in the other comes back.
+- **The Alpha button.** What this build is, what to try, how much of the browser's storage it's using, and Report a problem, which fills in the version, browser, device, storage and recent error messages, and nothing from your project.
+- **A warning before the browser's space runs out**, at four-fifths full.
+
 ## [2.12.0] — 2026-11-28
 
 The list gathered in the first week of public use, released before a 30-day pause for feedback.

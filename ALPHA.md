@@ -20,7 +20,18 @@ files. Firefox and Safari are tested too; there, saving downloads the project fi
 
 ## Getting an alpha build
 
-Every push builds the app. On GitHub, open **Actions → CI**, choose the most recent run with a green check, and
+**Testers:** open **alpha.zerohistory.net**, and install it from there if you like, or download `anabasis.html` from
+the newest pre-release on the [Releases page](https://github.com/gmichaelrapp/anabasis/releases). The alpha lives
+at its own address, so it can't see or change projects in Anabasis 2.12. The **Alpha** button at the top says what to
+try and opens **Report a problem**.
+
+**Publishing a test build:** set `APP_VERSION` in `src/app.js` to the next test version (`3.0.0-alpha.2`), add a
+`## [3.0.0-alpha.2]` section to `CHANGELOG.md`, merge into `v3-alpha`, then push the tag `v3.0.0-alpha.2` on that
+commit. The Release workflow runs the full suite and publishes a **pre-release**, never marked latest. The 2.12
+download, the GitHub Pages copy and zerohistory.net/anabasis/app/ stay as they are, and zerohistory.net rebuilds so
+alpha.zerohistory.net picks up the new build.
+
+**Between test builds:** every push builds the app. On GitHub, open **Actions → CI**, choose the most recent run with a green check, and
 download **anabasis-…** from the **Artifacts** list at the bottom. Unzip it and double-click `anabasis.html`.
 
 To build it yourself: `python build.py`, then open `dist/anabasis.html`.

@@ -69,6 +69,7 @@ SUITES = {
     't62': '2.12 load test: 300,000 words, 1,500 sources, 3,000 notes, colors throughout, 780 task lists, 25 large sketches; open, switch, home, save and typing within budget',
     't64': '3.0 alpha project package: SQLite inside a zip, round trip, readable copy, search, tampering and hostile packages refused, locked packages',
     't65': '3.0 alpha merging copies: CRDT record fidelity, edits in different paragraphs and sentences, same-sentence collisions kept side by side, delete-vs-edit rescue, unrelated copies refused, end to end through a package, 300k-word timing',
+    't66': '3.0 alpha tester build: the Alpha button, Report a problem with storage and recent errors, the low-space warning, test-build version order and update check, the hosted alpha copy',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']

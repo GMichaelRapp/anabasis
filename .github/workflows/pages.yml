@@ -17,6 +17,8 @@ concurrency:
 
 jobs:
   deploy:
+    # a test build (a pre-release such as v3.0.0-alpha.1) never replaces the hosted copy of the current release
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
