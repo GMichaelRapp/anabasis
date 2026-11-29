@@ -465,6 +465,7 @@ ul.cols2{columns:2;padding-left:18px}
 .rec-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
 .rec-stats div{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
 .rec-stats b{display:block;font-size:22px} .rec-stats span{font-size:11px;color:var(--muted)}
+.usage-text{max-height:46vh;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0 10px}
 .rec-chart{width:100%;height:auto;stroke:none} .rec-chart rect{fill:var(--accent)} .rec-chart .goal{stroke:#d97706;stroke-dasharray:4 3} .rec-chart .axis{stroke:var(--line)} .rec-chart text{font:10px var(--ui);fill:var(--muted)}
 table.rec input[type=date]{width:auto;padding:3px 6px} table.rec select{width:auto;padding:3px 4px}
 .role-tag{font:600 9px var(--ui);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:5px;vertical-align:1px}
@@ -4074,6 +4075,18 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <footer><button id="fbClose">Cancel</button><span class="spacer"></span><button id="fbCopy">Copy</button><button id="fbGitHub" class="primary">Open on GitHub</button></footer>
 </div></dialog>
 
+<!-- usage summary (3.0): counts kept on this device, sent only if you choose, shown in full first -->
+<dialog id="usageDlg" class="wide"><div class="dlg">
+  <h3>Share a usage summary</h3>
+  <div class="body">
+    <p style="margin-top:0">Anabasis counts which of its tools you open, on this device only. Nothing is sent unless you choose to send it here. It helps decide what to improve next. The summary holds <b>counts only</b>: no titles, no text, no names, nothing you wrote. This is all of it:</p>
+    <pre id="usageText" class="usage-text" tabindex="0" aria-label="The summary, exactly as it would be sent"></pre>
+    <label class="inline"><input type="checkbox" id="usageOn"> Keep counting on this device</label>
+    <p class="small muted">Open on GitHub needs a free GitHub account; you can read the report again there before posting it. Without one, choose Copy and paste it into an email.</p>
+  </div>
+  <footer><button id="usageClose">Close</button><button id="usageClear" class="ghost">Clear the counts</button><span class="spacer"></span><button id="usageCopy">Copy</button><button id="usageGitHub" class="primary">Open on GitHub</button></footer>
+</div></dialog>
+
 <!-- quick print (3.0) -->
 <dialog id="qpDlg" class="wide"><div class="dlg">
   <h3>Print or save as PDF</h3>
@@ -4136,7 +4149,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     </ol>
     <p class="small muted" id="alphaStorage"></p>
   </div>
-  <footer><button id="alphaClose">Close</button><span class="spacer"></span><button id="alphaNew">What’s new</button><button id="alphaReport" class="primary">Report a problem</button></footer>
+  <footer><button id="alphaClose">Close</button><span class="spacer"></span><button id="alphaUsage">Share a usage summary</button><button id="alphaNew">What’s new</button><button id="alphaReport" class="primary">Report a problem</button></footer>
 </div></dialog>
 
 <!-- help -->
@@ -4144,9 +4157,9 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <h3>Anabasis <span class="muted small" style="font-weight:500">version <span id="aboutVersion"></span></span> — help &amp; about</h3>
   <div class="body help">
     <blockquote class="help-epigraph" lang="en"><p><span lang="grc">θάλαττα θάλαττα</span></p><p>Presently they could hear the soldiers shouting and passing on the joyful word, “The sea! the sea!”</p><footer>Xenophon, <cite>Anabasis</cite> IV.7, translated by H. G. Dakyns</footer></blockquote>
-    <div class="help-top"><button id="helpTour" class="primary">Take the two-minute tour</button><a href="https://github.com/gmichaelrapp/anabasis/blob/main/docs/quick-start.md" target="_blank" rel="noopener">Quick-start guide</a><button id="helpFeedback">Send feedback</button><button id="helpNew">What’s new</button><button id="helpUpd">Check for a newer version</button></div>
+    <div class="help-top"><button id="helpTour" class="primary">Take the two-minute tour</button><a href="https://github.com/gmichaelrapp/anabasis/blob/main/docs/quick-start.md" target="_blank" rel="noopener">Quick-start guide</a><button id="helpFeedback">Send feedback</button><button id="helpUsage">Share a usage summary</button><button id="helpNew">What’s new</button><button id="helpUpd">Check for a newer version</button></div>
     <h4>Your privacy</h4>
-    <p>Anabasis has no account, no server and no tracking. Your project lives in two places only: the .json file you save, and a working copy in this browser (IndexedDB) so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: looking up a source by DOI (doi.org, Crossref, DataCite), ISBN (Open Library) or web address (Wikipedia’s citation service), checking sources for retractions (Crossref, which receives only the DOIs), checking links (the Internet Archive), backing up to GitHub, or checking for a newer version; <b>Work offline</b> in Settings turns all of those off. <b>Send feedback</b> includes only what you write plus the version, browser and device. A locked project is encrypted (AES-256-GCM) before it is saved or backed up. Anything a project file contains is cleaned on opening, so a file someone sends you can’t run code or call out to the web. Pictures lose their location and camera details when you add them.</p>
+    <p>Anabasis has no account, no server and no tracking. Your project lives in two places only: the .json file you save, and a working copy in this browser (IndexedDB) so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: looking up a source by DOI (doi.org, Crossref, DataCite), ISBN (Open Library) or web address (Wikipedia’s citation service), checking sources for retractions (Crossref, which receives only the DOIs), checking links (the Internet Archive), backing up to GitHub, or checking for a newer version; <b>Work offline</b> in Settings turns all of those off. <b>Send feedback</b> includes only what you write plus the version, browser and device. Anabasis counts which of its tools you open, on this device; <b>Share a usage summary</b> shows you every line of those counts, and they go nowhere unless you send them. A locked project is encrypted (AES-256-GCM) before it is saved or backed up. Anything a project file contains is cleaned on opening, so a file someone sends you can’t run code or call out to the web. Pictures lose their location and camera details when you add them.</p>
     <p>A project holds <b>documents</b>, <b>notes</b> and <b>sources</b>. It autosaves in this browser as you work, but the real copy is the <b>.json file</b> you save. Keep that file somewhere backed up (a synced folder or a private GitHub repo).</p>
     <h4>Where things are</h4>
     <ul class="help-map">
