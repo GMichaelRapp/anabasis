@@ -2697,7 +2697,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
         <h6>Threads <button class="ghost small hl" id="rsNewThread">+ Thread</button></h6><ul class="outline rs-threads" id="rsThreads"></ul>
         <h6>Claims in this document <span class="badge" id="rsClaimCount"></span></h6><div class="small muted ol-sum" id="rsClaimSum"></div><ul class="outline" id="rsClaims"></ul>
         <h6>Due for review <span class="badge" id="rsKeyCount"></span></h6><ul class="outline" id="rsKeys"></ul>
-        <h6>Open questions <span class="h6-acts"><button class="ghost small hl soc-btn" id="rsSoc" aria-label="Ask Socrates" title="Ask Socrates: questions to start from"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg></button><button class="ghost small hl" id="rsNewQ">+ Question</button></span></h6><ul class="outline" id="rsQs"></ul>
+        <h6>Open questions <span class="h6-acts"><button class="ghost small hl soc-btn" id="rsSoc" aria-label="Ask Socrates" title="Ask Socrates: questions to start from"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg></button><button class="ghost small hl" id="rsNewQ">+ Question</button></span></h6><ul class="outline" id="rsQs"></ul>
         <p class="small muted rs-tip">Select a passage, then use <b>Mark</b> in the toolbar, or press <kbd>Ctrl/Cmd+Alt+G</kbd> then <kbd>T</kbd> thread, <kbd>K</kbd> code, <kbd>C</kbd> claim, <kbd>R</kbd> review, <kbd>Q</kbd> question, <kbd>S</kbd> Socrates, <kbd>O</kbd> Oracle.</p>
       </div>
     </section>
@@ -2788,7 +2788,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
         <button data-m="cl" role="menuitem"><span class="mk-i mk-cl" aria-hidden="true"></span>Claim to check <kbd>C</kbd></button>
         <button data-m="rv" role="menuitem"><span class="mk-i mk-rv" aria-hidden="true">⚑</span>Key for review… <kbd>R</kbd></button>
         <button data-m="q" role="menuitem"><span class="mk-i mk-q" aria-hidden="true">?</span>Link to a question… <kbd>Q</kbd></button>
-        <button data-m="soc" role="menuitem"><span class="mk-i mk-soc" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg></span>Ask Socrates… <kbd>S</kbd></button>
+        <button data-m="soc" role="menuitem"><span class="mk-i mk-soc" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg></span>Ask Socrates… <kbd>S</kbd></button>
         <button data-m="orc" role="menuitem"><span class="mk-i mk-soc" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M6 7a6 6 0 0 0 12 0"/><path d="M8.5 12 6 20M15.5 12 18 20M12 13v7"/></svg></span>Consult the Oracle… <kbd>O</kbd></button>
         <button data-m="lang" role="menuitem"><span class="mk-i mk-lang" aria-hidden="true">あ</span>Language of this passage…</button>
         <button data-m="tl" role="menuitem"><span class="mk-i mk-lang" aria-hidden="true">Ꙗ</span>Transliterate…</button>
@@ -3345,7 +3345,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <footer><button id="proofFixAll" class="primary">Fix all spellings</button><button id="proofAgain">Check again</button><button id="proofClose" style="margin-left:auto">Close</button></footer>
 </div></dialog>
 <dialog id="socDlg" aria-labelledby="socTitle"><div class="dlg soc">
-  <h3 id="socTitle"><svg class="soc-coin" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="c-face"/><circle cx="24" cy="24" r="21.6" class="c-beads"/><circle cx="24" cy="24" r="18.6" class="c-ring"/><g class="c-owl" transform="translate(10.4 9.4) scale(1.13)"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></g></svg>Socrates</h3>
+  <h3 id="socTitle"><svg class="soc-coin" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="c-face"/><circle cx="24" cy="24" r="21.6" class="c-beads"/><circle cx="24" cy="24" r="18.6" class="c-ring"/><g class="c-owl" transform="translate(10.4 9.4) scale(1.13)"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></g></svg>Socrates</h3>
   <div class="body">
     <div id="socDeck">
     <p class="soc-lede">Questions to start from. Fill the blank, change the words, make it yours.</p>
@@ -3379,7 +3379,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <div class="row"><input id="qText" placeholder="e.g. How many men actually reached Trapezus?"><button id="qNew" class="primary">Add</button></div>
     <div class="tip">Questions are shared with Plan. Record what you find on the research desk.</div>
   </div>
-  <footer><button id="qSoc" class="ghost soc-btn" title="Questions to start from"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg>Ask Socrates</button><div class="spacer"></div><button id="qCancel">Cancel</button></footer>
+  <footer><button id="qSoc" class="ghost soc-btn" title="Questions to start from"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg>Ask Socrates</button><div class="spacer"></div><button id="qCancel">Cancel</button></footer>
 </div></dialog>
 
 <!-- manuscript -->
