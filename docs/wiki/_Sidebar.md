@@ -28,4 +28,4 @@
 **Elsewhere**
 - [Quick start](https://github.com/gmichaelrapp/anabasis/blob/main/docs/quick-start.md)
 - [Download](https://github.com/gmichaelrapp/anabasis/releases/latest)
-- [Hosted copy](https://zerohistory.net/anabasis/app/)
+- [Hosted copy](https://anabasis.zerohistory.net/app/)

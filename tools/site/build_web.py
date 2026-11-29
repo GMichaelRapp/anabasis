@@ -2,7 +2,9 @@
 
     python tools/site/build_web.py           # needs dist/anabasis.html (python build.py, or a release download)
     python tools/site/build_web.py --out DIR --base /anabasis/
-                                             # for a site that serves Anabasis under a path (zerohistory.net/anabasis/)
+                                             # for a site that serves Anabasis under a path
+    python tools/site/build_web.py --out DIR/_anabasis --host anabasis.zerohistory.net --dir /_anabasis/
+                                             # for an address of its own on a shared Netlify site
 
 site/
   index.html                 the front page (web/index.html, with version and size filled in)
@@ -12,9 +14,14 @@ site/
   fonts/, img/               the page's own fonts and images: it loads nothing from elsewhere
   _headers, _redirects       Netlify settings
 
-zerohistory.net builds this into its own site under /anabasis/ (see build-anabasis.sh in the
-zerohistory repo): it downloads this repo and the latest release, then runs this script with
---base, which adds a <base> to the page and prefixes the Netlify headers and redirects.
+zerohistory.net builds this into its own site (see build-anabasis.sh in the zerohistory repo): it
+downloads this repo and the latest release, then runs this script.
+
+--base serves Anabasis under a path: it adds a <base> to the page and prefixes the Netlify headers and
+redirects. --host gives it an address of its own instead (anabasis.zerohistory.net): the files go in a
+folder (--dir) that Netlify serves at that address, so the page's links stay at /, the headers cover
+both the address people see and the folder behind it, and the redirects name the host. The last line
+of _redirects then sends everything else at that host to the folder; it must stay last.
 """
 import argparse, re, shutil, sys
 from pathlib import Path
@@ -74,7 +81,7 @@ REDIRECTS = """{P}/download        {P}/anabasis.html                            
 """
 
 
-def main(out=SITE, base='/'):
+def main(out=SITE, base='/', host=None, folder=None):
     app = ROOT / 'dist' / 'anabasis.html'
     if not app.exists(): sys.exit('Build first (python build.py), or download a release into dist/anabasis.html')
     html = app.read_text(encoding='utf-8')
@@ -105,6 +112,16 @@ def main(out=SITE, base='/'):
     pre = base.rstrip('/')
     headers = HEADERS.replace('{CSP}', CSP).replace('{P}', pre)
     redirects = REDIRECTS.replace('{P}', pre)
+    if host:
+        folder = '/' + folder.strip('/')
+        # Netlify may match headers on the address asked for or on the file served, so cover both. The
+        # bare / and /index.html are the host site's own home page, so those two stay with the folder.
+        bare = '\n\n'.join(b for b in HEADERS.replace('{CSP}', CSP).replace('{P}', '').split('\n\n')
+                            if b.split('\n', 1)[0].strip() not in ('/', '/index.html'))
+        headers = HEADERS.replace('{CSP}', CSP).replace('{P}', folder) + '\n' + bare
+        redirects = ''.join(f'https://{host}{f}  {t}  {c}\n'
+                            for f, t, c in (l.split() for l in REDIRECTS.replace('{P}', '').strip().split('\n')))
+        redirects += f'https://{host}/*  {folder}/:splat  200!\n'
     (out / '_headers').write_text(headers, encoding='utf-8')
     (out / '_redirects').write_text(redirects, encoding='utf-8')
     print(f'site/ for Anabasis {version} ({size}): front page, app/, download, {len(FONTS)} fonts, {len(SHOTS)} screenshots')
@@ -114,5 +131,8 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', type=Path, default=SITE)
     ap.add_argument('--base', default='/')
+    ap.add_argument('--host', help='serve at an address of its own, such as anabasis.zerohistory.net')
+    ap.add_argument('--dir', default='/_anabasis/', help='with --host: the folder Netlify serves at that address')
     a = ap.parse_args()
-    main(a.out.resolve(), a.base if a.base.endswith('/') else a.base + '/')
+    if a.host and a.base != '/': ap.error('--host serves from /; leave out --base')
+    main(a.out.resolve(), a.base if a.base.endswith('/') else a.base + '/', a.host, a.dir)

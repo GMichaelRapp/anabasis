@@ -121,7 +121,7 @@ async def main():
 
         # ---- installing as an app (2.9)
         r = await pg.evaluate("(() => { openSettings(); return $('#stInstall').innerText; })()")
-        check('Settings says how to install: from the hosted copy, since a file can’t be installed', 'browsers install apps only from a website' in r and 'zerohistory.net/anabasis/app' in r, r)
+        check('Settings says how to install: from the hosted copy, since a file can’t be installed', 'browsers install apps only from a website' in r and 'anabasis.zerohistory.net/app' in r, r)
         r = await pg.evaluate("(async () => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => { window.__asked = 1; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); const b = $('#stInstallGo'); const had = !!b; b && b.click(); await new Promise(z => setTimeout(z, 50)); return { had, asked: !!window.__asked, after: $('#stInstall').innerText }; })()")
         check('…and where the browser can install it, an Install button that asks the browser', r['had'] and r['asked'] and 'Install Anabasis' not in r['after'], r)
         await pg.evaluate("$('#settingsDlg').close()")

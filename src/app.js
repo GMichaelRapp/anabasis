@@ -15035,7 +15035,7 @@ formatted, install Pandoc (pandoc.org) and run, inside that document's folder:
 
   pandoc "NAME.md" --citeproc -o "NAME.docx"
 
-Anabasis: https://zerohistory.net/anabasis/
+Anabasis: https://anabasis.zerohistory.net/
 ` });
   download(root + '.zip', zipStore(files), 'application/zip');
   toast(`Archive: ${all.length} document${all.length === 1 ? '' : 's'}, ${P.notes.length} note${P.notes.length === 1 ? '' : 's'}, ${P.sources.length} source${P.sources.length === 1 ? '' : 's'} and the project file, as plain files.`);
@@ -18516,13 +18516,21 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 var installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installRender(); });
 addEventListener('appinstalled', () => { installEvt = null; installRender(); toast('Anabasis is installed. Open it from your Dock, Start menu or home screen, even offline.'); });
-const HOSTED_URL = 'https://zerohistory.net/anabasis/app/';
+const HOSTED_URL = 'https://anabasis.zerohistory.net/app/';
+// 3.0 moved to its own address. A browser keeps each address's projects apart, so someone arriving here for the
+// first time may have their work at the old one: say once where it is and how to bring it across.
+const OLD_HOSTED_URL = 'https://zerohistory.net/anabasis/app/';
+async function movedNotice(host = location.hostname) {
+  if (host !== 'anabasis.zerohistory.net' || PREFS.movedSeen) return;
+  PREFS.movedSeen = true; savePrefs();
+  if (await ask('Used Anabasis before?', 'If you kept projects at zerohistory.net/anabasis/app, they’re still there: a browser keeps each web address’s projects apart. Open the old address, choose Save to keep each project as a file, then come back here and choose Open.', 'Open the old address')) window.open(OLD_HOSTED_URL, '_blank', 'noopener');
+}
 function installRender() {
   const el = $('#stInstall'); if (!el) return;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), safari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
   if (isStandalone()) el.textContent = 'Installed. Anabasis opens in its own window and works offline.';
   else if (installEvt) el.innerHTML = `<button class="small primary-soft" id="stInstallGo">Install Anabasis</button> <span class="muted">Its own window, a Dock or Start menu icon, and it works offline.</span>`;
-  else if (location.protocol === 'file:' || !IS_HOSTED) el.innerHTML = `This copy is a file, and browsers install apps only from a website. Open the hosted copy, <a href="${HOSTED_URL}" target="_blank" rel="noopener">zerohistory.net/anabasis/app</a>, and install it from there. Your work moves across with <b>Save</b> and <b>Open</b>.`;
+  else if (location.protocol === 'file:' || !IS_HOSTED) el.innerHTML = `This copy is a file, and browsers install apps only from a website. Open the hosted copy, <a href="${HOSTED_URL}" target="_blank" rel="noopener">anabasis.zerohistory.net/app</a>, and install it from there. Your work moves across with <b>Save</b> and <b>Open</b>.`;
   else if (ios) el.innerHTML = 'On an iPhone or iPad: tap <b>Share</b>, then <b>Add to Home Screen</b>.';
   else if (safari) el.innerHTML = 'In Safari: <b>File → Add to Dock</b> (or Share → Add to Dock).';
   else el.innerHTML = 'In Chrome or Edge, choose the install icon at the right of the address bar, or ⋮ → <b>Cast, save and share → Install page as app</b>. Firefox doesn’t install web apps.';
@@ -20289,6 +20297,7 @@ function sendClip(to, clip) {
   appReady = true; applyWritingView(); pbLayoutAll(); setupInstall();
   restoreAutosaveHandle();
   if (!clip) findOtherTab(false).then(o => { if (o) showTabWarning(); });
+  if (!clip && FIRST_VISIT) await movedNotice();
   if (!clip && FIRST_VISIT && !PREFS.toured) setTimeout(() => startTour(), 350);
   else if (!clip && PREFS.startHome !== false) openHome();
   if (rec && rec.project && dirtyFile && !clip) toast('Restored your unsaved work from this browser.');
