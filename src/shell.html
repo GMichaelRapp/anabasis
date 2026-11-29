@@ -75,6 +75,12 @@ svg:not(mjx-container svg){width:16px;height:16px;vertical-align:-3px;fill:none;
 /* ---------- top bar ---------- */
 .topbar{height:48px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--panel)}
 .brand{font-weight:650;letter-spacing:.2px;margin-right:4px;white-space:nowrap}
+.alpha-badge{font:inherit;font-size:12px;font-weight:650;letter-spacing:.3px;padding:2px 9px;border-radius:999px;border:1.5px solid var(--warn,#B8860B);color:var(--ink);background:transparent;margin-right:6px;cursor:pointer}
+.alpha-badge:hover,.alpha-badge:focus-visible{background:var(--accent-soft)}
+.alpha-badge.fresh{position:relative}.alpha-badge.fresh::after{content:"";position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:50%;background:var(--warn,#B8860B)}
+@media (max-width:400px){.alpha-badge{font-size:0;padding:2px 7px;margin-right:2px}.alpha-badge::before{content:"α";font-size:14px;line-height:1}}
+@media (max-width:340px){.alpha-badge{display:none}} /* the smallest phones: About this alpha is in the command search */
+#alphaDlg ol{padding-left:1.3em;margin:.4em 0}#alphaDlg li{margin:.25em 0}
 .brand{display:flex;align-items:center;gap:7px;border:0;background:none;padding:4px 6px;font:inherit;font-weight:650;color:var(--ink)}
 .brand:hover{background:var(--line2)}
 body.home-on .brand{background:var(--accent-soft)}
@@ -2535,6 +2541,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 <header class="topbar pbar" id="topBar">
   <button class="icon ghost" id="btnSide" aria-label="Show or hide the sidebar" title="Show or hide the sidebar"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
   <button class="brand ghost" id="btnHome" title="Project home"><svg class="brand-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"> <rect width="64" height="64" rx="14" fill="#24456E"/> <path d="M12 50 L32 14 L52 50" fill="none" stroke="#D9A440" stroke-width="9" stroke-linejoin="miter" stroke-miterlimit="10"/> </svg><span>Anabasis</span></button>
+  <button id="alphaBadge" class="alpha-badge hidden" aria-label="Alpha: about this test build" title="About this test build, and Report a problem">Alpha</button>
   <button id="lockBadge" class="ghost lock-badge" title="This project is locked with a password" aria-label="Locked project"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
   <input id="projTitle" class="proj-title" aria-label="Project title" data-minw="84">
   <span id="saveState" class="save-state" data-pri="3" data-nomenu></span>
@@ -4028,6 +4035,24 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <p class="small muted">Open on GitHub needs a free GitHub account. Without one, choose Copy and paste it into an email or a message.</p>
   </div>
   <footer><button id="fbClose">Cancel</button><span class="spacer"></span><button id="fbCopy">Copy</button><button id="fbGitHub" class="primary">Open on GitHub</button></footer>
+</div></dialog>
+
+<!-- the alpha: what it is and what to try -->
+<dialog id="alphaDlg"><div class="dlg">
+  <h3>Anabasis <span id="alphaVer"></span>: a test build</h3>
+  <div class="body">
+    <p style="margin-top:0">Thank you for trying this. It’s an early build of Anabasis 3.0, here to find what breaks before anyone relies on it.</p>
+    <p><b>Keep your work safe.</b> Use a copy of a project, not your only one, and keep your 2.12 files. This build lives at its own address, so it can’t touch projects in Anabasis 2.12.</p>
+    <h4>Worth trying</h4>
+    <ol>
+      <li>Open a 2.12 project file, save it, close the tab, and open the .anabasis file again.</li>
+      <li>Install it (in Chrome or Edge, the install button in the address bar; in Safari, Share → Add to Dock or Add to Home Screen), then open it with the internet off.</li>
+      <li>Edit a copy of the project on another device, then choose <b>Merge another copy of this project</b> from the command palette.</li>
+      <li>Write for a while on a tablet or phone.</li>
+    </ol>
+    <p class="small muted" id="alphaStorage"></p>
+  </div>
+  <footer><button id="alphaClose">Close</button><span class="spacer"></span><button id="alphaNew">What’s new</button><button id="alphaReport" class="primary">Report a problem</button></footer>
 </div></dialog>
 
 <!-- help -->
