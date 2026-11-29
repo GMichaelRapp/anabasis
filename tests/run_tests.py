@@ -87,6 +87,18 @@ SUITES = {
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
+# How long each suite took on a recent full run, in seconds: --shard uses these to split the suites into groups of
+# about equal length, so CI can run the groups side by side. A suite missing here counts as 15 s.
+TIMES = {'t1': 12, 't6': 10, 't8': 15, 't10': 12, 't11': 11, 't12': 23, 't14': 12, 't15': 2, 't17': 11, 't19': 13, 't20': 35, 't21': 10, 't22': 34, 't23': 26, 't24': 23, 't25': 240, 't26': 5, 't27': 14, 't28': 164, 't29': 15, 't31': 22, 't30': 36, 't32': 13, 't33': 17, 't34': 16, 't35': 13, 't36': 30, 't37': 24, 't38': 30, 't39': 19, 't40': 20, 't41': 10, 't42': 10, 't43': 14, 't44': 13, 't45': 0, 't46': 34, 't47': 7, 't48': 24, 't49': 17, 't50': 29, 't51': 13, 't52': 11, 't53': 9, 't54': 9, 't55': 8, 't56': 30, 't57': 6, 't58': 27, 't59': 11, 't60': 18, 't61': 15, 't62': 22, 't64': 9, 't65': 16, 't66': 5, 't67': 9, 't68': 9, 't69': 7, 't70': 5, 't71': 12, 't72': 5, 't73': 5, 't74': 4, 't75': 6, 't76': 5, 't77': 6, 't78': 6, 't79': 32, 't80': 30, 't81': 5}
+
+
+def shard(names, k, n):
+    """The k-th of n groups (1-based), balanced by TIMES: the longest suite goes to the group with the least so far."""
+    groups = [[0, []] for _ in range(n)]
+    for name in sorted(names, key=lambda x: -TIMES.get(x, 15)):
+        g = min(groups, key=lambda g: g[0]); g[0] += TIMES.get(name, 15); g[1].append(name)
+    keep = set(groups[k - 1][1])
+    return [x for x in names if x in keep]
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -113,6 +125,7 @@ def verdict(out, code):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('only', nargs='*'); ap.add_argument('--degraded', action='store_true'); ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--shard', help='run one of N groups of suites of about equal length, as K/N (CI runs them side by side)')
     a = ap.parse_args()
     dist = ROOT / 'dist' / 'anabasis.html'
     if not dist.exists(): sys.exit('Build first: python build.py')
@@ -123,6 +136,9 @@ def main():
     srv = serve(out, a.port)
     env = dict(os.environ, ANABASIS_OUT=str(out), ANABASIS_URL=(out / 'anabasis.html').as_uri(), ANABASIS_HTTP=f'http://localhost:{a.port}/', PYTHONUNBUFFERED='1')
     names = a.only or (DEGRADED if a.degraded else list(SUITES))
+    if a.shard:
+        k, n = (int(x) for x in a.shard.split('/')); assert 1 <= k <= n, '--shard K/N with 1 ≤ K ≤ N'
+        names = shard(names, k, n); print(f'group {k} of {n}: {len(names)} suites, about {sum(TIMES.get(x, 15) for x in names) // 60} min')
     failed = []
     for n in names:
         cmd = [sys.executable, str(T / 'degraded.py'), str(T / f'{n}.py')] if a.degraded else [sys.executable, str(T / f'{n}.py')]
