@@ -15,7 +15,7 @@ const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
 const APP_VERSION = '3.0.0-alpha.2';
-const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labelled reports, alpha updates
+const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labeled reports, alpha updates
 /* File-format migrations. Each step takes a project at version n and returns it at n + 1.
    Add a step here whenever the shape of the saved file changes, and bump FORMAT. */
 const MIGRATIONS = {
@@ -2623,7 +2623,7 @@ function renderCompile() {
   const vis = cmVisible();
   $('#cmList').innerHTML = vis.length ? vis.map((o, i) => {
     const n = P.notes.find(x => x.id === o.id);
-    return `<li data-id="${o.id}"><input type="checkbox" ${o.on ? 'checked' : ''}><span><span class="kind">${esc(n.kind)}</span> ${esc(n.title || firstLine(n.body) || 'Untitled')} <span class="muted small">${n.tags.map(t => '#' + esc(t)).join(' ')}</span></span>
+    return `<li data-id="${o.id}"><input type="checkbox" ${o.on ? 'checked' : ''} aria-label="Include “${esc((n.title || firstLine(n.body) || 'Untitled').slice(0, 80))}”"><span><span class="kind">${esc(n.kind)}</span> ${esc(n.title || firstLine(n.body) || 'Untitled')} <span class="muted small">${n.tags.map(t => '#' + esc(t)).join(' ')}</span></span>
       <button class="ghost" data-a="up" ${i ? '' : 'disabled'} title="Move up">↑</button><button class="ghost" data-a="down" ${i < vis.length - 1 ? '' : 'disabled'} title="Move down">↓</button></li>`;
   }).join('') : '<li class="muted">No notes match these filters.</li>';
   $('#cmCount').textContent = vis.filter(o => o.on).length + ' selected';
@@ -3049,7 +3049,7 @@ const COMMANDS = [
   ['Compile notes into a draft…', () => $('#btnCompile').click()], ['Export Word (.docx)', () => exportDocx(curDoc())], ['Export PDF', () => exportPDF()],
   ['Save project', () => saveProject(false)], ['Page setup', () => $('#btnPageSetup').click()], ['Settings', () => openSettings()],
   ['Notes board (cards, piles, canvas)', () => openBoard()], ['Web clipper (bookmarklet)', () => openClipper()], ['Add source from a URL, DOI or ISBN', () => { switchTab('sources'); document.body.classList.add('side-open'); $('#quickId').focus(); }],
-  ['Import a Word document (.docx)', () => $('#fileDocx').click()], ['Versions: save or compare', () => openVersions()], ['Export ePub (e-book)', () => exportEpub(curDoc())],
+  ['Import a Word document (.docx)', () => $('#fileDocx').click()], ['Versions: save or compare', () => openDrafts()], ['Export ePub (e-book)', () => exportEpub(curDoc())],
   ['Names & spellings', () => openNames()], ['Source audit', () => openAudit('all')], ['Permissions log: credits and rights for figures, tables and quotations', () => openPerms()], ['Check links: web sources against the Wayback Machine', () => openLinks()], ['Writing record & chapter status', () => openRecord()], ['Revision lens', () => toggleLens()],
   ['Add a comment on the selection', () => addComment()], ['Templates: front & back matter', () => openTemplates()], ['Chronology from dated notes', () => chronologyDoc()],
   ['Annotated bibliography', () => annotatedBibliography()], ['Literature grid: sources against your questions and themes', () => openDesk('lit')], ['Draft a literature review from the literature grid', () => lgReview()], ['Codes: the codebook and every coded passage', () => openDesk('codes')], ['Code the selected passage', () => openCodePick()], ['Check sources for retractions and corrections (Crossref)', () => openRetractions()], ['Find duplicate sources', () => openDups()], ['Research guide: stages, checklists, methods, glossary', () => openGuide()], ['Checklist: before you submit', () => openGuide('checks')], ['Glossary of research terms', () => openGuide('terms')], ['Reading list: sources to read', () => { srcSTFilter = 'rd:toread'; switchTab('sources'); renderSourceList(); }], ['Archive photos: box and folder, transcription, notes', () => openPhotos()], ['Interview transcript → quote notes', () => openTranscript()], ['Timeline of dated notes', () => { PREFS.boardGroup = 'timeline'; savePrefs(); openBoard(); }],
@@ -3344,7 +3344,7 @@ let msOff = new Set();
 function msDocs() { const sc = $('#msScope').value; return sc === '__all' ? binderOrder() : docsInPart(sc); }
 function renderMsList() {
   const docs = msDocs();
-  $('#msList').innerHTML = docs.map(d => { const pt = P.parts.find(x => x.id === d.partId); return `<li data-id="${d.id}"><input type="checkbox" ${msOff.has(d.id) ? '' : 'checked'}><span>${pt ? `<span class="muted small">${esc(pt.name)} › </span>` : ''}${esc(d.title || 'Untitled')}</span><span class="muted small">${docWords(d).toLocaleString()}</span></li>`; }).join('') || '<li class="muted">No documents.</li>';
+  $('#msList').innerHTML = docs.map(d => { const pt = P.parts.find(x => x.id === d.partId); return `<li data-id="${d.id}"><input type="checkbox" ${msOff.has(d.id) ? '' : 'checked'} aria-label="Include “${esc(d.title || 'Untitled')}”"><span>${pt ? `<span class="muted small">${esc(pt.name)} › </span>` : ''}${esc(d.title || 'Untitled')}</span><span class="muted small">${docWords(d).toLocaleString()}</span></li>`; }).join('') || '<li class="muted">No documents.</li>';
   const on = docs.filter(d => !msOff.has(d.id));
   $('#msCount').textContent = `${on.length} document${on.length === 1 ? '' : 's'} · ${on.reduce((n, d) => n + docWords(d), 0).toLocaleString()} words`;
 }
@@ -5352,8 +5352,8 @@ function openRecord() {
   $('#recPattern').innerHTML = patternsHTML();
   const ST = ['', 'idea', 'drafting', 'revising', 'final'];
   $('#recDocs').innerHTML = binderOrder().map(d => { const w = docWords(d); return `<tr data-d="${d.id}"><td>${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role}</span>` : ''}${esc(d.title || 'Untitled')}</td>
-    <td><select data-r="status">${ST.map(s => `<option value="${s}" ${s === d.status ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></td>
-    <td><input type="date" data-r="deadline" value="${esc(d.deadline || '')}"></td><td>${w.toLocaleString()}${d.target ? ` / ${d.target.toLocaleString()}<span class="bar"><i style="width:${Math.min(100, w / d.target * 100)}%"></i></span>` : ''}</td><td>${dueLabel(d)}</td></tr>`; }).join('');
+    <td><select data-r="status" aria-label="Status of “${esc(d.title || 'Untitled')}”">${ST.map(s => `<option value="${s}" ${s === d.status ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></td>
+    <td><input type="date" data-r="deadline" value="${esc(d.deadline || '')}" aria-label="Deadline for “${esc(d.title || 'Untitled')}”"></td><td>${w.toLocaleString()}${d.target ? ` / ${d.target.toLocaleString()}<span class="bar"><i style="width:${Math.min(100, w / d.target * 100)}%"></i></span>` : ''}</td><td>${dueLabel(d)}</td></tr>`; }).join('');
   $('#recDlg').showModal();
 }
 $('#recDocs').addEventListener('change', e => { const tr = e.target.closest('tr'); const d = P.docs.find(x => x.id === tr.dataset.d); d[e.target.dataset.r] = e.target.value; markDirty(); renderDocList(); tr.lastElementChild.innerHTML = dueLabel(d); });
@@ -10026,7 +10026,7 @@ function askPassword(title, msg, { confirm = false, allowFresh = false, stay = f
 }
 $('#pwDlg').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#pwOk').click(); } });
 const askRecovery = () => ask('Use the recovery key', 'Type the recovery key you printed or saved when you made it. Capitals, spaces and dashes don’t matter.', 'Unlock', '');
-const pkMsg = e => (e && (e.name === 'NotAllowedError' || e.name === 'AbortError') ? 'The passkey was cancelled or timed out. Try again, or use your password.' : (e && e.message) || 'The passkey didn’t unlock it.');
+const pkMsg = e => (e && (e.name === 'NotAllowedError' || e.name === 'AbortError') ? 'The passkey was canceled or timed out. Try again, or use your password.' : (e && e.message) || 'The passkey didn’t unlock it.');
 async function unlockWith(wraps, how, pass) { // the project key's bytes from one of the ways in (throws when it doesn't open)
   if (how === '__passkey') return rawFromPasskey(wraps);
   if (how === '__recovery') { const t = await askRecovery(); if (t === null) throw new Error(''); return rawFromRecovery(wraps, t); }
@@ -15905,7 +15905,7 @@ const STARTERS = {
       { title: 'Chapter 2: An Army That Had to Eat', blocks: [
         ['h1', 'An Army That Had to Eat'],
         ['p', 'Histories of the retreat of the Ten Thousand usually turn on courage and command. This chapter argues that ⟪th:Logistics|the march is better read as a long negotiation with hunger⟫, one that shaped the army’s route, its pace and its politics.{c:lee:21–24}'],
-        ['p', '⟪cl:ok|Xenophon’s narrative names food or forage at nearly every halt⟫{c:xen:Book IV} and ties several of the army’s hardest choices to it. ⟪q:numbers|The army that left Cunaxa was far larger than its hoplite count suggests, because servants, women and traders travelled with it.⟫{c:lee:259–275}'],
+        ['p', '⟪cl:ok|Xenophon’s narrative names food or forage at nearly every halt⟫{c:xen:Book IV} and ties several of the army’s hardest choices to it. ⟪q:numbers|The army that left Cunaxa was far larger than its hoplite count suggests, because servants, women and traders traveled with it.⟫{c:lee:259–275}'],
         ['h2', 'Living off the land'],
         ['p', '⟪th:Logistics|Where villages had grain, the army stopped; where they had none, it moved on quickly or fought its way to the next stores.⟫ ⟪cl:need|Daily needs ran into many tons of grain for a force of this size⟫, a figure the chapter still has to establish from comparable armies.{fn:Engels’s method for Alexander’s army, which counts rations per person and per pack animal, is the model here; the numbers have to be rebuilt for a smaller, slower force.}'],
         ['p', '⟪rv:Verify a fact|7|Check the halt-by-halt list against Lee’s appendix|Of the stops Xenophon describes in the Carduchian mountains, most turn on the question of supplies.⟫{c:lee:31}'],
@@ -16640,6 +16640,13 @@ const TB_ICON = {
   keys: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
 };
 if (window.ResizeObserver) { const ro = new ResizeObserver(pbSoon); PBARS.forEach(p => ro.observe(p.bar)); }
+// 3.0: the top bar's content changes without its size changing ("Unsaved changes · kept in browser" appearing, the lock
+// badge, the resume notice, a longer project title), so fit it again then too; its own fitting (pb-off) doesn't count
+if (window.MutationObserver) {
+  const mo = new MutationObserver(ms => { if (ms.some(m => m.type !== 'attributes' || String(m.oldValue || '').replace(/\s*pb-off\b/g, '').trim() !== String(m.target.getAttribute(m.attributeName) || '').replace(/\s*pb-off\b/g, '').trim())) pbSoon(); });
+  ['saveState', 'lockBadge', 'autoResume', 'alphaBadge'].forEach(id => { const el = document.getElementById(id); if (el) mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'], attributeOldValue: true }); });
+  const pt = document.getElementById('projTitle'); if (pt) pt.addEventListener('input', pbSoon);
+}
 addEventListener('resize', pbSoon);
 document.fonts && document.fonts.ready.then(pbSoon);
 

@@ -1771,6 +1771,7 @@ body.side-hidden #sidebar{display:none}
   @supports (height:100dvh){ dialog{height:100dvh;max-height:100dvh!important} }
   :root dialog{border:0}
   dialog .dlg{display:flex;flex-direction:column;height:100%;max-height:none!important}
+  dialog.pal{margin-top:0} /* 3.0: full-screen on a phone, so the search and the switcher don't start a tenth of the way down and run off the bottom */
   dialog .dlg h3{padding-top:max(14px,env(safe-area-inset-top))}
   dialog .dlg .body{flex:1;overflow:auto}
   dialog .dlg footer{padding-bottom:max(12px,env(safe-area-inset-bottom));flex-wrap:wrap}
@@ -3962,7 +3963,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 </div></dialog>
 
 <!-- search everything -->
-<dialog id="palDlg" class="wide pal"><div class="dlg">
+<dialog id="palDlg" class="wide pal" aria-label="Command search"><div class="dlg">
   <div class="body" style="padding-top:14px"><input id="palQ" placeholder="Search documents, notes and sources, or type a command…" autocomplete="off"><ul class="pick palette" id="palList"></ul></div>
 </div></dialog>
 
