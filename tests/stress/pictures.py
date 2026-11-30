@@ -108,7 +108,7 @@ async def main():
             # browser. The file is the copy that counts, and it's checked above; the working copy is checked at tablet size.
             if total / 1e6 <= TABLET_MB:
                 rep.check('the browser’s working copy comes back with every picture, or Anabasis said there was no room for it', n2 == N or no_room, {'pictures': n2, 'said no room': no_room})
-            else: rep.metric('working copy', f'{n2} of {N} pictures (not checked: past this test browser’s storage allowance)')
+            else: rep.metric('working copy', f'{n2} of {N} pictures (not checked at this size: a test machine may clear a site this big)')
             await pg.evaluate("() => { window.ask = async () => true; }")
             w = asyncio.ensure_future(watch())
             t0 = time.time()
