@@ -1254,6 +1254,7 @@ function titleBlockHTML(doc) {
     (q.affil ? q.affil.split(/\n+/).filter(Boolean).map(x => `<p class="tb-affil">${esc(x)}</p>`).join('') : '') + (m.date ? `<p>${esc(m.date)}</p>` : '') + authorNoteHTML(doc);
 }
 function openDoc(id, skipSync = false) {
+  if (typeof WSK !== 'undefined' && WSK.doc && WSK.doc !== id) { WSK.b = WSK.k = null; WSK.doc = ''; setTimeout(wsShow, 0); } // a block belongs to its document, as in WordStar
   rcTouch('d', id);
   if (!skipSync) syncEditor();
   if (P && curDoc()) qmFlush();
@@ -3142,7 +3143,7 @@ if (window.visualViewport) { visualViewport.addEventListener('resize', kbTrack);
 /* ---------- settings ---------- */
 function openSettings() {
   $('#stRemind').value = String(PREFS.remindMins); $('#stGoal').value = PREFS.sessionGoal || '';
-  $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the project file a few seconds after you stop typing, once you’ve saved it there. Keep it in a folder Drive, iCloud or OneDrive syncs, and what you write on another device merges in by itself.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
+  $('#stWsKeys').checked = !!PREFS.wsKeys; $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the project file a few seconds after you stop typing, once you’ve saved it there. Keep it in a folder Drive, iCloud or OneDrive syncs, and what you write on another device merges in by itself.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
   $('#stOrcManner').value = orcManner(); installRender(); holdRender();
   $('#settingsDlg').showModal(); renderStorageStatus();
 }
@@ -3150,6 +3151,7 @@ $('#btnSettings').addEventListener('click', openSettings);
 $('#stCancel').addEventListener('click', () => $('#settingsDlg').close());
 $('#stOk').addEventListener('click', () => {
   PREFS.remindMins = +$('#stRemind').value; PREFS.sessionGoal = Math.max(0, parseInt($('#stGoal').value, 10) || 0);
+  PREFS.wsKeys = $('#stWsKeys').checked;
   PREFS.dailyGoal = Math.max(0, parseInt($('#stDaily').value, 10) || 0); PREFS.startHome = $('#stHome').checked; PREFS.scrSize = +$('#stScrSize').value; PREFS.scrFont = $('#stScrFont').value; PREFS.scrLh = $('#stScrLh').value; const updWas = PREFS.updCheck; PREFS.updCheck = $('#stUpd').checked; PREFS.offline = $('#stOffline').checked; applyScreen(); if (PREFS.updCheck && !updWas) { PREFS.updAt = 0; setTimeout(updMaybe, 300); } PREFS.tipsOff = !$('#stTips').checked; tipCheck(); const wasAuto = !!PREFS.fileAutosave; PREFS.fileAutosave = $('#stAuto').checked && canFileAutosave(); if (PREFS.fileAutosave && !wasAuto) { if (fileHandle) fileAutosave(); else restoreAutosaveHandle(); } PREFS.myName = $('#stName').value.trim(); PREFS.typewriter = $('#stType').value !== 'off'; PREFS.twAlways = $('#stType').value === 'always'; PREFS.dimOthers = $('#stDim').value !== 'off'; PREFS.dimAlways = $('#stDim').value === 'always'; PREFS.focusMarks = $('#stFocusMarks').checked; PREFS.uncitedMin = Math.max(5, parseInt($('#stUncited').value, 10) || 40); PREFS.spellcheck = $('#stSpell').checked;
   if ($('#stOrcManner').value !== orcManner()) { PREFS.orcManner = $('#stOrcManner').value; ORS = null; ORC.rot = {}; }
   savePrefs(); $('#settingsDlg').close(); applyWritingView(); sgRefresh();
@@ -3164,7 +3166,7 @@ $('#remindSave').addEventListener('click', () => saveProject(false));
    kind and size, and theme colors only as #RRGGBB. */
 const ST_AREAS = [
   { k: 'writing', name: 'Writing', note: 'your name, word goals, the save reminder, the page on screen, typewriter scrolling and dimming, spellcheck, freewriting, manuscript format',
-    keys: ['myName', 'remindMins', 'sessionGoal', 'dailyGoal', 'uncitedMin', 'scrSize', 'scrFont', 'scrLh', 'typewriter', 'twAlways', 'dimOthers', 'dimAlways', 'focusMarks', 'spellcheck', 'marksOff', 'showMargin', 'tipsOff', 'fwMins', 'fwStrict', 'corrOn', 'corrMin', 'msf'] },
+    keys: ['myName', 'remindMins', 'sessionGoal', 'dailyGoal', 'uncitedMin', 'scrSize', 'scrFont', 'scrLh', 'typewriter', 'twAlways', 'dimOthers', 'dimAlways', 'focusMarks', 'spellcheck', 'marksOff', 'showMargin', 'tipsOff', 'fwMins', 'fwStrict', 'corrOn', 'corrMin', 'msf', 'wsKeys'] },
   { k: 'look', name: 'Look and layout', note: 'theme and your own colors, the toolbar, Project home’s cards, the sidebar, side-by-side panes and workspaces',
     keys: ['tbHidden', 'homeCards', 'sideHidden', 'splitW', 'splitSide', 'splitView', 'ws', 'lastLight'], store: ['theme', 'palette', 'custom'] },
   { k: 'reading', name: 'Reading and the prompter', note: 'the PDF and ePub reader, reading aloud, the teleprompter',
@@ -6883,6 +6885,10 @@ function renderPlan() {
   const crumbs = []; let x = plItem(root); while (x) { crumbs.unshift(x); x = plItem(x.parent); }
   $('#plCrumbs').innerHTML = `<a href="#" data-h="">Plan</a>` + crumbs.map(c => ` › <a href="#" data-h="${c.id}">${esc(c.title || 'Untitled')}</a>`).join('');
   const area = $('#plArea');
+  const hint = $('#plHint'); if (hint) { hint.dataset.outline = hint.dataset.outline || hint.textContent; hint.textContent = { map: 'Click a section to open it · drag sections between chapters, or use ↑ ↓ and Move to · drag a chapter’s title to move the chapter · a safety draft is saved first', mind: 'Enter: an idea beside · Tab: an idea from this one · Shift+Tab: out a level · Backspace on an empty idea: remove it · Make the outline turns the map into plan items', grid: 'Write what you know and what you don’t · each answer can become a note, or a research question in the plan' }[view] || hint.dataset.outline; }
+  if (view === 'map') { area.className = 'pl-area cmap'; area.innerHTML = renderManuscriptMap(); return; } // 3.0
+  if (view === 'mind') { area.className = 'pl-area mind'; renderMind(area); return; }
+  if (view === 'grid') { area.className = 'pl-area qgrid'; area.innerHTML = renderQGrid(); return; }
   if (view === 'cards') { area.className = 'pl-area cards'; area.innerHTML = renderPlanCards(root); return; }
   if (view === 'check') { area.className = 'pl-area check'; area.innerHTML = renderPlanCheck(); return; }
   area.className = 'pl-area outline';
@@ -7044,6 +7050,272 @@ $('#plArea').addEventListener('drop', e => {
 });
 
 /* item panel */
+/* ================================================================
+   The manuscript map (3.0): every chapter in binder order as a column, every section in it as a card (a heading and
+   what follows it, to the next heading at its level or above), with its words, citations, open flags and claims.
+   Drag a card, or use its buttons, to move a section within a chapter or to another one; drag a chapter to move it in
+   the book. Before anything moves, each document it touches gets a safety draft.
+   ================================================================ */
+const CM_HEAD = /^H[12]$/;
+function cmSections(root) { // [{ head, nodes, level }] — the opening (anything before the first heading) first, if there is one
+  const out = []; let cur = null;
+  [...root.childNodes].forEach(n => {
+    if (n.nodeType === 1 && CM_HEAD.test(n.nodeName)) { cur = { head: n, nodes: [n], level: +n.nodeName[1] }; out.push(cur); }
+    else { if (!cur) { cur = { head: null, nodes: [], level: 0 }; out.push(cur); } cur.nodes.push(n); }
+  });
+  return out.filter(x => x.head || x.nodes.some(n => (n.textContent || '').trim() || (n.nodeType === 1 && n.querySelector && n.querySelector('img,table,figure'))));
+}
+function cmBox(d) { if (d.id === curDocId) syncEditor(); const t = document.createElement('template'); t.innerHTML = d.html || ''; const box = document.createElement('div'); box.append(t.content); return box; }
+function cmStats(nodes) {
+  const box = document.createElement('div'); nodes.forEach(n => box.append(n.cloneNode(true)));
+  const txt = box.textContent || '', claims = new Set($$('span.rm[data-k="cl"]', box).map(x => x.dataset.rm));
+  const first = [...box.children].find(x => !CM_HEAD.test(x.nodeName) && (x.textContent || '').trim());
+  return { words: wc(txt), cites: $$('.cite,.fn', box).length, flags: $$('.flag', box).length + (txt.match(/\bTK\b/g) || []).length, claims: claims.size,
+    subs: $$('h3', box).map(h => h.textContent.trim()).filter(Boolean).slice(0, 8), lead: first ? first.textContent.trim().replace(/\s+/g, ' ').slice(0, 160) : '' };
+}
+function renderManuscriptMap() {
+  const docs = binderOrder(); if (!docs.length) return '<div class="empty pl-empty">No documents yet.</div>';
+  const show = PREFS.cmShow || { words: 1, cites: 1, flags: 1, claims: 1 };
+  const chip = (k, n, l) => show[k] ? `<span class="cm-chip cm-${k}${n ? '' : ' zero'}" title="${l}">${n.toLocaleString()} ${l}</span>` : '';
+  const opts = docs.map(x => `<option value="${x.id}">${esc(x.title || 'Untitled')}</option>`).join('');
+  const cols = docs.map(d => {
+    const secs = cmSections(cmBox(d)), tot = secs.reduce((n, x) => n + cmStats(x.nodes).words, 0);
+    const cards = secs.map((x, i) => {
+      const st = cmStats(x.nodes), pinned = !x.head;
+      return `<article class="cm-card${pinned ? ' pinned' : ''}${x.level === 1 ? ' h1' : ''}" data-doc="${d.id}" data-s="${i}" ${pinned ? '' : 'draggable="true"'} tabindex="0" aria-label="${esc(pinned ? 'Opening of ' + (d.title || 'Untitled') : x.head.textContent.trim() || 'Untitled section')}">
+        <div class="cm-h"><b>${pinned ? '<span class="muted">Opening</span>' : esc(x.head.textContent.trim() || 'Untitled section')}</b>${pinned ? '' : `<span class="cm-acts"><button class="ghost small" data-cm="up" aria-label="Move up" title="Move up">↑</button><button class="ghost small" data-cm="down" aria-label="Move down" title="Move down">↓</button><select class="cm-to" data-cm="to" aria-label="Move to another chapter"><option value="">Move to…</option>${opts}</select></span>`}</div>
+        ${st.lead ? `<p class="cm-lead">${esc(st.lead)}${st.lead.length >= 160 ? '…' : ''}</p>` : ''}
+        ${st.subs.length ? `<ul class="cm-subs">${st.subs.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+        <div class="cm-chips">${chip('words', st.words, 'words')}${chip('cites', st.cites, st.cites === 1 ? 'citation' : 'citations')}${chip('flags', st.flags, st.flags === 1 ? 'flag' : 'flags')}${chip('claims', st.claims, st.claims === 1 ? 'claim' : 'claims')}</div>
+      </article>`;
+    }).join('');
+    return `<section class="cm-col${d.id === curDocId ? ' on' : ''}" data-doc="${d.id}"><header class="cm-ch" draggable="true" title="Drag to move this chapter"><b>${esc(d.title || 'Untitled')}</b><span class="muted small">${tot.toLocaleString()} words${d.status ? ' · ' + esc(d.status) : ''}</span></header>
+      <div class="cm-cards">${cards || '<p class="muted small cm-none">Empty.</p>'}</div><div class="cm-end" data-doc="${d.id}" data-s="${secs.length}"></div></section>`;
+  }).join('');
+  return `<div class="cm-bar small"><span class="muted">Chapters in binder order; sections begin at each top-level heading. Drag to rearrange, or use ↑ ↓ and Move to.</span><span class="spacer"></span>${['words', 'cites', 'flags', 'claims'].map(k => `<label class="inline"><input type="checkbox" data-cmshow="${k}" ${show[k] ? 'checked' : ''}> ${{ words: 'Words', cites: 'Citations', flags: 'Flags', claims: 'Claims' }[k]}</label>`).join('')}</div><div class="cm-wrap">${cols}</div>`;
+}
+// move section i of one document to position j in another (or the same), keeping margin comments with their text
+function cmMove(fromId, i, toId, j) {
+  const from = P.docs.find(d => d.id === fromId), to = P.docs.find(d => d.id === toId); if (!from || !to) return false;
+  syncEditor();
+  const fb = cmBox(from), fs = cmSections(fb), sec = fs[i]; if (!sec || !sec.head) return false;
+  const same = from === to, tb = same ? fb : cmBox(to), ts = same ? fs : cmSections(tb);
+  const pin = ts[0] && !ts[0].head ? 1 : 0; j = Math.max(pin, Math.min(j, ts.length));
+  if (same && (j === i || j === i + 1)) return false; // nowhere to go
+  snapshot(from, 'Before rearranging in the manuscript map', 'safety'); if (!same) snapshot(to, 'Before rearranging in the manuscript map', 'safety');
+  const anchor = j < ts.length ? ts[j].nodes[0] : null;
+  sec.nodes.forEach(n => n.remove());
+  sec.nodes.forEach(n => anchor ? tb.insertBefore(n, anchor) : tb.appendChild(n));
+  if (!same) { // margin comments live with their document
+    const ids = new Set(sec.nodes.flatMap(n => n.nodeType === 1 ? [...(n.matches('[data-cmt]') ? [n] : []), ...n.querySelectorAll('[data-cmt]')].map(x => x.dataset.cmt) : []));
+    const moving = (from.comments || []).filter(c => ids.has(c.id)); from.comments = (from.comments || []).filter(c => !ids.has(c.id)); to.comments = (to.comments || []).concat(moving);
+  }
+  from.html = scrubHTML(fb.innerHTML); from.modified = nowISO();
+  if (!same) { to.html = scrubHTML(tb.innerHTML); to.modified = nowISO(); }
+  if (from.id === curDocId || to.id === curDocId) { const sc = $('#plArea').scrollLeft; openDoc(curDocId, true); if (!planOn) openPlanView('map'); $('#plArea').scrollLeft = sc; } // the open chapter shows the change; the map stays
+  markDirty(); renderDocList(); renderPlan();
+  return true;
+}
+function cmMoveChapter(id, beforeId) { // the binder order: into the part of the chapter it lands before
+  const d = P.docs.find(x => x.id === id), t = beforeId ? P.docs.find(x => x.id === beforeId) : null; if (!d || d === t) return;
+  const was = d.partId || ''; d.partId = t ? (t.partId || '') : (binderOrder().slice(-1)[0]?.partId || '');
+  const list = docsInPart(d.partId).filter(x => x !== d), k = t ? list.indexOf(t) : list.length; list.splice(k < 0 ? list.length : k, 0, d); list.forEach((x, n) => x.order = n);
+  if (was !== d.partId) renumber(was);
+  markDirty(); renderDocList(); renderPlan();
+}
+{
+  let cmDrag = null;
+  const area = $('#plArea');
+  area.addEventListener('dragstart', e => {
+    if (!area.classList.contains('cmap')) return;
+    const card = e.target.closest('.cm-card[draggable]'), ch = e.target.closest('.cm-ch');
+    if (card) cmDrag = { kind: 'sec', doc: card.dataset.doc, i: +card.dataset.s };
+    else if (ch) cmDrag = { kind: 'ch', doc: ch.closest('.cm-col').dataset.doc };
+    else return;
+    e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', cmDrag.kind); } catch (x) {}
+  });
+  area.addEventListener('dragover', e => {
+    if (!cmDrag) return; e.preventDefault(); $$('.cm-drop', area).forEach(x => x.classList.remove('cm-drop'));
+    const t = cmDrag.kind === 'sec' ? e.target.closest('.cm-card, .cm-end') : e.target.closest('.cm-col'); if (t) t.classList.add('cm-drop');
+  });
+  area.addEventListener('drop', e => {
+    if (!cmDrag) return; e.preventDefault(); const g = cmDrag; cmDrag = null; $$('.cm-drop', area).forEach(x => x.classList.remove('cm-drop'));
+    if (g.kind === 'sec') { const t = e.target.closest('.cm-card, .cm-end'); if (t) cmMove(g.doc, g.i, t.dataset.doc, +t.dataset.s); }
+    else { const c = e.target.closest('.cm-col'); if (c && c.dataset.doc !== g.doc) cmMoveChapter(g.doc, c.dataset.doc); }
+  });
+  area.addEventListener('dragend', () => { cmDrag = null; $$('.cm-drop', area).forEach(x => x.classList.remove('cm-drop')); });
+  area.addEventListener('click', e => {
+    if (!area.classList.contains('cmap')) return;
+    const b = e.target.closest('button[data-cm]'), card = e.target.closest('.cm-card');
+    if (b && card) { const i = +card.dataset.s; cmMove(card.dataset.doc, i, card.dataset.doc, b.dataset.cm === 'up' ? i - 1 : i + 2); return; }
+    if (card && !e.target.closest('select,button')) { // open the chapter at the section
+      const d = card.dataset.doc, i = +card.dataset.s; closePlan(); openDoc(d); const sec = cmSections(editor)[i]; const el = sec && (sec.head || sec.nodes.find(n => n.nodeType === 1));
+      if (el) { el.scrollIntoView({ block: 'start' }); caretInto(el); }
+    }
+  });
+  area.addEventListener('change', e => {
+    const sh = e.target.closest('[data-cmshow]'); if (sh) { PREFS.cmShow = Object.assign({ words: 1, cites: 1, flags: 1, claims: 1 }, PREFS.cmShow, { [sh.dataset.cmshow]: sh.checked ? 1 : 0 }); savePrefs(); renderPlan(); return; }
+    const to = e.target.closest('select[data-cm=to]'); if (!to || !to.value) return; const card = to.closest('.cm-card'), target = P.docs.find(d => d.id === to.value);
+    cmMove(card.dataset.doc, +card.dataset.s, to.value, cmSections(cmBox(target)).length);
+  });
+  area.addEventListener('keydown', e => { const card = e.target.closest && e.target.closest('.cm-card'); if (card && e.key === 'Enter' && e.target === card) card.click(); });
+}
+
+/* ================================================================
+   From WordStar (3.0). A block: mark where it starts and where it ends, go elsewhere, then move it, copy it, delete
+   it or count it, and it stays marked while you work, as in WordStar. Place markers 0–9 to jump back to, and a jump
+   back to where you were before the last jump. All of it is in the command search; with “WordStar keys” on in
+   Settings, Ctrl+K and Ctrl+Q work as prefixes (Ctrl+K B start, K end, V move, C copy, Y delete, H hide, 0–9 set a
+   marker; Ctrl+Q 0–9 go to a marker, B and K the block's ends, P back). Nothing here is saved in the project.
+   ================================================================ */
+const WSK = { b: null, k: null, doc: '', marks: {}, back: null };
+function wsCaret() { const s = getSelection(); if (!s.rangeCount || !editor.contains(s.anchorNode)) return null; const r = s.getRangeAt(0).cloneRange(); r.collapse(true); return r; }
+function wsOffset(r) { const pre = document.createRange(); pre.selectNodeContents(editor); pre.setEnd(r.startContainer, r.startOffset); return pre.toString().length; }
+function wsAt(off) { const w = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT); let n, k = off; while ((n = w.nextNode())) { if (k <= n.data.length) { const r = document.createRange(); r.setStart(n, k); r.collapse(true); return r; } k -= n.data.length; } const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); return r; }
+const wsLive = r => r && r.startContainer.isConnected && editor.contains(r.startContainer);
+function wsBlock() { // the marked block, if both ends are set in this document and the start comes first
+  if (WSK.doc !== curDocId || !wsLive(WSK.b) || !wsLive(WSK.k) || WSK.b.compareBoundaryPoints(Range.START_TO_START, WSK.k) >= 0) return null;
+  const r = document.createRange(); r.setStart(WSK.b.startContainer, WSK.b.startOffset); r.setEnd(WSK.k.startContainer, WSK.k.startOffset); return r;
+}
+function wsShow() {
+  const r = wsBlock(), chip = $('#wsChip');
+  if (hasHL) { if (r) CSS.highlights.set('ws-block', new Highlight(r)); else CSS.highlights.delete('ws-block'); }
+  if (chip) { chip.classList.toggle('hidden', !r && !(WSK.doc === curDocId && (wsLive(WSK.b) || wsLive(WSK.k)))); chip.textContent = r ? `Block: ${wc(r.toString()).toLocaleString()} words` : wsLive(WSK.b) ? 'Block start marked' : 'Block end marked'; }
+}
+function wsMark(end) {
+  const c = wsCaret(); if (!c) { toast('Put the cursor in the document first.'); return; }
+  if (WSK.doc !== curDocId) { WSK.b = WSK.k = null; WSK.doc = curDocId; }
+  WSK[end ? 'k' : 'b'] = c; wsShow();
+  const r = wsBlock(); toast(r ? `Block marked: ${wc(r.toString()).toLocaleString()} words. Go where it should go, then Move block or Copy block.` : end ? 'Block end marked. Now mark where it starts.' : 'Block start marked. Now mark where it ends.');
+}
+function wsNeed() { const r = wsBlock(); if (!r) toast(WSK.doc === curDocId && (WSK.b || WSK.k) ? 'The block’s start has to come before its end.' : 'Mark a block first: its start, then its end.'); return r; }
+function wsHTML(r) { const box = document.createElement('div'); box.append(r.cloneContents()); return box.innerHTML; }
+function wsCopy(move) {
+  const r = wsNeed(); if (!r) return; const c = wsCaret(); if (!c) { toast('Put the cursor where the block should go.'); return; }
+  if (r.isPointInRange(c.startContainer, c.startOffset) && !(c.compareBoundaryPoints(Range.START_TO_START, r) === 0) && !(c.compareBoundaryPoints(Range.START_TO_END, r) === 0)) { toast('The cursor is inside the block. Put it where the block should go.'); return; }
+  const html = wsHTML(r), words = wc(r.toString());
+  if (move) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); } // the cursor's range moves with the text
+  const s = getSelection(); s.removeAllRanges(); s.addRange(c); savedRange = c.cloneRange();
+  insertHTMLAtCursor(html);
+  const after = wsCaret(); if (after) { WSK.k = after.cloneRange(); WSK.b = c.cloneRange(); } // the block is where it landed
+  onEdit(); wsShow(); toast(`${move ? 'Moved' : 'Copied'} the block (${words.toLocaleString()} words).`);
+}
+function wsDelete() { const r = wsNeed(); if (!r) return; const words = wc(r.toString()), s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); WSK.b = WSK.k = null; onEdit(); wsShow(); toast(`Deleted the block (${words.toLocaleString()} words). Ctrl/Cmd+Z brings it back.`); }
+function wsHide() { WSK.b = WSK.k = null; wsShow(); }
+function wsJump(docId, to) { // to a range in this document, or a text offset in any; where you were becomes the way back
+  const here = wsCaret(), back = here ? { doc: curDocId, r: here, off: wsOffset(here) } : null;
+  if (docId && docId !== curDocId) { closeAllViews(); openDoc(docId); }
+  const r = typeof to === 'number' ? wsAt(to) : to, s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange(); editor.focus({ preventScroll: true });
+  const el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement; if (el) el.scrollIntoView({ block: 'center' });
+  if (back) WSK.back = back;
+}
+function wsSetMark(n) { const c = wsCaret(); if (!c) { toast('Put the cursor in the document first.'); return; } WSK.marks[n] = { doc: curDocId, r: c, off: wsOffset(c) }; toast(`Marker ${n} set. Go to marker ${n} brings you back here.`); }
+function wsGoMark(n) { const m = WSK.marks[n]; if (!m || !P.docs.some(d => d.id === m.doc)) { toast(`Marker ${n} isn’t set.`); return; } wsJump(m.doc, m.doc === curDocId && wsLive(m.r) ? m.r : m.off); }
+function wsGoBack() { const b = WSK.back; if (!b || !P.docs.some(d => d.id === b.doc)) { toast('There’s nowhere to go back to yet.'); return; } wsJump(b.doc, b.doc === curDocId && wsLive(b.r) ? b.r : b.off); }
+function wsGoEnd(end) { const r = wsNeed(); if (!r) return; const c = r.cloneRange(); c.collapse(!end); wsJump(curDocId, c); }
+function closeAllViews() { if (planOn) closePlan(); if (boardOn) closeBoard(); if (homeOn) closeHome(); if (deskOn) closeDesk(); if (draftsOn) closeDrafts(); if (relOn) closeRel(); }
+editor.addEventListener('input', () => { if (WSK.b || WSK.k) wsShow(); });
+COMMANDS.push(['Block: mark the start here (WordStar ^KB)', () => wsMark(false)], ['Block: mark the end here (^KK)', () => wsMark(true)], ['Block: move it to the cursor (^KV)', () => wsCopy(true)],
+  ['Block: copy it to the cursor (^KC)', () => wsCopy(false)], ['Block: delete it (^KY)', () => wsDelete()], ['Block: unmark it (^KH)', () => wsHide()],
+  ['Block: go to its start (^QB)', () => wsGoEnd(false)], ['Block: go to its end (^QK)', () => wsGoEnd(true)], ['Go back to where I was before the last jump (^QP)', () => wsGoBack()],
+  ...[...'0123456789'].flatMap(n => [[`Place marker ${n} here (^K${n})`, () => wsSetMark(n)], [`Go to marker ${n} (^Q${n})`, () => wsGoMark(n)]]));
+// WordStar keys: Ctrl+K and Ctrl+Q as prefixes, on only when chosen in Settings
+let wsPrefix = '', wsPrefixT = 0;
+document.addEventListener('keydown', e => {
+  if (!PREFS.wsKeys || e.isComposing) return;
+  const inEd = editor.contains(document.activeElement) || document.activeElement === editor; if (!inEd) { wsPrefix = ''; return; }
+  const k = (e.key || '').toLowerCase();
+  if (wsPrefix) {
+    if (['control', 'shift', 'alt', 'meta'].includes(k)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); const p = wsPrefix; wsPrefix = ''; clearTimeout(wsPrefixT); $('#wsChip')?.classList.remove('ws-pending'); wsShow();
+    const K = { b: () => wsMark(false), k: () => wsMark(true), v: () => wsCopy(true), c: () => wsCopy(false), y: () => wsDelete(), h: () => wsHide(), s: () => saveProject(false), '/': () => openPalette() };
+    const Q = { b: () => wsGoEnd(false), k: () => wsGoEnd(true), p: () => wsGoBack(), f: () => openFind(), a: () => openFindAll() };
+    if (/^[0-9]$/.test(k)) (p === 'k' ? wsSetMark : wsGoMark)(k); else ((p === 'k' ? K : Q)[k] || (() => toast(`^${p.toUpperCase()}${k.toUpperCase()} isn’t one Anabasis knows.`)))();
+    return;
+  }
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (k === 'k' || k === 'q')) {
+    e.preventDefault(); e.stopImmediatePropagation(); wsPrefix = k; const chip = $('#wsChip'); if (chip) { chip.classList.remove('hidden'); chip.classList.add('ws-pending'); chip.textContent = '^' + k.toUpperCase() + '…'; }
+    clearTimeout(wsPrefixT); wsPrefixT = setTimeout(() => { wsPrefix = ''; $('#wsChip')?.classList.remove('ws-pending'); wsShow(); }, 3000);
+  }
+}, true);
+/* ================================================================
+   Pre-writing (3.0): a mind map that becomes the plan's outline, and a question grid whose answers become notes or
+   plan questions. Both are kept in the project (P.mind, P.qgrid).
+   ================================================================ */
+const MM_ID = /^[\w-]{1,40}$/; // a file's ideas are read as untrusted: plain ids and text only
+const MM_OK = new WeakSet(); // each list checked once, so the ideas handed out stay the ones in the project
+const MIND = () => { if (!P.mind || !Array.isArray(P.mind.nodes)) P.mind = { nodes: [] }; if (!MM_OK.has(P.mind.nodes)) { P.mind.nodes = P.mind.nodes.filter(n => n && MM_ID.test(n.id) && (!n.parent || MM_ID.test(n.parent))).slice(0, 2000).map(n => ({ id: n.id, parent: n.parent || '', text: String(n.text == null ? '' : n.text).slice(0, 300) })); MM_OK.add(P.mind.nodes); } return P.mind; };
+const mmKids = pid => MIND().nodes.filter(n => (n.parent || '') === (pid || ''));
+let mmSel = '';
+function mmAdd(parent, after) { const M = MIND(), n = { id: uid('mm'), parent: parent || '', text: '' }; const sib = M.nodes; const k = after ? sib.findIndex(x => x.id === after) + 1 : sib.length; sib.splice(k || sib.length, 0, n); mmSel = n.id; markDirty(); return n; }
+function mmRemove(id) { const M = MIND(), gone = new Set([id]); let grew = true; while (grew) { grew = false; M.nodes.forEach(n => { if (!gone.has(n.id) && gone.has(n.parent)) { gone.add(n.id); grew = true; } }); } M.nodes = M.nodes.filter(n => !gone.has(n.id)); MM_OK.add(M.nodes); markDirty(); }
+function renderMind(area) {
+  const M = MIND();
+  if (!M.nodes.length) { const c = mmAdd(''); c.text = P.title && P.title !== 'Untitled project' ? P.title : ''; }
+  const rows = []; (function walk(pid, d) { mmKids(pid).forEach(n => { rows.push({ n, d, y: rows.length }); walk(n.id, d + 1); }); })('', 0);
+  const W = 240, H = 46, pos = new Map();
+  // a tree laid out left to right: each idea in the middle of what grows from it
+  let leaf = 0; (function place(pid, d) { mmKids(pid).forEach(n => { const k = mmKids(n.id); if (!k.length) pos.set(n.id, { x: d * W, y: leaf++ * H }); else { place(n.id, d + 1); const ys = k.map(c => pos.get(c.id).y); pos.set(n.id, { x: d * W, y: (Math.min(...ys) + Math.max(...ys)) / 2 }); } }); })('', 0);
+  const maxX = Math.max(0, ...[...pos.values()].map(p => p.x)) + W, maxY = Math.max(0, ...[...pos.values()].map(p => p.y)) + H;
+  const lines = M.nodes.filter(n => n.parent && pos.has(n.parent) && pos.has(n.id)).map(n => { const a = pos.get(n.parent), b = pos.get(n.id); return `<path d="M${a.x + 180} ${a.y + 18} C ${a.x + 196} ${a.y + 18}, ${b.x - 16} ${b.y + 18}, ${b.x} ${b.y + 18}"/>`; }).join('');
+  area.innerHTML = `<div class="mm-bar small"><span class="spacer"></span><button class="small" data-mm="child">+ Idea from this</button><button class="small" data-mm="sib">+ Idea beside</button><button class="small" data-mm="del">Remove</button><button class="small primary" data-mm="outline">Make the outline</button></div>
+    <div class="mm-stage" style="width:${maxX + 40}px;height:${maxY + 20}px"><svg class="mm-lines" width="${maxX + 40}" height="${maxY + 20}" style="width:${maxX + 40}px;height:${maxY + 20}px" aria-hidden="true">${lines}</svg>${rows.map(({ n, d }) => { const p = pos.get(n.id); return `<input class="mm-n d${Math.min(d, 3)}${n.id === mmSel ? ' sel' : ''}" data-mm-id="${n.id}" value="${esc(n.text || '')}" placeholder="${d ? 'An idea' : 'The central idea'}" style="left:${p.x}px;top:${p.y}px" aria-label="Idea, level ${d + 1}">`; }).join('')}</div>`;
+  const f = area.querySelector(`[data-mm-id="${mmSel}"]`); if (f && document.activeElement && document.activeElement.closest && document.activeElement.closest('#plArea')) f.focus();
+}
+function mmFocus(id) { mmSel = id; renderPlan(); const f = $(`#plArea [data-mm-id="${id}"]`); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
+function mmToOutline() { // the map's tree becomes plan items, under what the plan is showing
+  const root = plRoot(), M = MIND(); let n = 0;
+  (function walk(pid, parentItem) { mmKids(pid).forEach(m => { if (!(m.text || '').trim() && !mmKids(m.id).length) return; const it = plNewItem(parentItem, null, { type: parentItem && plItem(parentItem)?.type === 'section' && !mmKids(m.id).length ? 'idea' : 'section', title: (m.text || '').trim().slice(0, 200) }); n++; walk(m.id, it.id); }); })('', root);
+  PREFS.planView = 'outline'; savePrefs(); $('#plView').value = 'outline'; renderPlan(); markDirty();
+  toast(n ? `${n} item${n === 1 ? '' : 's'} added to the plan from the mind map. The map is kept as it is.` : 'The mind map is empty.');
+}
+{
+  const area = $('#plArea');
+  area.addEventListener('input', e => { const i = e.target.closest('[data-mm-id]'); if (!i) return; const n = MIND().nodes.find(x => x.id === i.dataset.mmId); if (n) { n.text = i.value.slice(0, 300); markDirty(); } });
+  area.addEventListener('focusin', e => { const i = e.target.closest('[data-mm-id]'); if (i) { mmSel = i.dataset.mmId; $$('#plArea .mm-n.sel').forEach(x => x.classList.toggle('sel', x === i)); i.classList.add('sel'); } });
+  area.addEventListener('keydown', e => {
+    const i = e.target.closest && e.target.closest('[data-mm-id]'); if (!i) return; const n = MIND().nodes.find(x => x.id === i.dataset.mmId); if (!n) return;
+    if (e.key === 'Enter') { e.preventDefault(); mmFocus(mmAdd(n.parent, n.id).id); }
+    else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); mmFocus(mmAdd(n.id).id); }
+    else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); const p = MIND().nodes.find(x => x.id === n.parent); if (p) { n.parent = p.parent || ''; markDirty(); mmFocus(n.id); } }
+    else if (e.key === 'Backspace' && !i.value && (n.parent || MIND().nodes.length > 1)) { e.preventDefault(); const sib = mmKids(n.parent), k = sib.indexOf(n), back = (sib[k - 1] || sib[k + 1] || {}).id || n.parent || ''; mmRemove(n.id); mmFocus(back); } // to the idea above, as in an outline
+  });
+  area.addEventListener('pointerdown', e => { if (e.target.closest('[data-mm]')) e.preventDefault(); });
+  area.addEventListener('click', e => {
+    const b = e.target.closest('[data-mm]'); if (!b) return; const n = MIND().nodes.find(x => x.id === mmSel) || mmKids('')[0];
+    if (b.dataset.mm === 'outline') { mmToOutline(); return; }
+    if (!n) return;
+    if (b.dataset.mm === 'child') mmFocus(mmAdd(n.id).id);
+    else if (b.dataset.mm === 'sib') mmFocus(mmAdd(n.parent, n.id).id);
+    else if (b.dataset.mm === 'del' && (n.parent || MIND().nodes.length > 1)) { const back = n.parent || ''; mmRemove(n.id); mmSel = back; renderPlan(); }
+  });
+}
+const QG = [['who', 'Who?', 'Who is involved, affected, responsible? Whose account do you have, and whose is missing?'], ['what', 'What?', 'What happened, or what is the problem? What exactly are you claiming?'],
+  ['when', 'When?', 'When, in what order, over how long? What came before and after?'], ['where', 'Where?', 'Where did it happen, and where does it matter?'],
+  ['why', 'Why?', 'Why did it happen? Why do the people involved say it did?'], ['how', 'How?', 'How did it work, step by step? How do you know?'], ['so', 'So what?', 'Why should a reader care? What changes if you’re right?']];
+const QGRID = () => { if (!P.qgrid || typeof P.qgrid !== 'object') P.qgrid = { topic: '', a: {} }; if (!P.qgrid.a || typeof P.qgrid.a !== 'object') P.qgrid.a = {}; return P.qgrid; };
+function renderQGrid() {
+  const g = QGRID();
+  return `<div class="qg"><label for="qgTopic">Topic</label><input id="qgTopic" data-qg="topic" value="${esc(g.topic || '')}" placeholder="e.g. the retreat of the Ten Thousand">
+    <div class="qg-grid">${QG.map(([k, l, hint]) => `<div class="qg-cell"><label for="qg-${k}"><b>${l}</b> <span class="muted small">${esc(hint)}</span></label><textarea id="qg-${k}" data-qg="${k}" rows="4">${esc(String(g.a[k] || ''))}</textarea></div>`).join('')}</div>
+    <div class="qg-acts"><button data-qgo="notes">Make notes from the answers</button><button data-qgo="plan">Add them to the plan as research questions</button><span class="muted small">Each answer you’ve written becomes one; the grid stays as it is.</span></div></div>`;
+}
+{
+  const area = $('#plArea');
+  area.addEventListener('input', e => { const f = e.target.closest('[data-qg]'); if (!f) return; const g = QGRID(); if (f.dataset.qg === 'topic') g.topic = f.value.slice(0, 300); else g.a[f.dataset.qg] = f.value.slice(0, 20000); markDirty(); });
+  area.addEventListener('click', e => {
+    const b = e.target.closest('[data-qgo]'); if (!b) return; const g = QGRID(), filled = QG.filter(([k]) => String(g.a[k] || '').trim()); if (!filled.length) { toast('Write an answer or two first.'); return; }
+    const topic = (g.topic || '').trim();
+    if (b.dataset.qgo === 'notes') { filled.forEach(([k, l]) => { const n = Object.assign(newNote(), { title: `${l.replace('?', '')}${topic ? ': ' + topic : ''}`.slice(0, 120), body: String(g.a[k]).trim(), kind: 'idea', tags: ['question grid'] }); P.notes.unshift(n); }); renderNoteList(); markDirty(); toast(`${filled.length} note${filled.length === 1 ? '' : 's'} made, tagged “question grid”.`); }
+    else { const root = plRoot(); filled.forEach(([k, l]) => plNewItem(root, null, { type: 'question', title: `${l} ${String(g.a[k]).trim().split('\n')[0]}`.slice(0, 200) })); markDirty(); toast(`${filled.length} research question${filled.length === 1 ? '' : 's'} added to the plan.`); }
+  });
+}
+function openPlanView(v) { openPlan(); PREFS.planView = v; savePrefs(); $('#plView').value = v; renderPlan(); }
+$('#olMap').addEventListener('click', () => openPlanView('map'));
+$('#olMind').addEventListener('click', () => openPlanView('mind'));
+$('#olGrid').addEventListener('click', () => openPlanView('grid'));
+$('#olFree').addEventListener('click', () => $('#plFreewrite').click());
+
 function openPlanItem(id) {
   const it = plItem(id); if (!it) return;
   panelState = { kind: 'plan', id }; $('#panel').classList.remove('hidden'); $('#panelTitle').textContent = (PT[it.type] || PT.section).label;
