@@ -117,6 +117,18 @@ The page’s content security policy blocks every other connection. Images in yo
 
 The `.json` file is plain, documented JSON, so your work is never locked in. Documents are stored as HTML, notes as Markdown, and sources as CSL-JSON, the format Zotero and most citation tools use. The full format is in [docs/file-format.md](https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md).
 
+## Your settings in another browser
+
+Settings belong to the browser they’re made in. To take them to another browser or computer, open **Settings → This browser → Your settings**:
+
+- **Export settings…** saves them to a file, `Anabasis settings` and the date.
+- **Import settings…** in the other browser reads that file, lists the areas it holds, and replaces the ones you choose. Anabasis then restarts to apply them; your work, saved or not, is kept.
+- **Reset…** puts the areas you choose back as they were when you first opened Anabasis.
+
+The areas are **Writing** (your name, word goals, the save reminder, the page on screen, typewriter scrolling and dimming, spellcheck, freewriting, manuscript format), **Look and layout** (theme and your own colors, the toolbar, Project home’s cards, the sidebar, side-by-side panes and workspaces), **Reading and the prompter**, **Starting and saving** (opening to Project home, autosave to the file, automatic backups, update checks, working offline, the idle lock), **Research tools** (your note templates, the Oracle’s manner, special characters, transliteration, the review message, board and plan views) and **GitHub backup** (repository, branch, folder, automatic backups).
+
+A settings file never holds your GitHub token, any project, or this browser’s counts of what you’ve used. After importing GitHub settings, enter the token again in the new browser.
+
 ## Starting fresh
 
 **Start fresh** (Settings, or search for it with Ctrl+K) offers two choices:

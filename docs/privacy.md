@@ -65,6 +65,10 @@ An exported dashboard page is self-contained, except for video tiles: when someo
 
 If you turn on GitHub backup, you give Anabasis a personal access token. It is kept in memory for the session. If you tick **Remember** while a locked project is open, it is stored in this browser encrypted with that project’s key; otherwise it is stored in this browser’s localStorage unencrypted, where anyone who can use your browser profile could read it. Either way, make a fine-grained token limited to the one private repository, with **Contents: Read and write** only and an expiration date, so a leaked token can reach only those backups and only for a while. Anabasis won’t back up to a public repository without asking, and never does so automatically. A locked project is backed up locked.
 
+## Settings files
+
+**Export settings** (Settings → This browser) writes a file with your settings: your name, goals, theme, toolbar, note templates, the GitHub repository you back up to, and the like. It holds no project, no GitHub token, and none of the counts of what you use. When you import one, Anabasis reads it as it would a file from a stranger: only settings it knows, of the right kind and size, colors only as color codes.
+
 ## Password lock
 
 A locked project is encrypted with AES-256-GCM under a random key of its own. That key is stored in the file only encrypted by your password (stretched with Argon2id, which makes guessing slow and costly), and, if you add them, by a recovery key and a passkey. The password, the recovery key and what the passkey produces are never stored. Nobody can open a locked project without one of them, including the author, so make a recovery key in the lock settings and keep it somewhere safe. A passkey works only at the address where it was added (the installed app or anabasis.zerohistory.net), never in a downloaded copy. Checkpoints, backups, PDFs and archive photos kept in this browser are locked with the project. After a spell away (15 minutes unless you choose otherwise in the lock settings), a locked project hides itself and asks for the password again.
