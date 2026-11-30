@@ -181,7 +181,7 @@ function normalize(p) {
   if (out.copyOf && typeof out.copyOf === 'object') out.copyOf = { send: asStr(out.copyOf.send), from: asStr(out.copyOf.from), to: asStr(out.copyOf.to), at: asStr(out.copyOf.at), note: asStr(out.copyOf.note) }; else delete out.copyOf;
   // images: keep only assets some document (or a saved version) still uses
   const used = new Set(); [...out.docs.map(d => d.html), ...out.docs.flatMap(d => (d.snapshots || []).map(v => v.html))].forEach(h => (String(h || '').match(/data-asset="([^"]+)"/g) || []).forEach(m => used.add(m.slice(12, -1))));
-  out.assets = out.assets && typeof out.assets === 'object' ? Object.fromEntries(Object.entries(out.assets).filter(([k, a]) => used.has(k) && a && typeof a.data === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(a.data))) : {}; // 2.12: a picture's data must be one, or Word export can't read it
+  out.assets = out.assets && typeof out.assets === 'object' ? Object.fromEntries(Object.entries(out.assets).filter(([k, a]) => used.has(k) && a && typeof a.data === 'string' && (TRUSTED_B64.has(a) ? /^data:image\/(png|jpeg|gif|webp);base64,/.test(a.data.slice(0, 40)) : /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(a.data)))) : {}; // 2.12: a picture's data must be one, or Word export can't read it
   ['acronyms', 'acroIgnore', 'places', 'relations'].forEach(k => { out[k] = Array.isArray(out[k]) ? out[k] : []; }); out.relLayout = out.relLayout && typeof out.relLayout === 'object' ? out.relLayout : {};
   const g = out.goal && typeof out.goal === 'object' ? out.goal : {};
   out.goal = { kind: String(g.kind || ''), target: Math.max(0, +g.target || 0), deadline: /^\d{4}-\d\d-\d\d$/.test(g.deadline || '') ? g.deadline : '', started: g.started || '' };
@@ -21100,6 +21100,8 @@ CREATE TABLE crdt(doc_id TEXT PRIMARY KEY, state BLOB NOT NULL);`;
 const PKG_TABLES = new Set(['meta', 'docs', 'items', 'assets', 'crdt', 'search', 'search_data', 'search_idx', 'search_content', 'search_docsize', 'search_config']);
 const PKG_SEARCHED = { notes: 'note', sources: 'source' };
 /* the project, as the object a .json file holds, into a SQLite database (bytes) */
+// pictures whose base64 this page wrote itself, from a package's bytes: only their kind needs checking, not every character
+const TRUSTED_B64 = new WeakSet();
 const PIC_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
 async function projectToSqlite(o, crdt = null, pictures = null) { // pictures: a map to put each picture's bytes in, rather than the database
   const sq = await sqliteReady(), db = new sq.oo1.DB(':memory:'), sts = [];
@@ -21153,6 +21155,7 @@ async function sqliteToProject(bytes, withCrdt = false, pictures = null) {
     db.selectArrays('SELECT id, mime, bytes, rest FROM assets').forEach(([id, mime, b, rest]) => {
       const a = j(rest), f = a && typeof a.file === 'string' && pictures ? pictures[a.file] : null; if (a) delete a.file;
       if (b && mime) a.data = `data:${mime};base64,${bytesToB64(b)}`; else if (f && mime) a.data = `data:${mime};base64,${bytesToB64(f)}`;
+      if (a && a.data && /^[\w/+.-]+$/.test(mime || '')) TRUSTED_B64.add(a);
       o.assets[id] = a;
     });
     if (!withCrdt) return o;
@@ -21169,18 +21172,13 @@ const READABLE = new Map();
 /* a package's own readable copies, saved by this version from these very documents, are kept rather than made
    again on the next save; each must still begin and end with its document's words, or it's made afresh */
 function readableAdopt(files) {
-  const dec = new TextDecoder(), proj = readableSig(), words = s => s.match(/[\p{L}\p{N}]+/gu) || [];
-  const has = (md, w, end) => { // the words in order; looked for near where they should be first, then anywhere
-    if (!w.length) return true;
-    const re = new RegExp(w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\\p{L}\\p{N}]+'), 'u');
-    const at = end ? md.lastIndexOf(w[w.length - 1]) : md.indexOf(w[0]);
-    return (at >= 0 && re.test(md.slice(Math.max(0, at - 4000), at + 4000))) || re.test(md);
-  };
+  const dec = new TextDecoder(), proj = readableSig(), plainBit = (t, end) => { t = t.replace(/\s+/g, ' ').trim(); return end ? t.slice(-40) : t.slice(0, 40); };
+  const has = (md, bit) => !bit || md.includes(bit) || !/^[\p{L}\p{N} ,.;:'’-]+$/u.test(bit); // prose as written; a passage Markdown would escape isn't held against it
   P.docs.forEach((d, i) => {
     const u8 = files[`${String(i + 1).padStart(3, '0')} ${fileSafe(d.title || 'Untitled').slice(0, 60)}.md`]; if (!u8) return;
     const ps = String(d.html || '').match(/<p\b[^>]*>[\s\S]*?<\/p>/g) || [], pt = h => htmlToText(String(h || '').replace(/<(span|sup)\b[^>]*class="(?:cite|fn)[^"]*"[^>]*>[\s\S]*?<\/\1>/g, ' '));
-    const md = dec.decode(u8), head = words(pt(ps[0])).slice(0, 10), tail = words(pt(ps[ps.length - 1])).slice(-10);
-    if (!has(md, head) || !has(md, tail, true)) return;
+    const md = dec.decode(u8), head = plainBit(pt(ps[0])), tail = plainBit(pt(ps[ps.length - 1]).replace(/\s+$/, ''), true);
+    if (!has(md, head) || !has(md, tail)) return;
     READABLE.set(d.id, { key: readableKey(d, proj), md });
   });
 }
