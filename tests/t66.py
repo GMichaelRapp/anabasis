@@ -6,9 +6,13 @@ from pathlib import Path
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from env import URL, ROOT
 import re as _re
-V = _re.search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src' / 'app.js').read_text(encoding='utf-8')).group(1)
-VN = int(V.rsplit('.', 1)[1])  # 3.0.0-alpha.N
-NICE = f'3.0 alpha {VN}'
+REAL = _re.search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src' / 'app.js').read_text(encoding='utf-8')).group(1)
+# A test build of a later version, built into a scratch folder (build.py --version), so this suite runs on releases too.
+VN = 1
+V = '9.1.0-alpha.1'
+NICE = '9.1 alpha 1'
+TEST_PAGE = Path(tempfile.mkdtemp()) / 'anabasis.html'
+subprocess.run([sys.executable, str(ROOT / 'build.py'), '--version', V, '--out', str(TEST_PAGE)], check=True, capture_output=True)
 from playwright.async_api import async_playwright
 
 
@@ -18,8 +22,8 @@ async def main():
         nonlocal ok
         print(('PASS ' if cond else 'FAIL ') + name, extra if not cond else ''); ok = ok and bool(cond)
     errs = []
-    NEXT, DRAFT = f'3.0.0-alpha.{VN + 1}', f'3.0.0-alpha.{VN + 2}'
-    rels = [{'tag_name': 'v2.12.0'}, {'tag_name': 'v' + DRAFT, 'draft': True}, {'tag_name': 'v' + NEXT, 'prerelease': True}, {'tag_name': 'v' + V, 'prerelease': True}]
+    NEXT, DRAFT = f'9.1.0-alpha.{VN + 1}', f'9.1.0-alpha.{VN + 2}'
+    rels = [{'tag_name': 'v2.12.0'}, {'tag_name': 'v' + REAL}, {'tag_name': 'v' + DRAFT, 'draft': True}, {'tag_name': 'v' + NEXT, 'prerelease': True}, {'tag_name': 'v' + V, 'prerelease': True}]
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         ctx = await b.new_context(viewport={'width': 1440, 'height': 900})
@@ -27,7 +31,7 @@ async def main():
         async def gh(r): await r.fulfill(status=200, content_type='application/json', body=json.dumps(rels))
         await ctx.route('https://api.github.com/repos/gmichaelrapp/anabasis/releases*', gh)
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)[:200]))
-        await pg.goto(URL); await pg.wait_for_timeout(1500)
+        await pg.goto(TEST_PAGE.as_uri()); await pg.wait_for_timeout(1500)
 
         # ---- the Alpha button
         r = await pg.evaluate("() => ({ alpha: IS_ALPHA, shown: !$('#alphaBadge').classList.contains('hidden'), dot: $('#alphaBadge').classList.contains('fresh'), dialogs: !!document.querySelector('dialog[open]') })")
@@ -50,7 +54,7 @@ async def main():
         await pg.evaluate("() => { window.__opened = []; window.open = u => { window.__opened.push(u); }; }")
         await pg.click('#fbGitHub'); await pg.wait_for_timeout(100)
         u = (await pg.evaluate("() => window.__opened"))[0]; q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
-        check('the GitHub issue is marked as an alpha report', q['title'][0] == '[3.0 alpha] Problem: Saving on my iPad froze' and q['labels'][0] == 'bug,alpha', q)
+        check('the GitHub issue is marked as an alpha report', q['title'][0] == '[9.1 alpha] Problem: Saving on my iPad froze' and q['labels'][0] == 'bug,alpha', q)
         title = await pg.evaluate("() => P.title")
         check('…and carries nothing from the project', title not in u)
 
@@ -71,7 +75,7 @@ async def main():
         r = await pg.evaluate("""() => { const v = ['3.0.0', '2.12.0', '3.0.0-beta.1', '3.0.0-alpha.10', '3.0.0-alpha.2', '2.9.1', '3.0.0-alpha.1']; return v.sort(vcmp); }""")
         check('test builds sort before their release, and alpha.10 after alpha.2', r == ['2.9.1', '2.12.0', '3.0.0-alpha.1', '3.0.0-alpha.2', '3.0.0-alpha.10', '3.0.0-beta.1', '3.0.0'], r)
         r = await pg.evaluate("async () => { const t = await updCheck(true); return { t, msg: $('#updMsg').textContent }; }")
-        check('the update check finds the newest test build, skipping drafts and 2.x', r['t'] == NEXT and f'{NEXT} is out' in r['msg'], r)
+        check('the update check finds the newest test build, skipping drafts and older releases', r['t'] == NEXT and f'{NEXT} is out' in r['msg'], r)
         await b.close()
 
     # ---- the hosted alpha copy

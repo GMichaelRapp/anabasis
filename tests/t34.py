@@ -7,7 +7,7 @@ import re as _re
 V = _re.search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src' / 'app.js').read_text(encoding='utf-8')).group(1)
 ALPHA = '-' in V  # a test build checks pre-releases and labels its reports
 NEXT = _re.sub(r'(\d+)$', lambda m: str(int(m.group(1)) + 1), V)
-PFX = '[3.0 alpha] ' if ALPHA else ''
+PFX = '[' + _re.sub(r'^(\d+\.\d+)\.\d+-([a-z]+)\.\d+$', r'\1 \2', V) + '] ' if ALPHA else ''
 from playwright.async_api import async_playwright
 
 
@@ -27,7 +27,7 @@ async def main():
         async def page(prefs, raw=False):
             ctx = await b.new_context(viewport={'width': 1440, 'height': 900})
             if raw is False: await ctx.add_init_script(f"localStorage.setItem('commonplace.prefs', {json.dumps(json.dumps(prefs))})")
-            await ctx.route('https://api.github.com/repos/gmichaelrapp/anabasis/releases*', gh)
+            await ctx.route('https://api.github.com/repos/gmichaelrapp/anabasis/releases**', gh)
             pg = await ctx.new_page()
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)

@@ -77,8 +77,11 @@ def sqlite_classic():
     return '/*! SQLite 3.54.1 WebAssembly | SQLite: public domain; Emscripten: MIT/NCSA; package: Apache-2.0 */(function(){' + t + '\n})();'
 
 
-def build():
+def build(version=None):
     shell, doc_css, app = read(SRC / 'shell.html'), read(SRC / 'doc.css'), read(SRC / 'app.js')
+    if version:  # a test build of a later version (the tests use one; so can a tester build)
+        if not re.fullmatch(r'\d+\.\d+\.\d+(-[a-z]+\.\d+)?', version): sys.exit('--version takes a version like 3.1.0 or 3.1.0-alpha.1')
+        app = re.sub(r"const APP_VERSION = '[^']+'", f"const APP_VERSION = '{version}'", app, count=1)
     lazy = ''.join(f'<script type="text/plain" id="csl-{s}">{read(CSL / (s + ".csl"))}</script>\n' for s in STYLES)
     lazy += '<script type="text/plain" id="lib-pdfjs">/*! PDF.js 6.5.438 | Apache-2.0 | (c) Mozilla Foundation | github.com/mozilla/pdf.js */' + read(VJ / 'pdf.min.mjs') + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-pdfworker">/*! PDF.js 6.5.438 worker | Apache-2.0 */' +
@@ -173,13 +176,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--check', action='store_true', help='verify vendored files against vendor/manifest.json')
     ap.add_argument('--out', default=str(DIST / 'anabasis.html'))
+    ap.add_argument('--version', help='build as this version instead of the one in src/app.js (for test builds)')
     a = ap.parse_args()
     if a.check: check_manifest()
-    out = pin_scripts(build())
+    out = pin_scripts(build(a.version))
     size = len(out.encode('utf-8'))
     if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB hard cap')
     if size > AIM: print(f'warning: {size / 1048576:.2f} MB is over the {AIM / 1048576:.0f} MB aim')
-    version = re.search(r"const APP_VERSION = '([^']+)'", read(SRC / 'app.js')).group(1)
+    version = a.version or re.search(r"const APP_VERSION = '([^']+)'", read(SRC / 'app.js')).group(1)
     p = pathlib.Path(a.out); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(out, encoding='utf-8', newline='')  # exactly these bytes: the script fingerprints in the page depend on them
     print(f'Anabasis {version}: {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p} ({size / 1048576:.2f} MB of {BUDGET / 1048576:.0f} MB)')
     print('sha256', hashlib.sha256(out.encode('utf-8')).hexdigest())

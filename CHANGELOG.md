@@ -4,25 +4,9 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
-From the stress tests in Part 6 of the 3.0 design, run in Chromium, Firefox and WebKit.
+## [3.0.0] — 2026-11-30
 
-### Changed
-- **Long books save, open and type quickly.** A 1,000,000-word book with 5,000 sources, 10,000 notes and 500 pictures opens in about 2 seconds and saves in about 3 (it took 9 and 20), and typing in a 20,000-word chapter stays under 50 ms from key to screen (it froze for up to a second at every pause). Each chapter's readable copy is kept until the chapter changes; the package is compressed and unpacked by the browser on its own thread; the working copy in this browser keeps each chapter's words and each picture apart and writes only what changed.
-- **Pictures in a package are files of their own** (package 2). 500 MB of pictures opens and saves; it ran the tab out of memory before. Each picture is checked against the manifest, and one that's damaged is left out and said so. Anabasis 3.0 test builds before this can't open the new packages; 3.0 opens theirs.
-- **Backups keep each picture once**, for every backup that has it, rather than a copy in every backup.
-- **A warning past 150 MB of pictures**, the most a phone or tablet's browser could hold in testing.
-- **Lookups give up after 20 seconds** with a plain message when the network doesn't answer, rather than waiting for ever, and say "Couldn't reach…" rather than the browser's "Failed to fetch".
-
-### Fixed
-- **A failed retraction or link check erased what the last one found**, so a retraction could vanish because the network did. It's kept now, marked as not checked again.
-- When this browser has no room left to keep the working copy, Anabasis now says so, calmly, with **Save now**. Nothing typed is lost while the tab is open.
-- Clearing this browser's storage for the site while Anabasis was open left it writing to a database that was gone; it starts a fresh one at once.
-- Restoring a backup asked whether to keep newer work from this browser, which would undo the restore.
-- Storage use is shown and warned about in browsers that can't say whether it's kept.
-
-## [3.0.0-alpha.3] — test build
-
-The third test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.
+Anabasis 3.0: one `.anabasis` file for each project, copies that merge by themselves (by hand, or through a sync folder), a stronger lock, automatic backups, its own address at anabasis.zerohistory.net, and long books that stay quick, tested in Chromium, Firefox and WebKit against the stress tests in the 3.0 design. Everything below is new since the second test build; the two test builds' own notes follow. Anabasis 2.12 stays at zerohistory.net/anabasis/app/. 3.0 opens 2.12's `.json` projects; 2.12 can't open `.anabasis` files.
 
 ### Added
 - **The manuscript map.** Every chapter as a column of section cards, each with its words, citations, open flags and claims. Drag a section to another place or another chapter (or use ↑ ↓ and Move to), drag a chapter to move it in the book, click a section to open it. Margin comments go with their text, and each chapter touched gets a safety draft first.
@@ -59,8 +43,15 @@ The third test build of Anabasis 3.0, at alpha.zerohistory.net and as a download
 - **Map scale bars** no longer print their “0” on top of the distance when the bar is short.
 - **Phones and tablets.** On the notes board, hold a card to pick it up; a swipe that starts on a card now scrolls the board instead of getting stuck. The plan’s outline has ⇤ ⇥ ↑ ↓ buttons on the chosen item for what Tab and Alt+arrows do, and its details open from ⓘ instead of covering the outline on a phone or upright tablet. Board column actions and drag handles no longer wait for a mouse to hover. Messages sit above the on-screen keyboard, the page scrolls its last lines clear of it, and typewriter scrolling keeps your line where you can see it. Connections draws a tall graph on a phone so names stay readable, and Project home’s buttons fit on one row.
 - **A stronger lock.** Each locked project has a random key of its own, opened by your password (now stretched with Argon2id, which makes guessing on graphics cards slow and costly), by a **recovery key** you print or save, or by a **passkey** (Touch ID, Face ID, Windows Hello, a security key) in the installed app or at anabasis.zerohistory.net. Changing the password no longer re-encrypts anything. Checkpoints and backups kept in this browser are locked and unlocked with the project. Projects locked by 2.x open with their password and move to the new lock; once saved, 2.x can’t open them.
+- **Long books save, open and type quickly.** A 1,000,000-word book with 5,000 sources, 10,000 notes and 500 pictures opens in about 2 seconds and saves in about 3 (it took 9 and 20), and typing in a 20,000-word chapter stays under 50 ms from key to screen (it froze for up to a second at every pause). Each chapter's readable copy is kept until the chapter changes; the package is compressed and unpacked by the browser on its own thread; the working copy in this browser keeps each chapter's words and each picture apart and writes only what changed.
+- **Pictures in a package are files of their own** (package 2). 500 MB of pictures opens and saves; it ran the tab out of memory before. Each picture is checked against the manifest, and one that's damaged is left out and said so. Anabasis 3.0 test builds before this can't open the new packages; 3.0 opens theirs.
+- **Backups keep each picture once**, for every backup that has it, rather than a copy in every backup.
+- **A warning past 150 MB of pictures**, the most a phone or tablet's browser could hold in testing.
+- **Lookups give up after 20 seconds** with a plain message when the network doesn't answer, rather than waiting for ever, and say "Couldn't reach…" rather than the browser's "Failed to fetch".
 
 ### Fixed
+- **Merge another copy of this project** is now in the Export menu, next to Save as, as well as the command search.
+- **Opening and merging project files on an iPhone or iPad.** Safari greyed out `.anabasis` files in its file picker, because it doesn’t know the extension; there, the picker now lists every file, and Anabasis checks what you choose.
 - **Citations and punctuation.** Author-date styles put the citation inside the sentence, before the period and after a closing quote (“the long war” (Tuchman, 1962).); note styles put the number after the punctuation and the closing quote (“the long war.”¹). A citation typed on the wrong side is moved when citations are laid out, every export agrees, and “et al.” and quoted questions are left alone.
 - **Arranging Project home** had no way out in sight once you moved a card. A bar now stays at the top while you arrange, with **Done arranging** and **Back to the standard layout**; Esc finishes too.
 - Socrates’ owl is redrawn: round, with no ear tufts, so it no longer reads as a hooded figure.
@@ -71,6 +62,11 @@ The third test build of Anabasis 3.0, at alpha.zerohistory.net and as a download
 - The checkboxes in Compile manuscript and Compile notes, and the status and deadline fields in Writing record, now have names a screen reader can say; so does the command search.
 - “canceled” and “traveled”, in American spelling.
 - **A QA sweep in CI.** A new test runs every command on a phone in the dark theme with an example project open, every tab and research-desk view on a phone, a tablet and a desktop, and the top bar at six widths, and fails on any error, any window bigger than the screen, sideways scrolling, anything past the edge of the screen, or a control without a name.
+- **A failed retraction or link check erased what the last one found**, so a retraction could vanish because the network did. It's kept now, marked as not checked again.
+- When this browser has no room left to keep the working copy, Anabasis now says so, calmly, with **Save now**. Nothing typed is lost while the tab is open.
+- Clearing this browser's storage for the site while Anabasis was open left it writing to a database that was gone; it starts a fresh one at once.
+- Restoring a backup asked whether to keep newer work from this browser, which would undo the restore.
+- Storage use is shown and warned about in browsers that can't say whether it's kept.
 
 ### Security
 - **Clip links ask first.** A clip arrives in the page’s address, so any link could carry one. The web clipper bookmark now carries a key that belongs to your browser; a clip without it is shown to you and added only if you agree, and no lookup runs before you do. Every field of a clip is checked, and its address must be a real web address. (Made your bookmark before 3.0? Drag the new one over it.)
@@ -644,7 +640,8 @@ The first public release.
 - Everything in an opened file is sanitized with DOMPurify, and a content security policy limits network access to citation lookups and GitHub.
 - First-run tour and sample project.
 
-[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.0.0
 [2.12.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v2.12.0
 [2.11.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v2.11.0
 [2.10.2]: https://github.com/gmichaelrapp/anabasis/releases/tag/v2.10.2
