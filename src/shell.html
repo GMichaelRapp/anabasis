@@ -1794,6 +1794,32 @@ body.side-hidden #sidebar{display:none}
   .list .act{display:flex}
 }
 @supports (height:100dvh){ body{height:100dvh} }
+/* 3.0 the manuscript map, pre-writing and WordStar */
+.ol-pre{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 8px}.ol-pre button{flex:1 1 auto}
+.pl-area.cmap{padding:10px 12px;overflow:auto}
+.cm-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 10px}.cm-bar .spacer{flex:1}
+.cm-wrap{display:flex;gap:12px;align-items:flex-start;min-width:min-content;padding-bottom:20px}
+.cm-col{flex:0 0 260px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.cm-col.on{box-shadow:inset 0 3px 0 var(--accent)}.cm-col.cm-drop{outline:2px dashed var(--accent);outline-offset:2px}
+.cm-ch{display:flex;flex-direction:column;gap:1px;padding:4px 4px 6px;border-bottom:1px solid var(--line2);cursor:grab}
+.cm-cards{display:flex;flex-direction:column;gap:6px}
+.cm-card{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:7px 9px;cursor:pointer;font-size:13px}
+.cm-card:hover,.cm-card:focus-visible{border-color:var(--accent)}.cm-card.pinned{cursor:default;opacity:.85}.cm-card.h1{border-left:3px solid var(--accent)}
+.cm-card.cm-drop,.cm-end.cm-drop{box-shadow:0 -3px 0 var(--accent)}.cm-end{min-height:14px;border-radius:6px}
+.cm-h{display:flex;gap:6px;align-items:flex-start;justify-content:space-between}.cm-h b{font-size:13.5px;line-height:1.3}
+.cm-acts{display:flex;gap:2px;flex:none;opacity:.25}.cm-card:hover .cm-acts,.cm-card:focus-within .cm-acts{opacity:1}@media (hover:none){.cm-acts{opacity:1}}
+.cm-acts button{padding:0 5px;min-height:24px}.cm-to{max-width:22px;padding:0 2px;font-size:12px}
+.cm-lead{margin:4px 0;color:var(--muted);font-size:12.5px;line-height:1.4}.cm-subs{margin:2px 0 4px 14px;padding:0;font-size:12px;color:var(--muted)}
+.cm-chips{display:flex;flex-wrap:wrap;gap:4px}.cm-chip{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:0 6px;color:var(--ink)}.cm-chip.zero{opacity:.5}.cm-chip.cm-flags:not(.zero){border-color:var(--sun);background:color-mix(in srgb,var(--sun) 16%,transparent)}
+.pl-area.mind{padding:0;overflow:auto}.mm-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;position:sticky;left:0;top:0;background:var(--bg);z-index:2}.mm-bar .spacer{flex:1}
+.mm-stage{position:relative;margin:14px 16px 40px}.mm-lines{position:absolute;inset:0;pointer-events:none}.mm-lines path{fill:none;stroke:var(--muted);stroke-width:1.6;opacity:.7}
+.pl-area.mind .mm-n{position:absolute;width:180px;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:18px;background:var(--page);font-size:13.5px}
+.pl-area.mind .mm-n.d0{font-weight:700;border-color:var(--accent);border-width:2px}.pl-area.mind .mm-n.sel{box-shadow:0 0 0 3px var(--accent-soft)}
+.pl-area.qgrid{padding:12px 16px;overflow:auto}.qg{max-width:980px}.qg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin:10px 0}
+.qg-cell label{display:block;margin:0 0 4px}.qg-cell textarea{width:100%;min-height:96px}.qg-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ws-chip{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin-right:6px;color:var(--ink)}.ws-chip.ws-pending{border-color:var(--accent);background:var(--accent-soft)}
+::highlight(ws-block){background-color:color-mix(in srgb,var(--accent) 24%,transparent)}
+
 .rvs-mode{border:0;padding:0;margin:10px 0 4px}.rvs-mode legend{font-weight:600;padding:0;margin-bottom:4px}.rvs-mode label{display:block;margin:4px 0}
 .st-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .stx-list{display:grid;gap:2px;margin:6px 0}.stx-row{display:flex;gap:10px;align-items:flex-start;padding:8px 6px;border-radius:6px;margin:0;cursor:pointer}.stx-row:hover{background:var(--line2)}.stx-row input{margin-top:3px}.stx-row > span{display:flex;flex-direction:column;gap:2px}
@@ -2707,6 +2733,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     </section>
     <section class="pane" data-pane="outline" id="outlinePane">
       <div class="ol-scroll">
+        <div class="ol-pre" role="group" aria-label="Map and pre-writing"><button class="small" id="olMap" title="Every chapter and section on one page: rearrange them, see what each holds">Manuscript map</button><button class="small" id="olMind" title="Grow ideas from a central one, then turn them into the plan">Mind map</button><button class="small" id="olGrid" title="Who, what, when, where, why, how, so what?">Question grid</button><button class="small" id="olFree" title="Timed freewrite: just write, no editing">Freewrite</button></div>
         <h6>Outline <button class="ghost small hl hidden" id="olUndo">Undo move</button><label class="hl"><input type="checkbox" id="olParas"> paragraphs</label></h6><ul class="outline structure" id="outlineList"></ul>
         <h6 id="emHead" class="hidden">Editing marks <span class="badge" id="emCount"></span></h6><div id="emTools" class="hidden em-tools"><button id="emAll" class="small" title="Make the change for every mark that can be applied; queries, checks and stets stay">Make every change</button></div><ul class="outline hidden" id="emList"></ul>
         <h6>To resolve <span class="badge" id="flagCount"></span></h6><ul class="outline" id="flagList"></ul>
@@ -2771,6 +2798,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <div class="spacer pb-flex"></div>
       <span class="tgt hidden" id="tgtBar"><i id="tgtFill"></i></span>
       <button id="qmBadge" class="qm-badge hidden" data-nomenu type="button" aria-label="Quartermaster ledger"><i aria-hidden="true"></i><span>Ledger</span></button>
+      <span class="ws-chip hidden" id="wsChip" data-nomenu></span>
       <span class="wc" id="wordCount" data-pri="6" data-label="" data-nomenu></span>
       <button id="btnSplit" class="ghost" data-pri="5" data-label="Beside the writing" aria-label="Beside the writing" title="Notes, sources, the research desk or another document beside the writing (Ctrl+\\)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16M15 8h3M15 11h3M15 14h2"/></svg></button>
       <button id="btnWorkspace" class="ghost" data-pri="6" data-label="Workspace: one part full screen, another beside it" aria-label="Workspace" title="Workspace: give notes, sources, the writing or the research desk the screen, with another part beside it"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="M6 8h6M6 12h6M6 16h4"/></svg></button>
@@ -2924,7 +2952,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <div class="board-bar">
         <button id="plBack" class="ghost">← Back to draft</button>
         <span class="pl-crumbs" id="plCrumbs"></span>
-        <label class="inline">View <select id="plView"><option value="outline">Outline</option><option value="cards">Index cards</option><option value="check">Argument check</option></select></label>
+        <label class="inline">View <select id="plView"><option value="outline">Outline</option><option value="cards">Index cards</option><option value="check">Argument check</option><option value="map">Manuscript map</option><option value="mind">Mind map</option><option value="grid">Question grid</option></select></label>
         <div class="spacer"></div>
         <button id="plFreewrite" title="Timed freewrite: just write, no editing">Freewrite</button>
         <button id="plTemplates">Templates…</button>
@@ -2932,7 +2960,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
         <button id="plAdd" class="primary">+ Item</button>
       </div>
       <div class="pl-area outline" id="plArea"></div>
-      <div class="bd-hint muted small hide-narrow">Enter: new line · Tab / Shift+Tab: indent / outdent · Alt+↑↓: move · ⌘/Ctrl+.: fold · drag ⠿ to rearrange (drop on the right side to nest) · drag notes from the Notes list onto an item to link them</div>
+      <div class="bd-hint muted small hide-narrow" id="plHint">Enter: new line · Tab / Shift+Tab: indent / outdent · Alt+↑↓: move · ⌘/Ctrl+.: fold · drag ⠿ to rearrange (drop on the right side to nest) · drag notes from the Notes list onto an item to link them</div>
     </section>
     <section class="board hidden" id="board">
       <div class="board-bar">
@@ -3959,6 +3987,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <div class="st-checks">
       <label><input type="checkbox" id="stFocusMarks"> Show research marks in focus mode</label>
       <label><input type="checkbox" id="stSpell"> Spellcheck</label>
+      <label title="Ctrl+K and Ctrl+Q as prefixes, as in WordStar: Ctrl+K B and K mark a block, V moves it, C copies it, Y deletes it, 0–9 set a marker; Ctrl+Q 0–9 goes to one, P goes back. With them on, Ctrl+K then / opens the command search."><input type="checkbox" id="stWsKeys"> WordStar keys <span class="muted">(Ctrl+K and Ctrl+Q prefixes for blocks and markers)</span></label>
     </div>
     <div class="st-row"><button type="button" class="small" id="stThemes">Themes…</button><span class="small muted">Map sheet, Night march, Parchment, High contrast, or your own colors.</span></div>
     <div class="st-row"><button type="button" class="small" id="stToolbar">Customize toolbar…</button><span class="small muted">Hide the buttons you don’t use.</span></div>
@@ -4578,6 +4607,9 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <li><b>Index cards</b> shows one level as cards with synopses. Drag to reorder, and double-click to go inside. <b>Focus branch</b> narrows the plan to one chapter.</li>
       <li><b>Templates</b>: argument essay, policy brief / white paper, intelligence brief, op-ed, narrative journalism, explainer / video script, Substack article series, nonfiction book, book proposal, literature review.</li>
       <li><b>Build drafts</b> turns the plan into documents with headings, synopsis placeholders (as TK flags) and linked notes. The plan then tracks drafted words against targets.</li>
+      <li><b>Manuscript map</b> (Plan → View, or the Outline tab): every chapter as a column of section cards with words, citations, open flags and claims. Drag a card, or use ↑ ↓ and <b>Move to</b>, to move a section within a chapter or to another; drag a chapter's title to move the chapter. A safety draft is saved first.</li>
+      <li><b>Mind map</b>: grow ideas from a central one (Enter beside, Tab from it, Shift+Tab out), then <b>Make the outline</b> to turn it into plan items. <b>Question grid</b>: who, what, when, where, why, how and so what, each answer turned into a note or a research question.</li>
+      <li><b>From WordStar</b> (command search: <i>block</i>, <i>marker</i>): mark a block's start and end, go elsewhere, then move, copy or delete it; place markers 0–9 and go back to them; go back to where you were. <b>WordStar keys</b> in Settings turns on Ctrl+K and Ctrl+Q prefixes.</li>
       <li><b>Freewrite</b>: a timed sprint (optionally with no deleting) saved as a note and linked to the plan item it was about.</li>
       <li>In the <b>Outline</b> tab, drag ⠿ to move whole sections (or single paragraphs, with <i>paragraphs</i> ticked, which gives a reverse outline). ← and → promote and demote headings. Notes renumber automatically, and <i>Undo move</i> reverses the last change.</li>
     </ul>
