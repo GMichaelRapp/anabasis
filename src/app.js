@@ -336,7 +336,8 @@ const idb = (() => {
 })();
 const PREFS_KEY = 'commonplace.prefs';
 const POPOUT = (() => { const m = /[#&]popout=(notes|sources|desk|doc)(?:&dv=([a-z]+))?(?:&doc=([\w-]+))?/.exec(location.hash); return m ? { view: m[1], dv: m[2] || '', doc: m[3] || '' } : null; })();
-let PREFS = { remindMins: 15, sessionGoal: 0, typewriter: true, dimOthers: true, uncitedMin: 40, spellcheck: true };
+const PREFS_DEF = { remindMins: 15, sessionGoal: 0, typewriter: true, dimOthers: true, uncitedMin: 40, spellcheck: true }; // what a setting is when nothing's been chosen
+let PREFS = Object.assign({}, PREFS_DEF);
 try { Object.assign(PREFS, JSON.parse(lsGet(PREFS_KEY) || '{}')); } catch (e) {}
 const savePrefs = () => (POPOUT ? false : lsSet(PREFS_KEY, JSON.stringify(PREFS)));
 let autosaveOk = true, dirtySince = null, snoozeUntil = 0, lastFileName = '';
@@ -3141,6 +3142,139 @@ $('#stOk').addEventListener('click', () => {
   editor.spellcheck = PREFS.spellcheck; snoozeUntil = 0; checkReminder(); renderOutline(); updateTargets();
 });
 $('#remindSave').addEventListener('click', () => saveProject(false));
+
+/* ---------- Your settings: save them to a file, bring them into another browser, reset one area (3.0) ----------
+   Settings are grouped in areas. Only the settings listed here travel or reset: counts of what you've used, where
+   panels were left, one-time notices and anything tied to one project stay where they are. The GitHub token never
+   leaves this browser. A settings file from elsewhere is read as untrusted: only listed settings, of the right
+   kind and size, and theme colors only as #RRGGBB. */
+const ST_AREAS = [
+  { k: 'writing', name: 'Writing', note: 'your name, word goals, the save reminder, the page on screen, typewriter scrolling and dimming, spellcheck, freewriting, manuscript format',
+    keys: ['myName', 'remindMins', 'sessionGoal', 'dailyGoal', 'uncitedMin', 'scrSize', 'scrFont', 'scrLh', 'typewriter', 'twAlways', 'dimOthers', 'dimAlways', 'focusMarks', 'spellcheck', 'marksOff', 'showMargin', 'tipsOff', 'fwMins', 'fwStrict', 'corrOn', 'corrMin', 'msf'] },
+  { k: 'look', name: 'Look and layout', note: 'theme and your own colors, the toolbar, Project home’s cards, the sidebar, side-by-side panes and workspaces',
+    keys: ['tbHidden', 'homeCards', 'sideHidden', 'splitW', 'splitSide', 'splitView', 'ws', 'lastLight'], store: ['theme', 'palette', 'custom'] },
+  { k: 'reading', name: 'Reading and the prompter', note: 'the PDF and ePub reader, reading aloud, the teleprompter',
+    keys: ['readerZoom', 'readerWidth', 'rdTheme', 'rdSpread', 'rdSide', 'rdColor', 'epubFont', 'epubSize', 'ttsRate', 'ttsVoice', 'ttsCites', 'tpSize', 'tpMirror', 'tpCues'] },
+  { k: 'saving', name: 'Starting and saving', note: 'opening to Project home, autosave to the file, automatic backups, update checks, working offline, the idle lock',
+    keys: ['startHome', 'fileAutosave', 'autoBackup', 'updCheck', 'offline', 'idleLock'] },
+  { k: 'tools', name: 'Research tools', note: 'your note templates, the Oracle’s manner, special characters, transliteration, the review message, board and plan views, currency',
+    keys: ['noteTpls', 'orcManner', 'orcPace', 'chSet', 'tlSys', 'tlForm', 'rvMsg', 'ncTag', 'boardGroup', 'deskView', 'planView', 'gdMethod', 'currency', 'codeLang'] },
+  { k: 'github', name: 'GitHub backup', note: 'the repository, branch, folder and automatic backups; never the token', keys: ['gh'] },
+];
+const ST_STORE = { theme: () => THEME_KEY, palette: () => PAL_KEY, custom: () => PAL_CUSTOM_KEY };
+const stClone = v => JSON.parse(JSON.stringify(v));
+function stSize(v) { try { return JSON.stringify(v).length; } catch (e) { return Infinity; } }
+// a value from a file: plain JSON of modest size, no keys that could reach an object's prototype
+function stPlain(v, depth = 0) {
+  if (v === null || typeof v === 'boolean') return true;
+  if (typeof v === 'number') return Number.isFinite(v);
+  if (typeof v === 'string') return v.length <= 20000;
+  if (depth > 4) return false;
+  if (Array.isArray(v)) return v.length <= 400 && v.every(x => stPlain(x, depth + 1));
+  if (typeof v === 'object') { const ks = Object.keys(v); return ks.length <= 200 && ks.every(k => k.length <= 80 && !/^(__proto__|constructor|prototype)$/.test(k) && stPlain(v[k], depth + 1)); }
+  return false;
+}
+const ST_CHECK = { // settings with a shape of their own
+  noteTpls: v => Array.isArray(v) && v.length <= 100 ? v.filter(t => t && typeof t === 'object' && /^[\w-]{1,60}$/.test(String(t.id || ''))).map(t => ({ id: String(t.id), name: String(t.name || '').slice(0, 120), hint: String(t.hint || '').slice(0, 300), title: String(t.title || '').slice(0, 300),
+    kind: /^[a-z]{1,24}$/.test(String(t.kind || '')) ? t.kind : 'idea', tags: Array.isArray(t.tags) ? t.tags.filter(x => typeof x === 'string').slice(0, 30).map(x => x.slice(0, 60)) : [], body: String(t.body || '').slice(0, 20000) })) : undefined,
+  tbHidden: v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && /^[\w-]{1,40}$/.test(x)).slice(0, 200) : undefined,
+  gh: v => v && typeof v === 'object' ? { repo: /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(String(v.repo || '')) ? v.repo : '', branch: /^[\w./-]{1,100}$/.test(String(v.branch || '')) ? v.branch : 'main',
+    folder: /^[\w ./-]{0,120}$/.test(String(v.folder || '')) && !/\.\./.test(String(v.folder || '')) ? String(v.folder || '') : 'anabasis', auto: v.auto === true } : undefined,
+  theme: v => v === 'dark' || v === 'light' ? v : undefined,
+  palette: v => typeof v === 'string' && Object.prototype.hasOwnProperty.call(PALETTES, v) ? v : undefined,
+  custom: v => { if (!v || typeof v !== 'object') return undefined; const o = { base: v.base === 'dark' ? 'dark' : 'light' }; for (const k of ['bg', 'page', 'ink', 'accent']) { if (!HEX.test(String(v[k] || ''))) return undefined; o[k] = v[k]; } return o; },
+};
+function stRead(k, raw) { // one setting from a file, checked; undefined means it's left out
+  if (!stPlain(raw)) return undefined;
+  if (ST_CHECK[k]) return ST_CHECK[k](raw);
+  const cur = PREFS[k];
+  if (cur !== undefined && cur !== null && raw !== null && typeof raw !== typeof cur) return undefined; // a number stays a number
+  return stSize(raw) <= 50000 ? stClone(raw) : undefined;
+}
+function stStoreGet(x) { const v = lsGet(ST_STORE[x]()); if (v == null) return undefined; if (x === 'custom') { try { return JSON.parse(v); } catch (e) { return undefined; } } return v; }
+function settingsExport(areas = ST_AREAS.map(a => a.k)) {
+  const out = { app: 'Anabasis', kind: 'settings', v: 1, version: APP_VERSION, exported: nowISO(), areas: {} };
+  for (const a of ST_AREAS.filter(a => areas.includes(a.k))) {
+    const o = {};
+    a.keys.forEach(k => { if (PREFS[k] !== undefined) o[k] = k === 'gh' ? ST_CHECK.gh(PREFS.gh) : stClone(PREFS[k]); });
+    (a.store || []).forEach(x => { const v = stStoreGet(x); if (v !== undefined) o['@' + x] = v; });
+    out.areas[a.k] = o;
+  }
+  return out;
+}
+function settingsParse(text) { // → { areas: { k: { pref: value, '@theme': … } }, version } or throws
+  if (typeof text !== 'string' || text.length > 2e6) throw new Error('That file is too large to be a settings file.');
+  let d; try { d = JSON.parse(text); } catch (e) { throw new Error('That file isn’t a settings file: it isn’t JSON.'); }
+  if (!d || d.app !== 'Anabasis' || d.kind !== 'settings' || !d.areas || typeof d.areas !== 'object') throw new Error('That isn’t an Anabasis settings file. Settings files are made with Export settings, in Settings.');
+  const areas = {};
+  for (const a of ST_AREAS) {
+    const src = d.areas[a.k]; if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    const o = {};
+    a.keys.forEach(k => { if (Object.prototype.hasOwnProperty.call(src, k)) { const v = stRead(k, src[k]); if (v !== undefined) o[k] = v; } });
+    (a.store || []).forEach(x => { if (Object.prototype.hasOwnProperty.call(src, '@' + x)) { const v = stPlain(src['@' + x]) ? ST_CHECK[x](src['@' + x]) : undefined; if (v !== undefined) o['@' + x] = v; } });
+    if (Object.keys(o).length) areas[a.k] = o;
+  }
+  if (!Object.keys(areas).length) throw new Error('That settings file has nothing Anabasis can use.');
+  return { areas, version: typeof d.version === 'string' ? d.version.slice(0, 30) : '' };
+}
+function settingsApply(parsed, which) {
+  for (const k of which) {
+    const o = parsed.areas[k]; if (!o) continue;
+    for (const [key, v] of Object.entries(o)) {
+      if (key[0] === '@') { const x = key.slice(1); lsSet(ST_STORE[x](), x === 'custom' ? JSON.stringify(v) : v); }
+      else if (key === 'gh') { const g = ghCfg(); Object.assign(g, v); } // the token, “remember” and each project's file path stay as they are
+      else PREFS[key] = v;
+    }
+  }
+  savePrefs();
+}
+function settingsReset(which) {
+  for (const a of ST_AREAS.filter(a => which.includes(a.k))) {
+    a.keys.forEach(k => { if (k === 'gh') { const g = ghCfg(); Object.assign(g, { repo: '', branch: 'main', folder: 'anabasis', auto: false }); } else if (k in PREFS_DEF) PREFS[k] = PREFS_DEF[k]; else delete PREFS[k]; });
+    (a.store || []).forEach(x => { try { localStorage.removeItem(ST_STORE[x]()); } catch (e) {} });
+  }
+  savePrefs();
+}
+function settingsLive() { // put imported or reset settings in force in the open page (no restart, so a locked project stays open)
+  applyPalette(); applyScreen(); applyWritingView(); editor.spellcheck = PREFS.spellcheck !== false;
+  if (innerWidth > 860) document.body.classList.toggle('side-hidden', !!PREFS.sideHidden);
+  try { TB_PB.layout(); } catch (e) {}
+  ORS = null; ORC.rot = {}; snoozeUntil = 0;
+  sgRefresh(); checkReminder(); renderOutline(); updateTargets();
+  if (homeOn) renderHome();
+}
+let STX = null; // the open import or reset: { mode, parsed }
+function stxOpen(mode, parsed) {
+  STX = { mode, parsed };
+  const list = ST_AREAS.filter(a => mode === 'reset' || (parsed && parsed.areas[a.k]));
+  $('#stxTitle').textContent = mode === 'reset' ? 'Reset settings' : 'Import settings';
+  $('#stxMsg').textContent = mode === 'reset' ? 'Put the areas you choose back as they were when you first opened Anabasis. Your projects aren’t touched.'
+    : `This file has settings for the areas below${parsed.version ? `, from Anabasis ${parsed.version}` : ''}. The ones you choose replace this browser’s. Your projects aren’t touched.`;
+  $('#stxList').innerHTML = list.map(a => `<label class="stx-row"><input type="checkbox" data-stx="${a.k}" ${mode === 'reset' ? '' : 'checked'}><span><b>${esc(a.name)}</b><span class="small muted">${esc(a.note)}</span></span></label>`).join('');
+  $('#stxOk').textContent = mode === 'reset' ? 'Reset' : 'Import'; $('#stxOk').classList.toggle('danger', mode === 'reset');
+  $('#stxNote').textContent = 'They take effect at once. Side-by-side panes and workspaces follow the next time you open them.';
+  stxSync(); $('#stxDlg').showModal();
+}
+const stxSync = () => { $('#stxOk').disabled = !$$('#stxList input:checked').length; };
+$('#stxList').addEventListener('change', stxSync);
+$('#stxCancel').addEventListener('click', () => { $('#stxDlg').close(); STX = null; });
+$('#stxOk').addEventListener('click', async () => {
+  const which = $$('#stxList input:checked').map(i => i.dataset.stx); if (!which.length || !STX) return;
+  const { mode, parsed } = STX; STX = null; $('#stxDlg').close(); $('#settingsDlg').close();
+  const names = which.map(k => ST_AREAS.find(a => a.k === k).name).join(', ');
+  if (mode === 'reset') settingsReset(which); else settingsApply(parsed, which);
+  settingsLive(); toast(mode === 'reset' ? `Reset: ${names}.` : `Settings imported: ${names}.`);
+});
+$('#stExport').addEventListener('click', () => {
+  download('Anabasis settings ' + todayKey() + '.json', JSON.stringify(settingsExport(), null, 2), 'application/json');
+  toast('Settings saved to a file. Open it with Import settings in another browser. It doesn’t include your GitHub token or any project.');
+});
+$('#stImport').addEventListener('click', async () => {
+  const f = await pickFile('.json,application/json'); if (!f) return;
+  if (f.size > 2e6) { toast('That file is too large to be a settings file.'); return; }
+  try { stxOpen('import', settingsParse(await f.text())); } catch (e) { toast(e.message); }
+});
+$('#stReset').addEventListener('click', () => stxOpen('reset'));
 $('#remindLater').addEventListener('click', () => { snoozeUntil = Date.now() + Math.max(5, PREFS.remindMins) * 60000; checkReminder(); });
 
 /* ---------- manuscript compile ---------- */

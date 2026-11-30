@@ -4,6 +4,9 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Added
+- **Your settings in another browser.** Settings → This browser → Your settings: **Export settings** to a file, **Import settings** in another browser and choose which areas to bring in (writing, look and layout, reading and the prompter, starting and saving, research tools, GitHub backup), or **Reset** an area to how it started. They take effect at once; your work isn’t touched. The file never holds a project or your GitHub token.
+
 ### Changed
 - **Phones and tablets.** On the notes board, hold a card to pick it up; a swipe that starts on a card now scrolls the board instead of getting stuck. The plan’s outline has ⇤ ⇥ ↑ ↓ buttons on the chosen item for what Tab and Alt+arrows do, and its details open from ⓘ instead of covering the outline on a phone or upright tablet. Board column actions and drag handles no longer wait for a mouse to hover. Messages sit above the on-screen keyboard, the page scrolls its last lines clear of it, and typewriter scrolling keeps your line where you can see it. Connections draws a tall graph on a phone so names stay readable, and Project home’s buttons fit on one row.
 - **A stronger lock.** Each locked project has a random key of its own, opened by your password (now stretched with Argon2id, which makes guessing on graphics cards slow and costly), by a **recovery key** you print or save, or by a **passkey** (Touch ID, Face ID, Windows Hello, a security key) in the installed app or at anabasis.zerohistory.net. Changing the password no longer re-encrypts anything. Checkpoints and backups kept in this browser are locked and unlocked with the project. Projects locked by 2.x open with their password and move to the new lock; once saved, 2.x can’t open them.

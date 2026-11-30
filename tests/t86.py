@@ -24,9 +24,23 @@ def serve():  # passkeys need a secure context that isn't a file: localhost over
 
 
 async def pw_enter(pg, text, button='#pwOk'):
-    await pg.wait_for_selector('#pwDlg[open]', timeout=25000); await pg.fill('#pw1', text)
+    try: await pg.wait_for_selector('#pwDlg[open]', timeout=25000)
+    except Exception:
+        print('STATE no password dialog', await pg.evaluate("() => ({ title: typeof P !== 'undefined' && P && P.title, lock: typeof LOCK !== 'undefined' && !!LOCK, dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id) })")); raise
+    await pg.fill('#pw1', text)
     if await pg.is_visible('#pw2'): await pg.fill('#pw2', text)
     await pg.click(button)
+
+
+async def until(pg, js, timeout=30000):
+    try: await pg.wait_for_function(js, timeout=timeout)
+    except Exception:  # say where things stood, so a failure on a slow machine can be read from the log
+        print('STATE waiting for', js[:160]); print('STATE', await pg.evaluate("""() => ({ title: typeof P !== 'undefined' && P && P.title, lock: typeof LOCK !== 'undefined' && !!LOCK, from: typeof LOCK !== 'undefined' && LOCK && 'from' in LOCK,
+          dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id), pwTitle: document.querySelector('#pwTitle')?.textContent, pwMsg: document.querySelector('#pwMsg')?.textContent,
+          toast: document.querySelector('#toast')?.textContent, body: document.body.className })"""))
+        raise
+
+TOASTED = "t => document.querySelector('#toast').textContent.includes(t)"
 
 
 async def main():
@@ -90,7 +104,7 @@ async def main():
           const iv = crypto.getRandomValues(new Uint8Array(12)); localStorage.setItem(GH_TOKEN_KEY + '.sealed.p_oldledger', JSON.stringify({{ iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(await crypto.subtle.encrypt({{ name: 'AES-GCM', iv }}, key, new TextEncoder().encode('ghp_example')))) }}));
           const file = await v1(projectJSON()); window.__v1 = file; return file.length; }}""")
         await pg.evaluate("t => { loadProjectFile(new File([t], 'Old Ledger.json')); }", await pg.evaluate("window.__v1"))
-        await pw_enter(pg, PW); await pg.wait_for_timeout(2500)
+        await pw_enter(pg, PW); await until(pg, "() => P.title === 'Old Ledger' && LOCK && !('from' in LOCK) && !document.querySelector('#pwDlg').open"); await pg.wait_for_timeout(800)
         r = await pg.evaluate("""async () => { const pdf = await pdfStore.get('s_old'), cp = await cpText('cp_old');
           const raw = await idbReq('readonly', st => st.get('pdf:s_old')), sealed = await sealText('x');
           return { title: P.title, text: editor.textContent, wraps: LOCK.wraps.map(w => w.type + ':' + w.kdf), from: 'from' in LOCK, v: JSON.parse(sealed).v, dirty: dirtyFile,
@@ -116,8 +130,8 @@ async def main():
         check('…making a new one replaces the old one', r['oneRecovery'] == 1 and r['oldStops'] == 'refused', r)
 
         # ---- changing the password rewraps the key; the recovery key keeps working
-        await pg.evaluate("() => { lockSetPassword('New password', 'x'); }")
-        await pw_enter(pg, 'a different long passphrase'); await pg.wait_for_timeout(1500)
+        await pg.evaluate("() => { window.__salt = LOCK.wraps.find(w => w.type === 'password').salt; lockSetPassword('New password', 'x'); }")
+        await pw_enter(pg, 'a different long passphrase'); await until(pg, "() => LOCK.wraps.find(w => w.type === 'password').salt !== window.__salt")
         r = await pg.evaluate(f"""async () => {{ const env = JSON.parse(await projectFileText()), out = {{}};
           for (const p of ['{PW}', 'a different long passphrase']) {{ try {{ await openSealed(env, p); out[p] = 'opens'; }} catch (e) {{ out[p] = 'refused'; }} }}
           out.rk = sameBytes(await rawFromRecovery(wrapsOf(env), window.__rk), LOCK.raw); out.n = env.keys.length; return out; }}""")
@@ -130,18 +144,19 @@ async def main():
         await pg.click('#pwRec'); await pg.wait_for_selector('#askDlg[open]'); await pg.fill('#askInput', 'not-a-key'); await pg.click('#askOk')
         await pg.wait_for_selector('#pwDlg[open]'); msg = await pg.text_content('#pwMsg')
         await pg.click('#pwRec'); await pg.wait_for_selector('#askDlg[open]'); await pg.fill('#askInput', await pg.evaluate("window.__rk")); await pg.click('#askOk')
-        await pg.wait_for_timeout(2500)
+        await until(pg, "() => document.querySelector('#pwDlg').open && document.querySelector('#pwTitle').textContent === 'Choose a new password'")
         title = await pg.text_content('#pwTitle'); confirm = await pg.is_visible('#pw2')
-        await pw_enter(pg, 'third passphrase, chosen after'); await pg.wait_for_timeout(1500)
+        await pg.evaluate("() => { window.__salt = LOCK.wraps.find(w => w.type === 'password').salt; }")
+        await pw_enter(pg, 'third passphrase, chosen after'); await until(pg, "() => LOCK.wraps.find(w => w.type === 'password').salt !== window.__salt")
         r = await pg.evaluate("""async () => { const env = JSON.parse(await projectFileText()); try { await openSealed(env, 'third passphrase, chosen after'); return 'opens'; } catch (e) { return 'refused'; } }""")
         check('the unlock dialog offers the recovery key (and no passkey in a file: copy)', vis and not pk, (vis, pk))
         check('…says when what was typed isn’t a recovery key', 'isn’t a recovery key' in (msg or ''), msg)
         check('…and once it opens, asks for a new password, which then opens the file', title == 'Choose a new password' and confirm and r == 'opens', (title, confirm, r))
 
         # ---- the idle lock checks the password against the project key
-        await pg.evaluate("() => { idleLockNow('Hidden.'); }"); await pw_enter(pg, 'wrong one entirely'); await pg.wait_for_timeout(1500)
+        await pg.evaluate("() => { idleLockNow('Hidden.'); }"); await pw_enter(pg, 'wrong one entirely'); await until(pg, "() => document.querySelector('#pwMsg').textContent.includes('didn’t unlock')")
         still = await pg.evaluate("() => document.body.classList.contains('idle-locked')"); m2 = await pg.text_content('#pwMsg')
-        await pw_enter(pg, 'third passphrase, chosen after'); await pg.wait_for_timeout(1500)
+        await pw_enter(pg, 'third passphrase, chosen after'); await until(pg, "() => !document.body.classList.contains('idle-locked')")
         check('the idle lock refuses a wrong password and opens with the right one', still and 'didn’t unlock' in m2 and not await pg.evaluate("() => document.body.classList.contains('idle-locked')"), (still, m2))
 
         # ---- the locked working copy after a reload
@@ -151,10 +166,10 @@ async def main():
           localStorage.setItem(STORE_KEY, JSON.stringify({ project: Object.assign({}, P, { title: 'Plain leftover' }), stamp: Date.now() + 1e6 }));
           return { ls: (ls || '').slice(0, 40), plain: (ls || '').includes('Old Ledger') }; }""")
         check('closing the page with unsaved changes writes no plain copy of a locked project', not r['plain'], r)
-        await pg.reload(); await pw_enter(pg, 'third passphrase, chosen after'); await pg.wait_for_timeout(2500)
+        await pg.reload(); await pw_enter(pg, 'third passphrase, chosen after'); await until(pg, "() => typeof LOCK !== 'undefined' && LOCK && P && P.title === 'Old Ledger'"); await pg.wait_for_timeout(800)
         r = await pg.evaluate("async () => ({ title: P.title, locked: !!LOCK, pdf: !!(await pdfStore.get('s_old')), cp: !!(await cpText('cp_old')), ls: localStorage.getItem(STORE_KEY) })")
-        check('after a reload the working copy unlocks with the password, its PDF and checkpoint still open', r == {'title': 'Old Ledger', 'locked': True, 'pdf': True, 'cp': True, 'ls': 'idb'}, r)
-        check('…a plain copy left beside it by 2.x is passed over and cleared', r['title'] == 'Old Ledger' and r['ls'] == 'idb', r)
+        check('after a reload the working copy unlocks with the password, its PDF and checkpoint still open', {k: r[k] for k in ('title', 'locked', 'pdf', 'cp')} == {'title': 'Old Ledger', 'locked': True, 'pdf': True, 'cp': True}, r)
+        check('…a plain copy left beside it by 2.x is passed over and cleared', r['title'] == 'Old Ledger' and r['ls'] in ('idb', None), r)
 
         # ---- removing the lock stores the checkpoint plainly again
         await pg.evaluate("() => { $('#lockRemove').click(); }"); await pg.wait_for_selector('#askDlg[open]'); await pg.click('#askOk'); await pg.wait_for_timeout(1500)

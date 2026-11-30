@@ -1794,6 +1794,8 @@ body.side-hidden #sidebar{display:none}
   .list .act{display:flex}
 }
 @supports (height:100dvh){ body{height:100dvh} }
+.st-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.stx-list{display:grid;gap:2px;margin:6px 0}.stx-row{display:flex;gap:10px;align-items:flex-start;padding:8px 6px;border-radius:6px;margin:0;cursor:pointer}.stx-row:hover{background:var(--line2)}.stx-row input{margin-top:3px}.stx-row > span{display:flex;flex-direction:column;gap:2px}
 /* 3.0 touch screens: what a mouse finds by hovering is always there, and a held card is picked up */
 .pl-tacts{display:none;gap:2px;flex:none}.pl-tacts button{min-width:34px;min-height:34px;padding:0;font-size:15px}
 @media (hover:none){
@@ -3969,12 +3971,22 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <h4 class="st-h">This browser</h4>
     <div class="st-kv"><span class="small muted">As an app</span><div class="small" id="stInstall"></div></div>
     <div class="st-kv"><span class="small muted">Storage</span><div class="small" id="stStorage">Checking…</div></div>
+    <div class="st-kv"><span class="small muted">Your settings</span><div class="small">Take them to another browser or computer, or put some back as they were. <span class="st-btns"><button type="button" id="stExport" class="small">Export settings…</button><button type="button" id="stImport" class="small">Import settings…</button><button type="button" id="stReset" class="small">Reset…</button></span></div></div>
     <div class="st-kv"><span class="small muted">Start over</span><div class="small">Clear the slate: a blank project, or erase everything Anabasis keeps in this browser. <button id="btnFresh" class="small danger">Start fresh…</button></div></div>
     <div class="tip">Your work is always copied into this browser as you type. The reminder is for saving the project file, the copy you keep and back up.</div>
   </div>
   <footer><button id="stCancel">Cancel</button><button id="stOk" class="primary">Save settings</button></footer>
 </div></dialog>
 
+<dialog id="stxDlg"><div class="dlg">
+  <h3 id="stxTitle">Import settings</h3>
+  <div class="body">
+    <p class="small" id="stxMsg" style="margin-top:0"></p>
+    <div class="stx-list" id="stxList"></div>
+    <p class="small muted" id="stxNote"></p>
+  </div>
+  <footer><button id="stxCancel">Cancel</button><button id="stxOk" class="primary">Import</button></footer>
+</div></dialog>
 <dialog id="tbcDlg"><div class="dlg">
   <h3>Customize the toolbar</h3>
   <div class="body">
@@ -4426,6 +4438,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <li><b>Text size, typeface and line spacing</b> for the writing page are in Settings. They change only what you see: PDF, Word and print follow Page setup. Line spacing is <b>Comfortable</b> on screen unless you choose <b>As in Page setup</b>, so a double-spaced manuscript doesn’t read double-spaced while you write.</li>
       <li><b>Check weekly for a newer version</b> (Settings, downloaded copies only) asks GitHub for the latest release number once a week; you can also check any time from Help. The hosted copy updates itself.</li>
       <li><b>Install as an app</b>: the hosted copy (anabasis.zerohistory.net/app) installs like an app, with its own window and icon, and works offline. In Chrome or Edge choose <b>Settings → This browser → Install Anabasis</b> or the install icon in the address bar; in Safari, File → Add to Dock; on an iPhone or iPad, Share → Add to Home Screen. A downloaded file can’t be installed, since browsers install apps only from a website; your project moves across with Save and Open.</li>
+      <li><b>Your settings</b> (Settings → This browser): <b>Export settings</b> saves them to a file; <b>Import settings</b> in another browser brings in the areas you choose; <b>Reset</b> puts an area back as it started. The file holds no project and never your GitHub token.</li>
       <li><b>What’s new</b> appears once after an update, and any time from Help. <b>Send feedback</b> starts a report with the version and browser filled in: open it on GitHub, or copy it into an email.</li>
     </ul>
     <h4>Getting-started tips</h4>
