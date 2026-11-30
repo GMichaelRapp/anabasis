@@ -34,8 +34,8 @@ async def main():
     await pg.click('#osintBox summary:has-text("Qualifiers")'); await pg.check('#osintBox [data-oq="sponsored"]')
     await pg.check('#osintBox [data-oa="paywalled"]'); await pg.wait_for_timeout(600)
     print('preview:', await pg.inner_text('#osintPreview'))
-    await pg.locator('#osintBox').scroll_into_view_if_needed(); await pg.screenshot(path='o1.png')
-    await pg.evaluate("document.getElementById('osintPreview').scrollIntoView()"); await pg.screenshot(path='o1.png')
+    await pg.locator('#osintBox').scroll_into_view_if_needed(); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'o1.png'))
+    await pg.evaluate("document.getElementById('osintPreview').scrollIntoView()"); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'o1.png'))
     # cite dialog with Cited in prefix in OSINT doc
     await pg.click('#editor p >> nth=1'); await pg.keyboard.press('End')
     await pg.click('#btnCite'); await pg.fill('#citeSearch','Kofman'); await pg.click('#citePick li[data-id]')

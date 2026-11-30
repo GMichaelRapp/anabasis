@@ -45,6 +45,9 @@
   --shadow:0 1px 2px rgba(0,0,0,.06),0 4px 16px rgba(0,0,0,.06); --radius:8px;
   --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* 3.0: the reading serif. The computer's own if it has one of these, otherwise Charis SIL (embedded), so notes,
+     cards and drafts look the same on Linux, Android and ChromeOS as on a Mac or a PC */
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,"Charis SIL",Georgia,serif;
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
@@ -172,7 +175,7 @@ body.home-on .brand{background:var(--accent-soft)}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 8px}
 .note-body{min-height:220px;font:15px/1.55 var(--ui)}
 .md-preview{border:1px solid var(--line);border-radius:6px;padding:4px 12px;background:var(--page);min-height:220px;font-size:15px}
-.preview-box{margin-top:14px;padding:10px 12px;border-radius:6px;background:var(--page);border:1px solid var(--line);font-family:Georgia,serif;font-size:14px}
+.preview-box{margin-top:14px;padding:10px 12px;border-radius:6px;background:var(--page);border:1px solid var(--line);font-family:var(--serif);font-size:14px}
 .preview-box h5{margin:0 0 4px;font:600 11px var(--ui);text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
 .preview-box p{margin:0 0 8px}
 .lookup{display:flex;gap:6px;margin-top:10px}
@@ -223,7 +226,7 @@ dialog::backdrop{background:rgba(20,22,26,.45)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;z-index:100;font-size:13px;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .pop{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:8px;max-width:420px;font-size:13px}
-.pop .ptext{font-family:Georgia,serif;margin-bottom:8px}
+.pop .ptext{font-family:var(--serif);margin-bottom:8px}
 .pop .pbtns{display:flex;gap:6px;flex-wrap:wrap}
 .tbl-more{max-width:460px}.tbl-more .small.muted{margin:8px 0 4px}.tbl-more .small.muted:first-child{margin-top:0}
 #printRoot{display:none}
@@ -353,7 +356,7 @@ body.board-on .doc-bar,body.board-on .toolbar,body.board-on .findbar,body.board-
 .card-top .grip{margin-left:auto;color:var(--faint);font-size:12px}
 .card-top .pin{color:var(--accent);font-size:9px}
 .card-title{font-weight:600;margin:3px 0 2px;line-height:1.3}
-.card-body{color:var(--ink);line-height:1.45;max-height:12.5em;overflow:hidden;font-family:Georgia,serif;font-size:13.5px}
+.card-body{color:var(--ink);line-height:1.45;max-height:12.5em;overflow:hidden;font-family:var(--serif);font-size:13.5px}
 .card-body p{margin:0 0 .4em} .card-body ul,.card-body ol{margin:0 0 .4em;padding-left:1.2em} .card-body blockquote{margin:0 0 .4em .6em;padding-left:.6em;border-left:2px solid var(--line)}
 .card-body a{color:var(--accent)}
 .card-meta{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;font-size:11px;color:var(--muted)}
@@ -394,7 +397,7 @@ body.bd-dragging,body.bd-dragging *{cursor:grabbing!important}
 .lchip.l-rhythm{background:color-mix(in srgb,#14b8a6 22%,var(--page))} .lchip.l-pet{background:color-mix(in srgb,#f97316 22%,var(--page))} .lchip.l-cliche{background:color-mix(in srgb,#ec4899 20%,var(--page))} .lchip.l-adverb{background:color-mix(in srgb,#22c55e 20%,var(--page))} .lchip.l-nominal{background:color-mix(in srgb,#a16207 20%,var(--page))}
 .lchip.off{background:var(--page);opacity:.55;text-decoration:line-through}
 .lensbar #lensClose{margin-left:auto}
-.diffbox{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--page);max-height:45vh;overflow:auto;font-family:Georgia,serif;line-height:1.55;margin-top:6px}
+.diffbox{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--page);max-height:45vh;overflow:auto;font-family:var(--serif);line-height:1.55;margin-top:6px}
 ins{background:#d1fae5;color:#065f46;text-decoration:none} del{background:#fee2e2;color:#991b1b}
 :root[data-theme="dark"] ins{background:#123a2c;color:#a7f3d0} :root[data-theme="dark"] del{background:#3d1717;color:#fecaca}
 .outline li.qdiff{display:block;cursor:default}
@@ -450,7 +453,7 @@ ul.cols2{columns:2;padding-left:18px}
 .qp-k{display:flex!important;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:0!important;cursor:pointer;position:relative}
 .qp-k input{position:absolute;opacity:0}.qp-k span{font-size:11.5px;color:var(--muted)}.qp-k:has(input:checked){border:2px solid var(--accent);background:var(--accent-soft)}.qp-k:focus-within{outline:2px solid var(--accent);outline-offset:2px}.qp-k.off{opacity:.45;cursor:default}
 #qpDlg .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}#qpDlg .row label{margin:0}
-#printRoot .qp{font:11.5pt/1.5 Georgia,"Times New Roman",serif;color:#000}#printRoot .qp-title{font-size:20pt;margin:0}#printRoot .qp-sub,#printRoot .qp-meta{color:#555;font-size:9.5pt;margin:2pt 0 10pt}
+#printRoot .qp{font:11.5pt/1.5 var(--serif);color:#000}#printRoot .qp-title{font-size:20pt;margin:0}#printRoot .qp-sub,#printRoot .qp-meta{color:#555;font-size:9.5pt;margin:2pt 0 10pt}
 #printRoot .qp-note,#printRoot .qp-mg,#printRoot .qp-log{break-inside:avoid;border-bottom:.5pt solid #bbb;padding:6pt 0}#printRoot .qp-note h3,#printRoot .qp-card h3{font-size:12pt;margin:0 0 3pt}
 #printRoot .qp-mg blockquote{margin:0 0 4pt;padding-left:8pt;border-left:2pt solid #999;font-style:italic;color:#333}
 #printRoot .qp-cards{display:grid;grid-template-columns:1fr 1fr;gap:.25in}#printRoot .qp-card{border:1pt solid #000;height:3in;overflow:hidden;padding:.15in;break-inside:avoid;font-size:10.5pt}
@@ -994,7 +997,7 @@ body.home-on .doc-bar,body.home-on .toolbar,body.home-on .findbar,body.home-on .
 .hm-wide{grid-column:1/-1}
 .hm-resume{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .hm-resume .who{flex:1;min-width:220px}
-.hm-resume .who b{display:block;font:600 22px/1.25 Georgia,serif;margin:2px 0 4px}
+.hm-resume .who b{display:block;font:600 22px/1.25 var(--serif);margin:2px 0 4px}
 .hm-next{display:flex;gap:10px;align-items:center;margin-top:12px;padding:10px 12px;background:var(--accent-soft);border-radius:8px;font-size:13.5px}
 .hm-next span{flex:1}
 .hm-quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
@@ -1059,7 +1062,7 @@ body.plan-on .doc-bar,body.plan-on .toolbar,body.plan-on .findbar,body.plan-on .
 .pl-link{color:var(--accent)}
 .pl-grip{color:var(--faint);cursor:grab;padding:0 4px;visibility:hidden;touch-action:none}
 .pl-row:hover .pl-grip{visibility:visible}
-.pl-syn{padding:0 10px 6px calc(58px + var(--d) * 22px);font-size:12.5px;color:var(--muted);font-family:Georgia,serif;line-height:1.4}
+.pl-syn{padding:0 10px 6px calc(58px + var(--d) * 22px);font-size:12.5px;color:var(--muted);font-family:var(--serif);line-height:1.4}
 .pl-drop{height:3px;background:var(--accent);border-radius:2px;margin:1px 0}
 .pl-end{height:40px}
 .pl-empty{max-width:520px;margin:40px auto;line-height:1.6}
@@ -1069,7 +1072,7 @@ body.plan-on .doc-bar,body.plan-on .toolbar,body.plan-on .findbar,body.plan-on .
 :root[data-theme="dark"] .pl-card{background-color:#2a2a24;border-color:#4a4636;background-image:none}
 .pl-card.sel{outline:2px solid var(--accent)}
 .pl-card-top{display:flex;gap:6px;align-items:center}
-.pl-card-syn{flex:1;font-family:Georgia,serif;font-size:13.5px;line-height:24px}
+.pl-card-syn{flex:1;font-family:var(--serif);font-size:13.5px;line-height:24px}
 .pl-card-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted)}
 .pl-open{margin-left:auto;color:var(--accent);text-decoration:none}
 .pl-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:640px;margin-bottom:12px}
@@ -1091,7 +1094,7 @@ body.plan-on .doc-bar,body.plan-on .toolbar,body.plan-on .findbar,body.plan-on .
 .structure .ol-act{display:none;gap:0}
 .structure li.ol-h:hover .ol-act{display:flex}
 .structure .ol-act button{padding:0 4px;min-width:0;font-size:12px}
-.structure li.ol-p{font-size:12px;color:var(--muted);font-family:Georgia,serif}
+.structure li.ol-p{font-size:12px;color:var(--muted);font-family:var(--serif)}
 .structure li.ol-p.lvl1{padding-left:18px} .structure li.ol-p.lvl2{padding-left:30px} .structure li.ol-p.lvl3{padding-left:42px}
 .structure li.dragging{opacity:.35}
 .structure li.ol-drop{height:3px;padding:0;background:var(--accent);border-radius:2px;margin:1px 0}
@@ -1099,14 +1102,14 @@ body.plan-on .doc-bar,body.plan-on .toolbar,body.plan-on .findbar,body.plan-on .
 /* freewrite */
 .fw{position:fixed;inset:0;z-index:120;background:var(--page);display:flex;flex-direction:column;padding:24px max(24px,calc((100vw - 760px)/2))}
 .fw-top{display:flex;gap:12px;align-items:center}
-.fw-top input{flex:1;border:0!important;background:transparent!important;font:italic 15px Georgia,serif;color:var(--muted)}
+.fw-top input{flex:1;border:0!important;background:transparent!important;font:italic 15px var(--serif);color:var(--muted)}
 .fw-stat{font:600 14px var(--ui);color:var(--accent);white-space:nowrap}
 .fw-barwrap{height:3px;background:var(--line2);border-radius:2px;margin:10px 0 18px;overflow:hidden}
 .fw-barwrap i{display:block;height:100%;width:0;background:var(--accent);transition:width .5s linear}
 .fw-setup{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 .fw-setup label.inline,.board-bar label.inline{display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--ink)}
 .fw-setup input[type=checkbox]{width:auto}
-.fw textarea{flex:1;border:0!important;background:transparent!important;font:19px/1.7 Georgia,serif;resize:none;color:var(--page-ink)}
+.fw textarea{flex:1;border:0!important;background:transparent!important;font:19px/1.7 var(--serif);resize:none;color:var(--page-ink)}
 .fw textarea:focus{outline:none!important}
 .fw textarea.nope{animation:nope .2s}
 @keyframes nope{0%,100%{transform:none}30%{transform:translateX(-4px)}70%{transform:translateX(4px)}}
@@ -1558,7 +1561,7 @@ body.desk-on .doc-bar,body.desk-on .toolbar,body.desk-on .findbar,body.desk-on .
 #thNote,#qAns{width:100%;font-size:14px}
 .th-read h4{font:700 15px/1.3 var(--display,Georgia);margin:22px 0 6px;color:var(--muted)}
 .th-p{border-left:4px solid var(--c,var(--k-research));background:var(--panel);padding:8px 12px 6px;margin:0 0 8px;border-radius:0 6px 6px 0}
-.th-p p{margin:0 0 4px;font:15px/1.55 Georgia,'Times New Roman',serif}
+.th-p p{margin:0 0 4px;font:15px/1.55 var(--serif)}
 .q-p{--c:var(--rq)}
 .th-pb{display:flex;gap:6px;align-items:center}
 .th-pb .muted{margin-right:auto}
@@ -1574,7 +1577,7 @@ body.desk-on .doc-bar,body.desk-on .toolbar,body.desk-on .findbar,body.desk-on .
 .cl-table select{width:100%;font-size:12.5px}
 .cl-table textarea{width:100%;font-size:12.5px;min-height:32px;resize:vertical}
 .cl-table tr.hot td{background:color-mix(in srgb,var(--k-research) 9%,transparent)}
-.cl-text{color:var(--ink);text-decoration:none;font-family:Georgia,serif;font-size:14.5px;line-height:1.45}
+.cl-text{color:var(--ink);text-decoration:none;font-family:var(--serif);font-size:14.5px;line-height:1.45}
 .cl-text:hover{text-decoration:underline}
 .cl-src{color:var(--ink)}
 .rt{display:inline-block;font:600 11px/1 var(--ui,system-ui);padding:2px 4px;border-radius:3px;background:var(--line2)}
@@ -1617,7 +1620,7 @@ table.eg .eg-c a:hover{text-decoration:underline}
 .rv-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rv-top input[type=date]{width:auto;font-size:12.5px;padding:3px 6px}
 .rv-top button{min-height:0}
-.rv-list blockquote{margin:6px 0;font:14.5px/1.5 Georgia,serif;color:var(--ink)}
+.rv-list blockquote{margin:6px 0;font:14.5px/1.5 var(--serif);color:var(--ink)}
 .rv-list input:not([type]){width:100%;font-size:13px}
 .ab-form{display:flex;gap:8px;max-width:680px;margin-bottom:12px}
 .ab-form input{flex:1;font-size:16px}
@@ -1659,14 +1662,14 @@ svg{stroke-width:1.75}
 .pb-pop [aria-checked=true]::after{background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 8.5 2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat;border-color:var(--accent)}
 :root[data-theme="dark"] .pb-pop [aria-checked=true]::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 8.5 2.5 2.5L12 5.5' fill='none' stroke='%230C1524' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .pb-head{font:italic 600 var(--fs-2)/1.2 var(--display);color:var(--muted);padding:8px 10px 3px}
-.pb-glyph{display:inline-flex;width:17px;justify-content:center;font-family:Georgia,serif;color:var(--muted)}
+.pb-glyph{display:inline-flex;width:17px;justify-content:center;font-family:var(--serif);color:var(--muted)}
 /* toolbar */
 :root .toolbar{gap:2px;padding:4px 8px;align-items:center}
 :root .toolbar button{min-height:var(--ctl);min-width:var(--ctl);padding:0 7px;border-radius:5px;color:color-mix(in srgb,var(--ink) 82%,var(--muted))}
 :root .toolbar button:hover{color:var(--ink);background:var(--line2)}
 :root .toolbar button.on{background:var(--accent-soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--sun)}
 :root .toolbar .sep{width:1px;height:18px;margin:0 5px;background:var(--line)}
-.tb-letter b,.tb-letter i,.tb-letter u,.tb-letter s{font:600 16px/1 Georgia,'Times New Roman',serif}
+.tb-letter b,.tb-letter i,.tb-letter u,.tb-letter s{font:600 16px/1 var(--serif)}
 .tb-letter b{font-weight:800}
 .tb-lbl{gap:6px;font-weight:650!important;padding:0 10px 0 8px!important}
 :root .toolbar .cite-btn{color:var(--k-outline)}
@@ -1727,7 +1730,7 @@ body.focus-marks-off #editor .rm{background:none!important;box-shadow:none!impor
 .tbc-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 14px}
 .tbc-row{display:flex!important;align-items:center;gap:9px;margin:0!important;padding:6px 4px;font-size:var(--fs-3)!important;color:var(--ink)!important;border-bottom:1px solid var(--line2)}
 .tbc-ic{display:inline-flex;width:20px;justify-content:center;color:var(--muted)}
-.tbc-ic b,.tbc-ic i,.tbc-ic u,.tbc-ic s{font:600 15px/1 Georgia,serif}
+.tbc-ic b,.tbc-ic i,.tbc-ic u,.tbc-ic s{font:600 15px/1 var(--serif)}
 .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 28px}
 .keys h4{font:700 var(--fs-4)/1.2 var(--display);margin:10px 0 6px}
 .keys dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;align-items:baseline}
@@ -1889,14 +1892,14 @@ body.desk-on .tts-bar,body.rel-on .tts-bar,body.board-on .tts-bar,body.drafts-on
 .j-field{margin-bottom:16px}
 .j-field h6{margin:0 0 5px;display:flex;align-items:center;gap:8px}
 .j-field h6 .hl{margin-left:auto}
-.j-field textarea{width:100%;font:15px/1.55 Georgia,'Times New Roman',serif;field-sizing:content;min-height:5.5em}
+.j-field textarea{width:100%;font:15px/1.55 var(--serif);field-sizing:content;min-height:5.5em}
 .j-qs{margin:0;padding-left:22px}
 .j-qs li{margin:4px 0}
 .j-qs li label{margin:0 6px 0 0!important;display:inline}
 .j-qs li.done > a{color:var(--muted);text-decoration:line-through}
 .h-card{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--hc,var(--line));padding:12px 14px;margin-bottom:12px}
 .h-card header{display:flex;gap:10px;align-items:flex-start}
-.h-card header textarea{flex:1;font:600 16px/1.45 Georgia,serif;field-sizing:content;min-height:2.4em}
+.h-card header textarea{flex:1;font:600 16px/1.45 var(--serif);field-sizing:content;min-height:2.4em}
 .h-num{font:700 18px/1.6 var(--display);color:var(--hc,var(--muted))}
 .h-st{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .h-chip{display:inline-flex!important;align-items:center;gap:4px;margin:0!important;border:1px solid var(--hc,var(--line));border-radius:999px;padding:3px 10px;font-size:12.5px!important;color:var(--ink)!important;cursor:pointer;background:transparent}
@@ -1925,7 +1928,7 @@ span.h-chip{cursor:default;padding:1px 8px;font-size:11.5px!important}
 .h-hist{margin-top:8px}.h-hist ul{margin:6px 0 0;padding-left:18px}
 .h-card footer{display:flex;justify-content:flex-end;margin-top:6px}
 .j-compose{background:var(--panel);border:1px solid var(--line);padding:10px 12px;margin-bottom:14px}
-.j-compose textarea{width:100%;font:15px/1.5 Georgia,serif;field-sizing:content;min-height:4.5em;margin:8px 0}
+.j-compose textarea{width:100%;font:15px/1.5 var(--serif);field-sizing:content;min-height:4.5em;margin:8px 0}
 .j-compose .row{flex-wrap:wrap}
 .j-compose .row input,.j-compose .row select{width:auto}
 .j-compose .row input:not([type=date]){flex:1;min-width:140px}
@@ -1939,7 +1942,7 @@ span.h-chip{cursor:default;padding:1px 8px;font-size:11.5px!important}
 .j-date{font:700 var(--fs-4)/1.2 var(--display);margin:18px 0 6px;color:var(--muted)}
 .j-entry{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;background:var(--panel);border:1px solid var(--line2);padding:8px 10px;margin-bottom:6px}
 .j-entry.k-auto{background:transparent;border-style:dashed}
-.j-body p{margin:0 0 4px;font:15px/1.5 Georgia,serif}
+.j-body p{margin:0 0 4px;font:15px/1.5 var(--serif)}
 .j-entry.k-auto .j-body p{font:13.5px/1.45 var(--ui);color:var(--muted)}
 .j-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:12px}
 .j-meta .tag{border:0;cursor:pointer;min-height:0}
@@ -2016,7 +2019,7 @@ body.popout #spBody .desk-split{grid-template-columns:minmax(170px,220px) 1fr}
 .chip.stc{font-weight:600}
 @media screen{
   #page.docbody{font-size:calc(var(--doc-size) * var(--scr-scale,1));line-height:var(--scr-lh,var(--doc-lh))}
-  #page.docbody[data-scr-font=serif]{--doc-font:Charter,"Bitstream Charter","Iowan Old Style","Sitka Text",Cambria,Georgia,serif}
+  #page.docbody[data-scr-font=serif]{--doc-font:Charter,"Bitstream Charter","Iowan Old Style","Sitka Text",Cambria,"Charis SIL",Georgia,serif}
   #page.docbody[data-scr-font=sans]{--doc-font:"Atkinson Hyperlegible Next",system-ui,sans-serif}
   #page.docbody[data-scr-font=mono]{--doc-font:"Courier Prime","Courier New",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 }
@@ -2038,7 +2041,7 @@ body.focus .tip-card{display:none}
 .wk-bar span{font-size:11px;color:var(--muted);text-align:center}
 .wk-next{list-style:none;padding:0;margin:0}.wk-next li{padding:4px 0;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.wk-next label{display:inline;font-size:var(--fs-1,15px)}.wk-next input{margin-right:6px}
 .wk-log li{margin:2px 0}
-.j-edit{width:100%;font:15px/1.5 Georgia,serif;field-sizing:content}
+.j-edit{width:100%;font:15px/1.5 var(--serif);field-sizing:content}
 .j-acts{display:flex;gap:2px}
 .j-sform{display:grid;grid-template-columns:140px 1.2fr 1.4fr 1fr 80px 70px auto;gap:6px;margin-bottom:12px}
 .j-stable input{width:100%;border-color:transparent;background:transparent;padding:4px;font-size:13px}
@@ -2260,7 +2263,7 @@ i.k-visit{background:var(--sun)} i.k-interview{background:#2f9e5b} i.k-meeting{b
 .cal-acts{gap:6px;margin-top:10px;flex-wrap:wrap}
 /* a note resurfaced */
 .rs-note{cursor:pointer;border-left:3px solid var(--sun);padding:2px 0 2px 12px}
-.rs-note b{font:600 16px/1.3 Georgia,serif;display:block}
+.rs-note b{font:600 16px/1.3 var(--serif);display:block}
 .rs-note p{margin:6px 0;font-size:13.5px;line-height:1.5}
 .rs-note:hover b{text-decoration:underline}
 /* the scratch pad */
@@ -2282,7 +2285,7 @@ i.k-visit{background:var(--sun)} i.k-interview{background:#2f9e5b} i.k-meeting{b
 .cc-row:last-child{border-bottom:0}
 .cc-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .cc-h b{flex:1;font-size:13px}
-.cc-out{font:15px/1.5 Georgia,serif;padding:8px 10px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;user-select:text}
+.cc-out{font:15px/1.5 var(--serif);padding:8px 10px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;user-select:text}
 .cc-out .csl-entry{padding-left:1.5em;text-indent:-1.5em}
 .nt-row{display:flex;gap:6px;align-items:stretch}
 .nt-row .tpl{flex:1}
@@ -2320,7 +2323,7 @@ dialog#spcDlg[open]{display:flex;flex-direction:column;animation:none}
 .ch-tabs button{border:0;background:none;padding:5px 9px;border-radius:6px 6px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .ch-tabs button.on{background:var(--panel);color:var(--ink);font-weight:600}
 .ch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:3px;padding:8px;max-height:240px;overflow:auto;background:var(--panel)}
-.chb{height:34px;min-width:34px;padding:0;font:18px/1 Georgia,"Times New Roman",serif;border:1px solid var(--line2);border-radius:5px;background:var(--page);color:var(--ink)}
+.chb{height:34px;min-width:34px;padding:0;font:18px/1 var(--serif);border:1px solid var(--line2);border-radius:5px;background:var(--page);color:var(--ink)}
 .chb:hover,.chb:focus-visible{border-color:var(--accent);background:var(--accent-soft)}
 .chb.big{font-size:28px;height:48px;min-width:56px}
 .ch-poly{grid-column:1/-1;display:grid;gap:6px}
@@ -2654,7 +2657,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 </head>
 <body>
 <header class="topbar pbar" id="topBar">
-  <button class="icon ghost" id="btnSide" aria-label="Show or hide the sidebar" title="Show or hide the sidebar"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  <button class="icon ghost" id="btnSide" aria-label="Show or hide the sidebar" title="Show or hide the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
   <button class="brand ghost" id="btnHome" title="Project home"><svg class="brand-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"> <rect width="64" height="64" rx="14" fill="#24456E"/> <path d="M12 50 L32 14 L52 50" fill="none" stroke="#D9A440" stroke-width="9" stroke-linejoin="miter" stroke-miterlimit="10"/> </svg><span>Anabasis</span></button>
   <button id="alphaBadge" class="alpha-badge hidden" aria-label="Alpha: about this test build" title="About this test build, and Report a problem">Alpha</button>
   <button id="lockBadge" class="ghost lock-badge" title="This project is locked with a password" aria-label="Locked project"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
@@ -2662,7 +2665,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
   <span id="saveState" class="save-state" data-pri="3" data-nomenu></span>
   <button id="autoResume" class="ghost small hidden auto-resume" title="Chrome needs one click to let Anabasis write to your project file again">Resume autosave</button>
   <div class="spacer"></div>
-  <button id="btnSearch" class="search-btn" data-pri="6" data-label="Search everything" title="Search everything and run commands (Ctrl/Cmd+K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="hide-narrow"> Search</span> <kbd class="hide-narrow">⌘K</kbd></button>
+  <button id="btnSearch" class="search-btn" data-pri="6" data-label="Search everything" title="Search everything and run commands (Ctrl/Cmd+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="hide-narrow"> Search</span> <kbd class="hide-narrow">⌘K</kbd></button>
   <button id="btnNewProj" class="ghost" data-pri="4" data-label="New project" title="New project">New</button>
   <button id="btnOpen" class="ghost" data-pri="3" data-label="Open a project file…" title="Open a project .json file">Open</button>
   <button id="btnSave" class="primary" title="Save project (Ctrl/Cmd+S)">Save</button>
@@ -2706,8 +2709,8 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <button data-x="github">Back up to GitHub…</button>
     </div>
   </div>
-  <button id="btnTheme" class="icon ghost" data-pri="5" data-label="Light / dark theme" aria-label="Light or dark theme" title="Light / dark"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-  <button id="btnSettings" class="icon ghost" data-pri="2" data-label="Settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button id="btnTheme" class="icon ghost" data-pri="5" data-label="Light / dark theme" aria-label="Light or dark theme" title="Light / dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  <button id="btnSettings" class="icon ghost" data-pri="2" data-label="Settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button id="btnHelp" class="icon ghost" data-pri="4" data-label="Help &amp; about" aria-label="Help and about" title="Help &amp; about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/></svg></button>
   <div class="menu pb-more" id="topMoreWrap"><button id="btnTopMore" class="icon ghost" aria-label="More" title="More" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button><div class="menu-pop pb-pop" id="topMore" role="menu"></div></div>
   <input type="file" id="fileOpen" accept=".anabasis,.json,application/json" hidden>
@@ -2726,12 +2729,12 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <button data-tab="docs" class="on"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span class="tab-l">Docs<span class="count" id="cntDocs"></span></span></button>
       <button data-tab="notes"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h6"/></svg><span class="tab-l">Notes<span class="count" id="cntNotes"></span></span></button>
       <button data-tab="sources"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg><span class="tab-l">Sources<span class="count" id="cntSources"></span></span></button>
-      <button data-tab="outline" title="Outline and drafting checklist"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg><span class="tab-l">Outline<span class="count badge" id="tabOutlineBadge"></span></span></button>
+      <button data-tab="outline" title="Outline and drafting checklist"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></svg><span class="tab-l">Outline<span class="count badge" id="tabOutlineBadge"></span></span></button>
       <button data-tab="research" title="Threads, claims, review keys and questions"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20.5 20.5-4.9-4.9M8.5 11l2 2 3.5-3.5"/></svg><span class="tab-l">Research<span class="count badge" id="tabResearchBadge"></span></span></button>
     </nav>
     <section class="pane on" data-pane="docs">
       <div class="pane-head"><div class="row"><input type="search" id="qDocs" placeholder="Search docs" aria-label="Search documents"><button id="btnNewDoc" class="primary" title="New document">+ Doc</button><button id="btnNewPart" class="ghost" title="New part (a folder for chapters)">+ Part</button></div>
-        <div class="pane-tools"><button id="btnPlan" class="ghost small" title="Plan your piece: outline, argument map, templates, build drafts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.6"/></svg> Plan</button><button id="btnManuscript" class="ghost small" title="Combine documents into one manuscript"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg>Compile</button><button id="btnTemplates" class="ghost small" title="Front and back matter, chronology, annotated bibliography"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9h16M9 9v11"/></svg>Templates</button><button id="btnImportDocx" class="ghost small" title="Bring in a Word document, footnotes included"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 10.5 12 15l4.5-4.5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Import Word</button><button id="btnRel" class="ghost small" title="Who’s connected to whom, from your names list"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 8.3 10.6 16M15.8 8.3 13.4 16M8.5 7h7"/></svg>Relationships</button><button id="btnSlush" class="ghost small" title="Passages you cut and documents you deleted, kept for another day (⌘/Ctrl Alt J)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h16l-1.6 10a1.5 1.5 0 0 1-1.5 1.3H7.1a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M7 9.5 9 5h6l2 4.5M9.5 13.5h5"/></svg>Slush pile<span class="sl-n" id="slushN"></span></button></div></div>
+        <div class="pane-tools"><button id="btnPlan" class="ghost small" title="Plan your piece: outline, argument map, templates, build drafts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.1 5.55a2 2 0 0 0 1.8 0l3.65-1.83A1 1 0 0 1 21 4.62v12.76a1 1 0 0 1-.55.9l-4.55 2.27a2 2 0 0 1-1.8 0L9.9 18.45a2 2 0 0 0-1.8 0l-3.65 1.83A1 1 0 0 1 3 19.38V6.62a1 1 0 0 1 .55-.9L8.1 3.45a2 2 0 0 1 1.8 0z"/><path d="M15 5.76v15"/><path d="M9 3.24v15"/></svg> Plan</button><button id="btnManuscript" class="ghost small" title="Combine documents into one manuscript"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Compile</button><button id="btnTemplates" class="ghost small" title="Front and back matter, chronology, annotated bibliography"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9h16M9 9v11"/></svg>Templates</button><button id="btnImportDocx" class="ghost small" title="Bring in a Word document, footnotes included"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 10.5 12 15l4.5-4.5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Import Word</button><button id="btnRel" class="ghost small" title="Who’s connected to whom, from your names list"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 8.3 10.6 16M15.8 8.3 13.4 16M8.5 7h7"/></svg>Relationships</button><button id="btnSlush" class="ghost small" title="Passages you cut and documents you deleted, kept for another day (⌘/Ctrl Alt J)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h16l-1.6 10a1.5 1.5 0 0 1-1.5 1.3H7.1a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M7 9.5 9 5h6l2 4.5M9.5 13.5h5"/></svg>Slush pile<span class="sl-n" id="slushN"></span></button></div></div>
       <ul class="list binder" id="docList"></ul>
     </section>
     <section class="pane" data-pane="outline" id="outlinePane">
@@ -2784,8 +2787,8 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
         <div class="row"><input type="search" id="qSources" placeholder="Search sources"><button id="btnNewSource" class="primary">+ New</button></div>
         <div class="chips" id="srcChips"></div>
         <div class="row"><input id="quickId" placeholder="Paste a URL, DOI or ISBN"><button id="btnQuickId">Add</button></div>
-        <div class="row"><button id="btnReader" style="flex:1" title="Read a PDF or ePub beside your draft and turn passages into quote notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6.5A2.5 2.5 0 0 0 4 5.5v13A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3v6h6M8 14.5h8M8 18h5"/></svg> Read PDF / ePub</button><button id="btnClipper" style="flex:1" title="A bookmark button that clips any web page into Anabasis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5 20 17M8 16.5 20 7"/></svg> Web clipper</button></div>
-        <div class="row"><button id="btnImportCsl" style="flex:1" title="Zotero CSL-JSON, BibTeX (.bib), RIS (.ris), or an OSINT Citation Generator list">Import…</button><button id="btnExportRefs" style="flex:1" title="Your sources as BibTeX, RIS or CSL-JSON, for Zotero, EndNote, Mendeley or LaTeX">Export…</button><div class="menu src-more"><button id="btnSrcMore" style="width:100%" aria-haspopup="menu" aria-expanded="false" title="Source audit, link check and permissions">Tools ▾</button><div class="menu-pop" id="srcMoreMenu" role="menu"><button id="btnAudit" role="menuitem" title="Which sources each chapter leans on, quoted words, unused sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Source audit</span></button><button id="btnLinks" role="menuitem" title="Ask the Internet Archive whether each web source is still there, and keep a saved copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span>Check links</span></button><button id="btnZotero" role="menuitem" title="Follow a library file that Zotero keeps up to date (Better BibTeX auto-export)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14L5 19h14"/></svg><span>Zotero library file</span></button><button id="btnLibrary" role="menuitem" title="Sources kept in this browser for every project: save them here, add them to any project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H2"/></svg><span>My library</span></button><button id="btnFtx" role="menuitem" title="Find a word or phrase in the text of every attached PDF, photo transcription and transcript"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8.5 11h5"/></svg><span>Search inside sources</span></button><button id="btnPhotos" role="menuitem" title="Photos of documents from an archive visit: file them by box and folder, transcribe them, make notes"><span>Archive photos</span></button><button id="btnRetract" role="menuitem" title="Ask Crossref whether any source with a DOI has been retracted, withdrawn or corrected"><span>Check for retractions</span></button><button id="btnDups" role="menuitem" title="The same work added twice: merge them, keeping every citation and note"><span>Find duplicates</span></button><button id="btnPerms" role="menuitem" title="Credits and permissions for every figure and table, and quotations by source"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg><span>Permissions log</span></button></div></div></div>
+        <div class="row"><button id="btnReader" style="flex:1" title="Read a PDF or ePub beside your draft and turn passages into quote notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg> Read PDF / ePub</button><button id="btnClipper" style="flex:1" title="A bookmark button that clips any web page into Anabasis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5 20 17M8 16.5 20 7"/></svg> Web clipper</button></div>
+        <div class="row"><button id="btnImportCsl" style="flex:1" title="Zotero CSL-JSON, BibTeX (.bib), RIS (.ris), or an OSINT Citation Generator list">Import…</button><button id="btnExportRefs" style="flex:1" title="Your sources as BibTeX, RIS or CSL-JSON, for Zotero, EndNote, Mendeley or LaTeX">Export…</button><div class="menu src-more"><button id="btnSrcMore" style="width:100%" aria-haspopup="menu" aria-expanded="false" title="Source audit, link check and permissions">Tools ▾</button><div class="menu-pop" id="srcMoreMenu" role="menu"><button id="btnAudit" role="menuitem" title="Which sources each chapter leans on, quoted words, unused sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Source audit</span></button><button id="btnLinks" role="menuitem" title="Ask the Internet Archive whether each web source is still there, and keep a saved copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span>Check links</span></button><button id="btnZotero" role="menuitem" title="Follow a library file that Zotero keeps up to date (Better BibTeX auto-export)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14L5 19h14"/></svg><span>Zotero library file</span></button><button id="btnLibrary" role="menuitem" title="Sources kept in this browser for every project: save them here, add them to any project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H2"/></svg><span>My library</span></button><button id="btnFtx" role="menuitem" title="Find a word or phrase in the text of every attached PDF, photo transcription and transcript"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8.5 11h5"/></svg><span>Search inside sources</span></button><button id="btnPhotos" role="menuitem" title="Photos of documents from an archive visit: file them by box and folder, transcribe them, make notes"><span>Archive photos</span></button><button id="btnRetract" role="menuitem" title="Ask Crossref whether any source with a DOI has been retracted, withdrawn or corrected"><span>Check for retractions</span></button><button id="btnDups" role="menuitem" title="The same work added twice: merge them, keeping every citation and note"><span>Find duplicates</span></button><button id="btnPerms" role="menuitem" title="Credits and permissions for every figure and table, and quotations by source"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg><span>Permissions log</span></button></div></div></div>
       </div>
       <ul class="list" id="sourceList"></ul>
     </section>
@@ -2805,8 +2808,8 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <span class="wc" id="wordCount" data-pri="6" data-label="" data-nomenu></span>
       <button id="btnSplit" class="ghost" data-pri="5" data-label="Beside the writing" aria-label="Beside the writing" title="Notes, sources, the research desk or another document beside the writing (Ctrl+\\)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16M15 8h3M15 11h3M15 14h2"/></svg></button>
       <button id="btnWorkspace" class="ghost" data-pri="6" data-label="Workspace: one part full screen, another beside it" aria-label="Workspace" title="Workspace: give notes, sources, the writing or the research desk the screen, with another part beside it"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="M6 8h6M6 12h6M6 16h4"/></svg></button>
-      <button id="btnMargin" class="ghost" data-pri="5" data-label="Show or hide margin notes" aria-label="Margin notes" title="Show or hide margin notes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M17.5 8.5h1.5M17.5 12h1.5"/></svg><span class="mg-n"></span></button>
-      <button id="btnPageSetup" class="ghost" data-pri="3" data-label="Page setup" aria-label="Page setup" title="Title block, fonts, spacing, bibliography options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6.5A2.5 2.5 0 0 0 4 5.5v13A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span class="lbl">Page setup</span></button>
+      <button id="btnMargin" class="ghost" data-pri="5" data-label="Show or hide margin notes" aria-label="Margin notes" title="Show or hide margin notes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M17.3 8h1.4M17.3 12h1.4"/><path d="M6.5 8h5M6.5 12h5M6.5 16h3"/></svg><span class="mg-n"></span></button>
+      <button id="btnPageSetup" class="ghost" data-pri="3" data-label="Page setup" aria-label="Page setup" title="Title block, fonts, spacing, bibliography options"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="1.5"/><path d="M7.5 6.5h9M7.5 17.5h9M7.5 6.5v11M16.5 6.5v11" stroke-dasharray="1.6 1.9"/></svg><span class="lbl">Page setup</span></button>
       <button id="btnVersions" class="ghost" data-pri="2" data-label="Drafts" aria-label="Drafts" title="Save a draft, compare side by side, restore (⌘/Ctrl+Alt+D saves one)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5H17a3 3 0 0 1 3 3V16"/><rect x="4" y="7" width="12.5" height="14" rx="2"/><path d="M7.5 12h5.5M7.5 16h3.5"/></svg><span class="lbl">Drafts</span></button>
       <button id="btnQM" class="ghost" data-pri="6" data-label="Quartermaster: an honest account of how this was written" aria-label="Quartermaster" title="The Quartermaster: keep an honest account of how this document is written, and save it as a report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 11h6M9 14.5h3"/></svg><span class="lbl">Quartermaster</span></button>
       <button id="btnTasks" class="ghost" data-pri="4" data-label="Tasks for this chapter or section" aria-label="Tasks" title="Tasks for this document, or for the section you’re in; due dates remind you"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6.5 1.5 1.5L8.5 5M4 12.5 5.5 14l3-3M4 18.5 5.5 20l3-3"/><path d="M11.5 7h8.5M11.5 13h8.5M11.5 19h8.5"/></svg><span class="tk-n" aria-hidden="true"></span></button>

@@ -15,7 +15,7 @@ async def m():
     await pg.goto(URL); await pg.wait_for_timeout(1200)
     print('home on boot:', await pg.evaluate("homeOn && !document.querySelector('#home').classList.contains('hidden')"))
     print('next step:', await pg.inner_text('.hm-next span'))
-    await pg.screenshot(path='h1-sample.png', full_page=False)
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'h1-sample.png'), full_page=False)
     # resume -> draft, brand -> home
     await pg.click('#hmResume'); await pg.wait_for_timeout(300)
     print('after resume homeOn:', await pg.evaluate('homeOn'), 'editor visible:', await pg.is_visible('#editor'))
@@ -58,7 +58,7 @@ async def m():
     await pg.wait_for_timeout(300)
     print('goal:', await pg.evaluate("JSON.stringify(P.goal)"), '| pace:', await pg.inner_text('.hm-pace'))
     print('inbox count:', await pg.inner_text('.hm-card:has(h5:text("Notes inbox")) .count'))
-    await pg.screenshot(path='h2-series.png', full_page=True)
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'h2-series.png'), full_page=True)
     # save (download fallback) then recent list; reopen sample via file input
     async with pg.expect_download() as dl:
         await pg.click('#hmSave')
@@ -76,13 +76,13 @@ async def m():
     print('reload with pref on -> homeOn:', await pg.evaluate('homeOn'))
     # dark mode screenshot
     await pg.evaluate("document.documentElement.dataset.theme='dark'"); await pg.wait_for_timeout(200)
-    await pg.screenshot(path='h3-dark.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'h3-dark.png'))
     # mobile
     mp = await ctx.new_page(); await mp.set_viewport_size({'width':390,'height':844})
     mp.on('pageerror', lambda e: errs.append('m:'+str(e)))
     await mp.goto(URL); await mp.wait_for_timeout(1200)
     print('mobile topbar scrollW:', await mp.evaluate("document.querySelector('.topbar').scrollWidth"), 'title w:', await mp.evaluate("$('#projTitle').offsetWidth"))
-    await mp.screenshot(path='h4-mobile.png', full_page=False)
+    await mp.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'h4-mobile.png'), full_page=False)
     print('ERRS', [e for e in errs if 'Failed to load resource' not in e])
     await b.close()
 asyncio.run(m())

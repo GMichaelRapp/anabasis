@@ -634,7 +634,9 @@ function computeRefs(doc, markers) {
 }
 function computeRefsNow(doc, markers) {
   if (STYLES[doc.style].custom) return computeOsint(doc, markers);
-  const style = doc.style, isNote = STYLES[style].note, eng = getEngine(style, engines, docCslLang(doc));
+  // 3.0: the citation engine is built only when something needs formatting (it costs a large fraction of a second
+  // the first time, which a document without citations shouldn't pay at startup)
+  const style = doc.style, isNote = STYLES[style].note; let eng = null; const E = () => eng || (eng = getEngine(style, engines, docCslLang(doc)));
   let n = 0; const citations = [], byId = new Map(), notes = [], disp = [];
   markers.forEach((m, i) => {
     if (m.classList.contains('fn')) { n++; disp.push({ m, type: 'fn', n }); notes.push({ n, html: inlineMd(m.dataset.text) }); return; }
@@ -650,14 +652,17 @@ function computeRefsNow(doc, markers) {
     if (isNote) notes.push({ n: ni, cid });
     else if (cnote) { d.nref = ++n; notes.push({ n: d.nref, html: inlineMd(cnote) }); }
   });
-  try { eng.rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d) d.html = html; }); }
-  catch (e) { console.error('citeproc', e); }
+  const needBib = doc.layout.bib !== 'none' && (citations.length > 0 || (doc.layout.bib === 'all' && P.sources.length > 0));
+  if (citations.length || needBib) {
+    try { E().rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d) d.html = html; }); }
+    catch (e) { console.error('citeproc', e); }
+  }
   notes.forEach(x => { if (x.cid) { const d = byId.get(x.cid); x.html = withCommentary(d.html, d.cnote, d.cnpos); } });
   let bib = null;
-  if (doc.layout.bib !== 'none') {
+  if (needBib) {
     try {
-      eng.updateUncitedItems(doc.layout.bib === 'all' ? P.sources.map(s => s.id) : []);
-      const b = eng.makeBibliography();
+      E().updateUncitedItems(doc.layout.bib === 'all' ? P.sources.map(s => s.id) : []);
+      const b = E().makeBibliography();
       if (b && b[1].length) { if (doc.layout.bibAnnot) b[1] = annotateBib(b); bib = { entries: doc.layout.bibSplit ? splitBib(b) : b[1], hanging: !!b[0].hangingindent }; }
     } catch (e) { console.error('bibliography', e); }
   }
@@ -1211,7 +1216,10 @@ function renderRefs(force = false) {
   /* Speed: at startup the saved page already shows its citations, so building the citation engine
      waits until the window has painted. */
   if (!appReady) {
-    if (!refsLater) { refsLater = true; requestAnimationFrame(() => setTimeout(() => { refsLater = false; lastSig = ''; renderRefs(true); }, 30)); }
+    // 3.0: and not until the app is ready and the browser is idle: on an older computer, building it takes a second or
+    // more, which shouldn't hold up the rest of starting (the page shows its citations as last formatted until then)
+    if (!refsLater) { refsLater = true; const go = () => { if (!appReady) { later(); return; } refsLater = false; lastSig = ''; renderRefs(true); };
+      const later = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 2500 }) : setTimeout(go, 400)); requestAnimationFrame(() => setTimeout(later, 30)); }
     return;
   }
   const markers = $$('.cite,.fn', editor);
@@ -4089,13 +4097,16 @@ function srcdocScripts(html, frame) {
   new MutationObserver((ms, ob) => { if (!frame.isConnected) { gone(); ob.disconnect(); } }).observe(document.body, { childList: true });
   return TT_FRAME ? TT_FRAME.createHTML(out) : out;
 }
+// 3.0: the embedded reading serif, for PDFs made in a frame of their own (they can't see the app's fonts otherwise)
+let SERIF_FACES = null;
+function serifFaces() { if (SERIF_FACES === null) { SERIF_FACES = ''; for (const st of document.querySelectorAll('style')) { const m = st.textContent.match(/@font-face\{font-family:'Charis SIL'[^}]*\}/g); if (m) { SERIF_FACES = m.join('\n'); break; } } } return SERIF_FACES; }
 function exportPagedPDF(doc, opt = {}) {
   if (LOCK && !LOCK_OUT_OK) { lockOutOk('a PDF').then(ok => { if (ok) exportPagedPDF(doc, opt); }); return; }
   if (mathPending(doc)) { mathLoad().then(() => exportPagedPDF(doc, opt)); return; }
   const x = buildExport(doc, 'paged'), cs = docClassAndStyle(doc);
   const lib = document.getElementById('lib-paged').textContent;
   const bib = refsHTML(Object.assign({}, x.out, { notes: [] }), true);
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileSafe(doc.title))}</title><style>${$('#docCss').textContent}\n${pagedCSS(doc)}${opt.review ? '\n' + reviewCSS() : doc.layout.lineNums ? '\n.pagedjs_page{position:relative}.cp-ln{position:absolute;width:30px;text-align:right;font:7.5pt/12px Helvetica,Arial,sans-serif;color:#888;user-select:none}' : ''}</style>
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileSafe(doc.title))}</title><style>${serifFaces()}\n${$('#docCss').textContent}\n${pagedCSS(doc)}${opt.review ? '\n' + reviewCSS() : doc.layout.lineNums ? '\n.pagedjs_page{position:relative}.cp-ln{position:absolute;width:30px;text-align:right;font:7.5pt/12px Helvetica,Arial,sans-serif;color:#888;user-select:none}' : ''}</style>
 <script>${IX_PAGES_JS}${opt.review || doc.layout.lineNums ? LINE_NUMS_JS : ''}window.PagedConfig={auto:true,after:function(){try{cpIndexPages()}catch(e){}${opt.review || doc.layout.lineNums ? 'try{cpLineNums()}catch(e){}' : ''}parent.postMessage({cpPaged:1},'*')}};<\/script><script>${lib}<\/script></head>
 <body><article class="${cs.cls}" style="${cs.style}"><p class="rh">${esc(paperOf(doc).runhead || doc.title)}</p>${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${bib}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
   $$('iframe.paged-print').forEach(f => f.remove());
@@ -9620,7 +9631,7 @@ function tableToPNG(table, caption = '') {
   const ncol = Math.max(1, ...rows.map(r => r.length));
   const S = 2, pad = 10, lh = 21, maxW = 1100;
   const c = document.createElement('canvas'), g = c.getContext('2d');
-  const font = h => (h ? 'bold ' : '') + '15px Georgia, "Times New Roman", serif';
+  const font = h => (h ? 'bold ' : '') + '15px "Charis SIL", Georgia, "Times New Roman", serif'; // 3.0: the same on every computer
   const natural = Array(ncol).fill(60);
   rows.forEach(r => r.forEach((cell, i) => { g.font = font(cell.h); natural[i] = Math.max(natural[i], Math.min(300, g.measureText(cell.t).width + pad * 2)); }));
   let total = natural.reduce((a, b) => a + b, 0); const k = total > maxW ? maxW / total : 1; const widths = natural.map(w => Math.floor(w * k)); total = widths.reduce((a, b) => a + b, 0);
@@ -10156,6 +10167,13 @@ $('#lockBadge').addEventListener('click', openLockSettings);
    ================================================================ */
 const LIBS = {};
 function useLib(id) { if (LIBS[id]) return; const s = document.createElement('script'), code = document.getElementById(id).textContent; TT_LIBS.add(code); s.textContent = code; TT_LIBS.delete(code); document.head.appendChild(s); LIBS[id] = true; }
+// 3.0: Word export and import load the first time something touches `docx` or `mammoth`, not at every start
+function lazyGlobal(name, id) {
+  Object.defineProperty(window, name, { configurable: true,
+    get() { Object.defineProperty(window, name, { configurable: true, writable: true, value: undefined }); useLib(id); return window[name]; },
+    set(v) { Object.defineProperty(window, name, { configurable: true, writable: true, value: v }); } });
+}
+lazyGlobal('docx', 'lib-docx'); lazyGlobal('mammoth', 'lib-mammoth');
 const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']; // validated categorical order (fixed, never cycled)
 const VIZ = { ink: '#1d2733', ink2: '#52514e', grid: '#e4e6e3', surface: '#ffffff', font: '"Helvetica Neue", Helvetica, Arial, sans-serif', mapFont: 'Arial, Helvetica, sans-serif' };
 const captionFor = s => [s.caption && s.caption.trim().replace(/([^.!?])$/, '$1.'), s.source && 'Source: ' + s.source.trim().replace(/([^.!?])$/, '$1.')].filter(Boolean).join(' ');
@@ -11984,14 +12002,15 @@ $('#pkCopySub').addEventListener('click', async () => { try { await navigator.cl
 const CARD_THEMES = { paper: { bg: '#f4f2ec', ink: '#16202c', accent: '#b5841f', sub: '#4a5763' }, navy: { bg: '#16263d', ink: '#f3f1ea', accent: '#e0b04f', sub: '#aab5c1' }, white: { bg: '#ffffff', ink: '#14181d', accent: '#24456e', sub: '#52514e' } };
 const CARD_SIZES = { square: [1080, 1080], wide: [1200, 675], tall: [1080, 1350] };
 function drawCard() {
+  if (document.fonts && !document.fonts.check('400 20px "Charis SIL"')) { document.fonts.load('400 20px "Charis SIL"').then(() => document.fonts.load('700 20px "Charis SIL"')).then(() => { if (document.fonts.check('400 20px "Charis SIL"')) drawCard(); }).catch(() => {}); } // 3.0: draw again once the embedded serif is ready, so the card looks the same on every computer
   const c = $('#pkCanvas'), [W, H] = CARD_SIZES[$('#pkSize').value], T = CARD_THEMES[$('#pkTheme').value], g = c.getContext('2d');
   c.width = W; c.height = H; g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
   const pad = Math.round(W * .09), q = $('#pkQuote').value.trim() || 'Pick a sentence, or type a quote.';
-  g.fillStyle = T.accent; g.font = `700 ${Math.round(W * .2)}px Georgia, serif`; g.textBaseline = 'top'; g.fillText('“', pad - W * .02, pad - W * .06);
+  g.fillStyle = T.accent; g.font = `700 ${Math.round(W * .2)}px "Charis SIL", Georgia, serif`; g.textBaseline = 'top'; g.fillText('“', pad - W * .02, pad - W * .06);
   let size = Math.round(W * .062), lines;
-  const wrap = sz => { g.font = `500 ${sz}px Georgia, "Times New Roman", serif`; const words = q.split(/\s+/), L = []; let cur = ''; words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W - pad * 2 && cur) { L.push(cur); cur = w; } else cur = t; }); L.push(cur); return L; };
+  const wrap = sz => { g.font = `400 ${sz}px "Charis SIL", Georgia, "Times New Roman", serif`; const words = q.split(/\s+/), L = []; let cur = ''; words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W - pad * 2 && cur) { L.push(cur); cur = w; } else cur = t; }); L.push(cur); return L; };
   for (; size > 22; size -= 2) { lines = wrap(size); if (lines.length * size * 1.32 < H - pad * 2 - W * .2) break; }
-  g.fillStyle = T.ink; g.font = `500 ${size}px Georgia, "Times New Roman", serif`;
+  g.fillStyle = T.ink; g.font = `400 ${size}px "Charis SIL", Georgia, "Times New Roman", serif`;
   const top = pad + W * .12 + Math.max(0, (H - pad * 2 - W * .22 - lines.length * size * 1.32) / 2);
   lines.forEach((l, i) => g.fillText(l, pad, top + i * size * 1.32));
   const who = $('#pkWho').value.trim(), handle = $('#pkHandle').value.trim();
@@ -19210,7 +19229,7 @@ function bookHTML(B) {
   $$('.bk-sec > h1.bk-h', tmp).forEach((h, i) => { h.id = 'bk-h' + i; });
   $$('.bk-sec p', tmp).forEach(p => { const pr = p.previousElementSibling; if (pr && pr.tagName === 'P' && !pr.classList.contains('bk-chn') && !p.closest('blockquote,figure,nav,td,th')) p.classList.add('bk-ind'); });
   const W = t[2] + bl * 2, H = t[3] + bl * 2;
-  const font = { book: '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,Georgia,serif', times: '"Times New Roman",Times,serif', sans: '"Atkinson Hyperlegible","Helvetica Neue",Arial,sans-serif' }[B.font] || 'Georgia,serif';
+  const font = { book: '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,"Charis SIL",Georgia,serif', times: '"Times New Roman",Times,serif', sans: '"Atkinson Hyperlegible","Helvetica Neue",Arial,sans-serif' }[B.font] || 'Georgia,serif';
   const box = (pos, content) => `@${pos}{content:${content};font:9pt ${font};color:#222}`;
   const nCh = $$('.bk-sec', tmp).length;
   const perCh = [...Array(nCh)].map((_, i) => `.bk-s${i}{page:s${i}}@page s${i}:first{@top-left{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-right{content:none}${box('bottom-center', 'var(--folio)')}}`).join('\n');
@@ -19246,7 +19265,7 @@ article.docbody :is(.bk-copy,.bk-titlep,.bk-half,blockquote,figure,.refs,.end-se
 .docbody mark{background:#fde68a}
 /* Paged.js justifies the last line of anything split across pages; only paragraphs should be */
 article.docbody[data-split-to],.docbody :is(div,section,nav,ol,ul,blockquote)[data-split-to]{text-align-last:auto}`;
-  return `<!DOCTYPE html><html lang="${esc(docLang(ms))}"><head><meta charset="utf-8"><title>${esc(fileSafe(B.title || P.title))}</title><style>${$('#docCss').textContent}\n${css}</style>
+  return `<!DOCTYPE html><html lang="${esc(docLang(ms))}"><head><meta charset="utf-8"><title>${esc(fileSafe(B.title || P.title))}</title><style>${serifFaces()}\n${$('#docCss').textContent}\n${css}</style>
 <script>${IX_PAGES_JS}${BOOK_FOLIO_JS}var BK_KINDS='${kinds}';window.PagedConfig={auto:true,after:function(){try{bkFolios()}catch(e){}try{cpIndexPages()}catch(e){}parent.postMessage({cpPaged:1},'*')}};<\/script><script>${document.getElementById('lib-paged').textContent}<\/script></head>
 <body><article class="${cs.cls}" style="${cs.style}">${(half + title + copy + toc + tmp.innerHTML).replace(/^(<(?:section|nav|div)[^>]*>)/, `$1<span class="bk-booktitle">${esc(B.title)}</span>`)}${bib ? `<div id="bk-bib" class="bk-bib">${bib}</div>` : ''}${x.index || ''}</article></body></html>`;
 }
