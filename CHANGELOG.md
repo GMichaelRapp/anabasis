@@ -5,6 +5,7 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 ## [Unreleased]
 
 ### Added
+- **Review copies for comments only.** Send for review now asks what your reviewer can do: comment and suggest changes, or comment only. A comments-only copy has just **Comment**, its review file holds only comments, and when it comes back only comments go in, even if the file was edited to carry changes. The project remembers which copies went out for comments only.
 - **Your settings in another browser.** Settings → This browser → Your settings: **Export settings** to a file, **Import settings** in another browser and choose which areas to bring in (writing, look and layout, reading and the prompter, starting and saving, research tools, GitHub backup), or **Reset** an area to how it started. They take effect at once; your work isn’t touched. The file never holds a project or your GitHub token.
 
 ### Changed

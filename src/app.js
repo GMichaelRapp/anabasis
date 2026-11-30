@@ -17778,12 +17778,13 @@ function paint(){D.querySelectorAll('.rv-c').forEach(function(m){var p=m.parentN
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function add(o){o.id='o'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);o.at=new Date().toISOString();ops.push(o);save();paint();getSelection().removeAllRanges();}
 D.getElementById('rvComment').onclick=function(){var s=sel();if(!s){alert('Select the words you want to comment on.');return;}if(s.err){alert(s.err);return;}var t=prompt('Your comment:','');if(!t||!t.trim())return;who();s.type='comment';s.text=t.trim();add(s);};
-D.getElementById('rvChange').onclick=function(){var s=sel();if(!s){alert('Select the words to change, or click where text should go.');return;}if(s.err){alert(s.err);return;}
+var CO=R.mode==='comments';if(CO)ops=ops.filter(function(o){return o.type==='comment';});
+if(!CO)D.getElementById('rvChange').onclick=function(){var s=sel();if(!s){alert('Select the words to change, or click where text should go.');return;}if(s.err){alert(s.err);return;}
  var t=prompt(s.quote?'Replace “'+s.quote.slice(0,60)+(s.quote.length>60?'…':'')+'” with (leave empty to delete it):':'Text to insert here:',s.quote);if(t===null)return;if(t===s.quote)return;if(!s.quote&&!t)return;who();s.type='change';s.with=t;add(s);};
 var MK={},ASK={aq:'Your question for the author:',ins:'Replace with:',sp:'Spelled out (optional):',chk:'What to check (optional):'};[].forEach.call(D.querySelectorAll('#rvMark option'),function(o){if(o.value)MK[o.value]=o.textContent;});
-D.getElementById('rvMark').onchange=function(){var k=this.value;this.value='';if(!k)return;var s=sel();if(!s||!s.quote){alert('Select the words to mark first.');return;}if(s.err){alert(s.err);return;}var t='';if(ASK[k]){t=prompt(ASK[k],k==='ins'?s.quote:'');if(t===null)return;t=t.trim();if(!t&&(k==='aq'||k==='ins'))return;}who();s.type='mark';s.k=k;s.text=t;add(s);};
+if(!CO)D.getElementById('rvMark').onchange=function(){var k=this.value;this.value='';if(!k)return;var s=sel();if(!s||!s.quote){alert('Select the words to mark first.');return;}if(s.err){alert(s.err);return;}var t='';if(ASK[k]){t=prompt(ASK[k],k==='ins'?s.quote:'');if(t===null)return;t=t.trim();if(!t&&(k==='aq'||k==='ins'))return;}who();s.type='mark';s.k=k;s.text=t;add(s);};
 D.getElementById('rvList').onclick=function(e){var b=e.target.closest('[data-del]');if(!b)return;ops=ops.filter(function(o){return o.id!==b.dataset.del;});save();paint();};
-D.getElementById('rvSave').onclick=function(){if(!ops.length){alert('There’s nothing to send yet.');return;}who();var blob=new Blob([JSON.stringify({app:'Anabasis review',v:1,id:R.id,docId:R.docId,title:R.title,reviewer:me,made:new Date().toISOString(),ops:ops},null,1)],{type:'application/json'});
+D.getElementById('rvSave').onclick=function(){if(!ops.length){alert('There’s nothing to send yet.');return;}who();var blob=new Blob([JSON.stringify({app:'Anabasis review',v:1,id:R.id,docId:R.docId,title:R.title,reviewer:me,mode:CO?'comments':'full',made:new Date().toISOString(),ops:ops},null,1)],{type:'application/json'});
  var a=D.createElement('a');a.href=URL.createObjectURL(blob);a.download=R.title.replace(/[\\/:*?"<>|]+/g,' ').slice(0,80)+' - review by '+(me||'reviewer').replace(/[\\/:*?"<>|]+/g,' ')+'.json';D.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
  D.getElementById('rvDone').hidden=false;};
 D.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&e.altKey&&(e.code==='KeyM')){e.preventDefault();D.getElementById('rvComment').click();}});
@@ -17791,10 +17792,17 @@ paint();})();`;
 function openReviewSend() {
   const d = curDoc(); if (!d) return; syncEditor();
   $('#rvsTitle').textContent = `Send “${d.title || 'Untitled'}” for review`;
-  $('#rvsMsg').value = PREFS.rvMsg || 'Thanks for reading this. Select any words to comment on them or suggest a change, then press “Save my review” and send me the file it makes.';
+  const mode = PREFS.rvMode === 'comments' ? 'comments' : 'full';
+  $$('#rvsDlg input[name=rvsMode]').forEach(i => { i.checked = i.value === mode; });
+  $('#rvsMsg').value = PREFS.rvMsg || RV_MSG[mode];
   $('#rvsDlg').showModal();
 }
-function reviewPageHTML(d, msg) {
+// what a reviewer is asked to do: comment and suggest changes, or (3.0) comment only
+const RV_MSG = { full: 'Thanks for reading this. Select any words to comment on them or suggest a change, then press “Save my review” and send me the file it makes.',
+  comments: 'Thanks for reading this. Select any words to comment on them, then press “Save my review” and send me the file it makes.' };
+$('#rvsDlg').addEventListener('change', e => { if (e.target.name !== 'rvsMode') return; const m = $('#rvsMsg'); if (Object.values(RV_MSG).includes(m.value.trim())) m.value = RV_MSG[e.target.value]; });
+const rvSentOf = d => (Array.isArray(d && d.rvSent) ? d.rvSent : []).filter(x => x && typeof x.id === 'string');
+function reviewPageHTML(d, msg, mode = 'full', id = uid('rv')) {
   const tmp = document.createElement('div'); tmp.innerHTML = editor.innerHTML;
   $$('[contenteditable]', tmp).forEach(e => e.removeAttribute('contenteditable'));
   $$('.cite,.fn,.flag', tmp).forEach(e => { e.removeAttribute('title'); [...e.attributes].filter(a => a.name.startsWith('data-') && a.name !== 'data-text').forEach(a => e.removeAttribute(a.name)); });
@@ -17804,8 +17812,8 @@ function reviewPageHTML(d, msg) {
   $$('[data-cmt],[data-rm],[data-ref],[data-qn]', tmp).forEach(e => ['data-cmt', 'data-rm', 'data-ref', 'data-qn', 'data-k'].forEach(a => e.removeAttribute(a)));
   const blocks = rvBlocks(tmp);
   blocks.forEach((el, i) => { el.dataset.b = i; el.dataset.h = rvHash(rvBlockText(el)); });
-  const id = uid('rv'), L = langOf(docLang(d)), me = PREFS.myName || d.meta.author || '';
-  const R = { id, docId: d.id, title: d.title || 'Untitled' };
+  const L = langOf(docLang(d)), me = PREFS.myName || d.meta.author || '';
+  const R = { id, docId: d.id, title: d.title || 'Untitled', mode: mode === 'comments' ? 'comments' : 'full' }, CO = R.mode === 'comments';
   const css = `body{margin:0;font:17px/1.65 Georgia,"Times New Roman",serif;color:#1d232b;background:#f5f2ec}
 main{max-width:680px;margin:0 auto;padding:110px 28px 160px;background:#fff;min-height:100vh;box-shadow:0 0 0 1px #e4ded3}
 header.rv{position:fixed;top:0;left:0;right:0;z-index:5;background:#1d2d44;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:10px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -17824,14 +17832,17 @@ del.sg{color:#a3271b}ins.sg{color:#1f6b45}h1,h2,h3{line-height:1.25}img{max-widt
 @media (max-width:1100px){aside.rv{position:static;width:auto;margin:0 auto;max-width:680px;border-radius:0}main{padding-top:120px}}
 @media print{header.rv,aside.rv{display:none}main{padding:0;box-shadow:none}}`;
   return `<!DOCTYPE html><html lang="${esc(docLang(d))}"${L.rtl ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(R.title)}: for review</title><meta name="generator" content="Anabasis ${APP_VERSION}"><style>${css}</style></head><body>
-<header class="rv"><b>${esc(R.title)}</b><span>for review${me ? ' · from ' + esc(me) : ''}</span><span class="sp"></span><span id="rvN"></span><button id="rvComment" title="Select words first (Ctrl/Cmd Alt M)">Comment</button><button id="rvChange" title="Select words to change, or click where to insert">Suggest a change</button><select id="rvMark" aria-label="Editing mark" title="Mark the selected words the way a copyeditor would"><option value="">Editing mark…</option>${EDM_ORDER.map(k => `<option value="${k}">${esc(EDM[k].sym + " – " + EDM[k].name)}</option>`).join("")}</select><button id="rvSave" class="go">Save my review</button></header>
+<header class="rv"><b>${esc(R.title)}</b><span>for ${CO ? 'comments' : 'review'}${me ? ' · from ' + esc(me) : ''}</span><span class="sp"></span><span id="rvN"></span><button id="rvComment" title="Select words first (Ctrl/Cmd Alt M)">Comment</button>${CO ? '' : `<button id="rvChange" title="Select words to change, or click where to insert">Suggest a change</button><select id="rvMark" aria-label="Editing mark" title="Mark the selected words the way a copyeditor would"><option value="">Editing mark…</option>${EDM_ORDER.map(k => `<option value="${k}">${esc(EDM[k].sym + " – " + EDM[k].name)}</option>`).join("")}</select>`}<button id="rvSave" class="go">Save my review</button></header>
 <aside class="rv" aria-label="Your notes"><ol id="rvList"></ol><p id="rvDone" hidden>Saved. Send the file that downloaded to ${me ? esc(me) : 'the author'}.</p></aside>
 <main>${msg ? `<p class="msg">${esc(msg).replace(/\n/g, '<br>')}</p>` : ''}<div class="doc">${titleBlockHTML(d)}${tmp.innerHTML}</div></main>
 <script>var R=${JSON.stringify(R).replace(/</g, '\\u003c')};${RV_PAGE_JS}</scr` + `ipt></body></html>`;
 }
 $('#rvsGo').addEventListener('click', () => {
-  const d = curDoc(), msg = $('#rvsMsg').value.trim(); PREFS.rvMsg = msg; savePrefs(); $('#rvsDlg').close();
-  download(fileSafe(d.title || 'Untitled') + ' - for review.html', reviewPageHTML(d, msg), 'text/html');
+  const d = curDoc(), msg = $('#rvsMsg').value.trim(), mode = $('#rvsDlg input[name=rvsMode]:checked')?.value === 'comments' ? 'comments' : 'full';
+  PREFS.rvMsg = Object.values(RV_MSG).includes(msg) ? '' : msg; PREFS.rvMode = mode; savePrefs(); $('#rvsDlg').close();
+  const id = uid('rv'), html = reviewPageHTML(d, msg, mode, id);
+  d.rvSent = rvSentOf(d).concat({ id, mode, at: nowISO() }).slice(-200); markDirty(); // which copies went out, and what they allow
+  download(fileSafe(d.title || 'Untitled') + (mode === 'comments' ? ' - for comments.html' : ' - for review.html'), html, 'text/html');
   toast('Review file saved. Send it to your reviewer; they open it in any browser, and send back the file it makes. Then use Import a review.');
 });
 $('#rvsCancel').addEventListener('click', () => $('#rvsDlg').close());
@@ -17891,12 +17902,17 @@ $('#rviFile').addEventListener('change', async e => {
   let doc = P.docs.find(d => d.id === rev.docId);
   if (!doc) { if (!(await ask('Import into this document?', `The review is of “${rev.title || 'a document'}”, which isn’t in this project. Place its notes in “${curDoc().title}” where the text matches?`, 'Import here'))) return; doc = curDoc(); }
   if (doc.id !== curDocId) openDoc(doc.id);
+  // a copy sent for comments only takes comments back, whatever the file says; so does a file that says it's comments only
+  const sent = rvSentOf(doc).find(x => x.id === rev.id), co = (sent && sent.mode === 'comments') || rev.mode === 'comments';
+  const left = co ? rev.ops.filter(o => !(o && o.type === 'comment')).length : 0;
+  if (co) rev = Object.assign({}, rev, { ops: rev.ops.filter(o => o && o.type === 'comment') });
   syncEditor(); try { snapshot(curDoc(), `Before ${rev.reviewer || 'a reviewer'}’s review`); } catch (err) { /* drafts unavailable */ }
   const { placed, lost, who } = rvApply(rev, curDoc());
   onEdit(); syncEditor(); markDirty(); try { renderMargin(); } catch (err) { /* margin not shown */ }
   const nC = placed.filter(o => o.type === 'comment').length, nM = placed.filter(o => o.type === 'mark').length, nS = placed.length - nC - nM;
   renderEditMarks();
-  toast(`${who}’s review: ${nC} ${nC === 1 ? 'comment' : 'comments'}${nM ? `, ${nM} editing ${nM === 1 ? 'mark' : 'marks'}` : ''} and ${nS} suggested ${nS === 1 ? 'change' : 'changes'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
+  toast(co ? `${who}’s comments: ${nC} added.${left ? ` The copy was sent for comments only, so ${left} other ${left === 1 ? 'note was' : 'notes were'} left out.` : ''}${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`
+    : `${who}’s review: ${nC} ${nC === 1 ? 'comment' : 'comments'}${nM ? `, ${nM} editing ${nM === 1 ? 'mark' : 'marks'}` : ''} and ${nS} suggested ${nS === 1 ? 'change' : 'changes'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
   if (lost.length) infoDialog(`${lost.length} ${lost.length === 1 ? 'note' : 'notes'} from ${esc(who)} couldn’t be placed`, `<p>The text they refer to has changed since you sent the draft. Here they are, so nothing is lost:</p><ul>${lost.map(o => `<li>${o.type === 'comment' ? `<b>Comment</b> on “${esc(o.quote.slice(0, 120))}”: ${esc(o.text)}` : `<b>Change</b> “${esc(o.quote.slice(0, 120))}” to “${esc(o.with)}”`}</li>`).join('')}</ul>`);
 });
 function openReviewImport() { $('#rviFile').click(); }

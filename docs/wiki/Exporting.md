@@ -77,6 +77,11 @@ Drafts what goes around a published piece: a numbered thread for X, Bluesky, Thr
 
 When a reader doesn’t have Anabasis, and you don’t want them to need it, use **Export → For a reviewer…**. It makes one web page of the open document, with a note to the reader if you like (“Thanks for reading this. I’m most worried about the second section.”). Send the file however you like.
 
+Choose what the reviewer can do:
+
+- **Comment and suggest changes**, the usual choice for an editor or co-author.
+- **Comment only**, for a reader whose reactions you want but not their rewrites. Their page has **Comment** and nothing else, the file is named “for comments”, and their review holds only comments. Anabasis remembers which copies it sent for comments only, so if a returned file has been edited to carry suggested changes, only the comments come in, and it tells you what it left out.
+
 The reviewer opens it in any browser, on any computer, with nothing to install. They select words and choose **Comment**, or **Suggest a change** to replace or delete them (or click a spot to suggest an insertion). Their notes are listed beside the text, and they survive closing the page, so they can read in more than one sitting. **Save my review** downloads a small file to send back to you.
 
 **Export → Import a review…** takes that file:
