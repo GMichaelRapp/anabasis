@@ -1794,6 +1794,26 @@ body.side-hidden #sidebar{display:none}
   .list .act{display:flex}
 }
 @supports (height:100dvh){ body{height:100dvh} }
+/* 3.0 touch screens: what a mouse finds by hovering is always there, and a held card is picked up */
+.pl-tacts{display:none;gap:2px;flex:none}.pl-tacts button{min-width:34px;min-height:34px;padding:0;font-size:15px}
+@media (hover:none){
+  .bd-col .col-act{display:flex}
+  .pl-grip,.structure .ol-grip{visibility:visible}
+  .structure li.ol-h .ol-act{display:flex}
+  .mg-del{opacity:.7}
+}
+@media (hover:none),(max-width:1100px){ .pl-row.sel .pl-tacts{display:inline-flex} .pl-row.sel .pl-meta{display:none} }
+@media (hover:hover) and (min-width:1101px){ .pl-tacts [data-plt=info]{display:none} }
+@media (pointer:coarse){
+  .card{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  .card.armed{transform:scale(1.03);box-shadow:0 8px 22px -8px rgba(0,0,0,.35);transition:transform .12s,box-shadow .12s}
+}
+@media (max-width:640px){ .gr-top{columns:1} .gr-svg{max-height:none} }
+@media (max-width:480px){ .hm-w{display:none} }
+:root body.kb-up .toast{bottom:calc(var(--kb) + 12px)}
+body.kb-up .ws-bar{bottom:calc(var(--kb) + 10px)}
+body.kb-up .scroller{padding-bottom:calc(var(--kb) + 48px)}
+body.kb-up.tw-on .scroller{padding-bottom:calc(var(--kb) + 40vh)}
 
 .re-grid{display:grid;gap:8px;margin-top:12px}
 .re-grid button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;text-align:left;min-height:0}
@@ -2892,8 +2912,8 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
         <button id="hmBack" class="ghost">← Back to draft</button>
         <b class="hm-head">Project home</b>
         <div class="spacer"></div>
-        <button id="hmProjects" title="Every project you’ve opened in this browser, and search across them">Projects</button><button id="hmOpen" title="Open a project file">Open project…</button>
-        <button id="hmNew" class="primary">New project…</button>
+        <button id="hmProjects" title="Every project you’ve opened in this browser, and search across them">Projects</button><button id="hmOpen" title="Open a project file">Open<span class="hm-w"> project</span>…</button>
+        <button id="hmNew" class="primary" title="Start a new project">New<span class="hm-w"> project</span>…</button>
       </div>
       <div class="hm-area" id="hmArea"></div>
     </section>

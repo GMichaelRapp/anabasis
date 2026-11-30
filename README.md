@@ -144,7 +144,7 @@ Anabasis works best in current desktop **Chrome**, **Edge**, **Brave** or anothe
 
 **Firefox** and **Safari** work too. Saving downloads a fresh copy of the project file each time instead of overwriting it, and some highlights in the checks appear only in the lists, not in the text.
 
-On phones and tablets the layout adapts: the sidebar becomes a drawer, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs open full screen. A computer is still the most comfortable place for a long working session.
+On phones and tablets the layout adapts: the sidebar becomes a drawer, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs open full screen. Board cards are picked up by holding them, the plan’s outline has buttons in place of Tab and Alt+arrows, and nothing hides behind the on-screen keyboard. A computer is still the most comfortable place for a long working session.
 
 ## Your data
 

@@ -27,7 +27,14 @@ The downloaded file can’t be installed: browsers install apps only from a webs
 
 ### On a phone or tablet
 
-Open the hosted copy in Safari, tap **Share**, then **Add to Home Screen**. It then opens full screen, like an app, and works offline once it has loaded. Android browsers offer **Install app** in their menu. On a small screen the sidebar becomes a drawer behind **☰**, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs fill the screen. Everything is still there, but a computer is more comfortable for a long session.
+Open the hosted copy in Safari, tap **Share**, then **Add to Home Screen**. It then opens full screen, like an app, and works offline once it has loaded. Android browsers offer **Install app** in their menu. On a small screen the sidebar becomes a drawer behind **☰**, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs fill the screen. With a finger:
+
+- On the notes board, **hold a card** for a moment to pick it up and move it. A quick swipe scrolls instead.
+- In the plan’s outline, the item you’ve chosen has buttons for what Tab and Alt+arrows do on a keyboard: **⇤** out a level, **⇥** in a level, **↑** and **↓** to move it. **ⓘ** opens its details, which on a phone or an upright tablet don’t open by themselves, so they don’t cover the outline.
+- Buttons that appear when a mouse hovers, such as a board column’s actions and drag handles, are always shown.
+- Messages and the workspace bar sit above the on-screen keyboard, and typewriter scrolling keeps your line in the part of the page you can see.
+
+Everything is still there, but a computer is more comfortable for a long session.
 
 ## The first visit
 
