@@ -57,8 +57,8 @@ async def main():
         lost = [m for m in typed if m not in r]
         rep.check('…and the project file still holds everything', not lost, lost)
         # a new tab after the clear (this one closed, as one tab at a time is how Anabasis is used) finds the working copy written since
-        await pg.close()
-        pg2 = await ctx.new_page(); pg2.on('pageerror', lambda e: errs.append(str(e)[:200]))
+        pg2 = await ctx.new_page(); await pg.close()  # opened first: Firefox needs a window to open a tab from
+        pg2.on('pageerror', lambda e: errs.append(str(e)[:200]))
         await pg2.goto(srv.url); await pg2.wait_for_function('() => typeof appReady !== "undefined" && appReady', timeout=90000)
         h = await pg2.evaluate("P.docs.map(d => d.html).join(' ')")
         rep.check('a new tab opens the working copy written after the clear', 's7' in h, h[-200:])

@@ -35,7 +35,7 @@ async def main():
         docs.append({'id': f'd{c}', 'title': f'Chapter {c + 1}', 'html': f'<h1>Chapter {c + 1}</h1>' + figs, 'order': c})
     pkg.write(path, {'app': 'Anabasis', 'format': 2, 'id': 'p_pics', 'title': 'Pictures', 'docs': docs, 'notes': [], 'sources': []}, pics); del pics
     rep.metric('fixture', f'{N} photos, {round(total / 1e6)} MB of pictures, {round(path.stat().st_size / 1e6)} MB file, built in {round(time.time() - t)} s')
-    srv = Server(A.port); errs = []; crashed = []
+    srv = Server(A.port); errs = []; crashed = []; warned = None
     async with async_playwright() as pw:
         # a profile on disk, as a person's browser has: a private window's storage is too small for a project this size
         import tempfile, shutil
@@ -69,27 +69,41 @@ async def main():
             r = await pg.evaluate("""(async () => {
               const root = await navigator.storage.getDirectory(); fileHandle = await root.getFileHandle('Pictures.anabasis', { create: true });
               const t0 = performance.now(); await saveProject(); const s = (performance.now() - t0) / 1000;
-              return { save: s, mb: fileHandle ? (await fileHandle.getFile()).size / 1e6 : 0, dirty: dirtyFile, toast: (document.querySelector('#toast') || {}).textContent || '' };
+              let mb = fileHandle ? (await fileHandle.getFile()).size / 1e6 : 0, via = 'file';
+              if (!mb) { // the test browser's own storage too small for the file (WebKit's, under Playwright): check the package Save made instead
+                const b = await projectPackage(true); window.__pk = b; mb = b.size / 1e6; via = 'package';
+              }
+              return { save: s, mb, via, dirty: dirtyFile };
             })()""")
             rep.metric('save (s)', round(r['save'], 1)); rep.metric('saved file (MB)', round(r['mb']))
             rep.check('saves', not r['dirty'] and r['mb'] > total / 1e6 * 0.9, [r, cons[-5:]])
-            await pg.wait_for_timeout(2000)
-            w.cancel(); await pg.close()
+            await pg.wait_for_timeout(3000)
+            warned = await pg.evaluate("picsWarned")
+            if r['via'] == 'package':
+                n3 = await pg.evaluate("(async () => { const pk = await packageOpen(new Uint8Array(await window.__pk.arrayBuffer())); return Object.values(pk.o.assets).filter(a => a.data && a.data.length > 1e5).length; })()")
+                rep.check('the saved package holds every picture', n3 == N, n3)
+            # the working copy in this browser, pictures and all, once it's written (a big book's pictures take a while)
+            try: await pg.wait_for_function(f"(async () => {{ const i = JSON.parse((await idb.get(ASSET_KEY)) || '{{}}'); return Object.keys(i).length === {N} && !!(await idb.get(STORE_KEY)); }})()", timeout=300000, polling=1000)
+            except Exception: pass
+            w.cancel()
+            # a new tab (opened before this one closes, as Firefox needs a window to open one from)
+            pg2 = await ctx.new_page(); await pg.close(); pg = pg2
             # open the saved file in a new tab: every picture comes back
-            pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)[:200])); pg.on('crash', lambda: crashed.append(1))
+            pg.on('pageerror', lambda e: errs.append(str(e)[:200])); pg.on('crash', lambda: crashed.append(1))
             await pg.goto(srv.url); await pg.wait_for_function('() => typeof appReady !== "undefined" && appReady', timeout=300000)
             n2 = await pg.evaluate("Object.keys(P.assets || {}).length")
             rep.check('the browser’s working copy comes back with every picture', n2 == N, n2)
             await pg.evaluate("() => { window.ask = async () => true; }")
             w = asyncio.ensure_future(watch())
             t0 = time.time()
-            n3 = await pg.evaluate("""(async () => {
+            if r['via'] == 'file': n3 = await pg.evaluate("""(async () => {
               const root = await navigator.storage.getDirectory(), f = await (await root.getFileHandle('Pictures.anabasis')).getFile();
               dirtyFile = false; P.id = 'other'; await loadProjectFile(f);
               return Object.values(P.assets).filter(a => a.data && a.data.length > 1e5).length;
             })()""")
-            rep.metric('open the saved file (s)', round(time.time() - t0, 1))
-            rep.check('the saved file opens with every picture', n3 == N, n3)
+            if r['via'] == 'file':
+                rep.metric('open the saved file (s)', round(time.time() - t0, 1))
+                rep.check('the saved file opens with every picture', n3 == N, n3)
         w.cancel()
         if peak[0]:
             rep.metric('peak JavaScript memory (MB)', peak[0])
@@ -97,8 +111,7 @@ async def main():
             if total / 1e6 <= TABLET_MB: rep.check(f'memory stays under {MEM_MB} MB (pictures within the {TABLET_MB} MB said to suit a tablet)', peak[0] < MEM_MB, peak[0])
             else: rep.metric('memory check', f'not applied: {round(total / 1e6)} MB of pictures is past the {TABLET_MB} MB Anabasis warns about for tablets')
         if total / 1e6 > TABLET_MB:
-            note = await pg.evaluate("picsWarned") if not pg.is_closed() else None
-            rep.check('Anabasis warns that a project this size may not open on a phone or tablet', note, note)
+            rep.check('Anabasis warns that a project this size may not open on a phone or tablet', warned, warned)
         rep.check('the tab never crashed', not crashed)
         rep.check('no page errors', not errs, errs[:3])
         await ctx.close(); shutil.rmtree(prof, ignore_errors=True)

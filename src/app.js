@@ -330,7 +330,7 @@ const idb = (() => {
       const r = indexedDB.open('commonplace', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onerror = () => rej(r.error);
       // 3.0: if the browser's storage for the site is cleared (or Erase everything runs in another tab), let go of the old
       // database at once so it can go, and start a fresh one at the next write, pictures and all
-      r.onsuccess = () => { const db = r.result; const drop = () => { try { db.close(); } catch (e) {} dbp = null; if (typeof ASSET_SEEN !== 'undefined') ASSET_SEEN = null; }; db.onversionchange = drop; db.onclose = drop; res(db); };
+      r.onsuccess = () => { const db = r.result; const drop = () => { try { db.close(); } catch (e) {} dbp = null; if (typeof ASSET_SEEN !== 'undefined') ASSET_SEEN = null; if (typeof DOC_SEEN !== 'undefined') DOC_SEEN.clear(); }; db.onversionchange = drop; db.onclose = drop; res(db); };
     }
     catch (e) { rej(e); }
   }));
@@ -347,7 +347,8 @@ try { Object.assign(PREFS, JSON.parse(lsGet(PREFS_KEY) || '{}')); } catch (e) {}
 const savePrefs = () => (POPOUT ? false : lsSet(PREFS_KEY, JSON.stringify(PREFS)));
 let autosaveOk = true, dirtySince = null, snoozeUntil = 0, lastFileName = '';
 function sessionRecord(assetsApart = false) {
-  return JSON.stringify({ project: assetsApart ? Object.assign({}, P, { assets: undefined }) : P, assetsIn: assetsApart ? ASSET_KEY : undefined, curDocId, dirtyFile, dirtySince, lastFileSave: lastFileSave ? lastFileSave.toISOString() : null, lastFileName, stamp: Date.now(), by: APP_VERSION });
+  const project = assetsApart ? Object.assign({}, P, { assets: undefined, docs: P.docs.map(d => Object.assign({}, d, { html: undefined })) }) : P;
+  return JSON.stringify({ project, assetsIn: assetsApart ? ASSET_KEY : undefined, htmlIn: assetsApart ? DOC_KEY : undefined, curDocId, dirtyFile, dirtySince, lastFileSave: lastFileSave ? lastFileSave.toISOString() : null, lastFileName, stamp: Date.now(), by: APP_VERSION });
 }
 /* 3.0: an unlocked project's pictures are kept beside the working copy, under a key of their own, and written only
    when they change. They're most of a picture-heavy book's size, and writing them again at every pause in typing
@@ -361,6 +362,27 @@ async function persistAssets() { // each picture written once, when it's new or 
   for (const [id, a] of Object.entries(P.assets || {})) { const sig = assetSig(a); now[id] = sig; if (ASSET_SEEN[id] !== sig) { await idb.set(ASSET_KEY + ':' + id, JSON.stringify(a)); changed = true; } }
   for (const id of Object.keys(ASSET_SEEN)) if (!(id in now)) { await idb.set(ASSET_KEY + ':' + id, ''); changed = true; }
   if (changed) { await idb.set(ASSET_KEY, JSON.stringify(now)); ASSET_SEEN = now; }
+}
+/* 3.0: each chapter's words likewise, under DOC_KEY + ':' + its id, written when they change: at a pause in typing,
+   only the chapter you're in is written, not the whole book again. Words of a chapter no longer in the project go
+   once the record that leaves it out is written. */
+const DOC_KEY = STORE_KEY + ':doc';
+const DOC_SEEN = new Map();
+async function persistDocs() { for (const d of P.docs) { const h = d.html || ''; if (DOC_SEEN.get(d.id) !== h) { await idb.set(DOC_KEY + ':' + d.id, h); DOC_SEEN.set(d.id, h); } } }
+async function tidyDocs() { const ids = new Set(P.docs.map(d => d.id)); for (const id of [...DOC_SEEN.keys()]) if (!ids.has(id)) { DOC_SEEN.delete(id); try { await idb.set(DOC_KEY + ':' + id, ''); } catch (e) {} } }
+/* a locked project's working copy is one sealed record: anything kept apart while it was unlocked is removed, so no
+   plain copy of its words or pictures stays in this browser */
+let apartDropped = false;
+async function dropApart() {
+  if (apartDropped && !DOC_SEEN.size) return;
+  try {
+    for (const id of [...DOC_SEEN.keys()]) await idb.set(DOC_KEY + ':' + id, '');
+    for (const d of P.docs) await idb.set(DOC_KEY + ':' + d.id, '');
+    const idx = JSON.parse((await idb.get(ASSET_KEY)) || '{}') || {};
+    for (const id of Object.keys(idx)) await idb.set(ASSET_KEY + ':' + id, '');
+    await idb.set(ASSET_KEY, '{}');
+  } catch (e) { console.warn('drop', e); }
+  DOC_SEEN.clear(); ASSET_SEEN = null; apartDropped = true;
 }
 async function loadAssets() {
   const idx = JSON.parse((await idb.get(ASSET_KEY)) || '{}'), out = {};
@@ -378,10 +400,10 @@ async function persistLocal() {
   if (!P || POPOUT) return;
   syncEditor();
   let rec = null;
-  if (!LOCK) { try { await persistAssets(); rec = sessionRecord(true); } catch (e) { rec = null; } }
+  if (!LOCK) { apartDropped = false; try { await persistAssets(); await persistDocs(); rec = sessionRecord(true); } catch (e) { rec = null; DOC_SEEN.clear(); } }
   try { if (!rec) rec = LOCK ? await sealText(sessionRecord(), { stamp: Date.now() }) : sessionRecord(); }
   catch (e) { console.warn('working copy', e); autosaveOk = false; updateSaveState(); keptNote(); return; } // too big to write as one piece: the file is still the copy that counts
-  try { await idb.set(STORE_KEY, rec); autosaveOk = true; lsSet(STORE_KEY, 'idb'); }
+  try { await idb.set(STORE_KEY, rec); autosaveOk = true; lsSet(STORE_KEY, 'idb'); if (rec.includes('"htmlIn"')) tidyDocs(); else if (LOCK) await dropApart(); }
   catch (e) { let full = rec; try { if (rec.includes('"assetsIn"')) full = sessionRecord(); } catch (e2) {} autosaveOk = lsSet(STORE_KEY, full); }
   if (!autosaveOk) keptNote(); else keptWarned = false;
   if (dirtyFile && typeof bkMaybe === 'function') bkMaybe();
@@ -394,6 +416,7 @@ async function loadLocal() {
   let a = null, b = null;
   try { const v = await idb.get(STORE_KEY); if (v) a = JSON.parse(v); } catch (e) {}
   if (a && a.assetsIn === ASSET_KEY && a.project && !isLocked(a)) { try { a.project.assets = await loadAssets(); } catch (e) { a.project.assets = {}; } }
+  if (a && a.htmlIn === DOC_KEY && a.project && Array.isArray(a.project.docs) && !isLocked(a)) for (const d of a.project.docs) { try { d.html = (await idb.get(DOC_KEY + ':' + d.id)) || ''; DOC_SEEN.set(d.id, d.html); } catch (e) { d.html = ''; } }
   try { const v = lsGet(STORE_KEY); if (v && v !== 'idb') b = JSON.parse(v); } catch (e) {}
   // a plain copy beside a locked one is what 2.x left as the page closed: never prefer it, and don't keep it
   if (a && b && isLocked(a) && !isLocked(b)) { lsSet(STORE_KEY, 'idb'); return a; }
@@ -550,7 +573,7 @@ function repairJSON(text) { // fix the damage that's common in files that were c
   for (const c of tries) { try { return JSON.parse(c); } catch (e) {} }
   return null;
 }
-async function loadProjectText(text, handle = null, name = '', assets = null) {
+async function loadProjectText(text, handle = null, name = '', assets = null, opts = {}) { // opts.restore: a backup chosen to go back to
   let data, newLock = null, repaired = false;
   try { data = JSON.parse(text); if (assets && data && typeof data === 'object') data.assets = assets; } catch (e) {
     data = repairJSON(text);
@@ -574,7 +597,7 @@ async function loadProjectText(text, handle = null, name = '', assets = null) {
   if (!data || (!Array.isArray(data.docs) && !Array.isArray(data.notes) && !Array.isArray(data.sources))) { toast('That doesn’t look like an Anabasis project.'); return; }
   let useLocal = false;
   const local = await loadLocal();
-  if (local && local.project && data.id && local.project.id === data.id && local.dirtyFile && (local.project.modified || '') > (data.modified || '')) {
+  if (!opts.restore && local && local.project && data.id && local.project.id === data.id && local.dirtyFile && (local.project.modified || '') > (data.modified || '')) {
     const when = new Date(local.project.modified).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     useLocal = await ask('This browser has newer work', `You have unsaved edits to “${local.project.title}” from ${when} in this browser, newer than the file you opened. Keep working from the newer browser copy? (Choose Cancel to use the file as saved.)`, 'Use newer copy');
   }
@@ -2568,7 +2591,7 @@ function renderNoteList() {
   const list = [...P.notes].sort((a, b) => (b.pinned - a.pinned) || b.modified.localeCompare(a.modified))
     .filter(n => (!noteTagFilter || n.tags.includes(noteTagFilter)) && (!noteSTFilter || noteSType(n) === noteSTFilter) && (!q || (n.title + ' ' + n.body + ' ' + n.tags.join(' ')).toLowerCase().includes(q)));
   $('#noteList').innerHTML = list.length ? list.map(n => {
-    const s = n.sourceId && P.sources.find(x => x.id === n.sourceId), l = s ? sourceLabel(s) : null;
+    const s = n.sourceId && srcById(n.sourceId), l = s ? sourceLabel(s) : null;
     return `<li data-id="${n.id}" draggable="true" class="note-li ${n.color ? 'c-' + n.color : ''} ${panelState?.kind === 'note' && panelState.id === n.id ? 'on' : ''}"><span class="act"><button data-a="ins" title="Insert into document at cursor">Insert</button></span>
       <div class="t">${n.pinned ? '<span class="pin-dot" title="Pinned">●</span>' : ''}<span class="kind">${esc(n.kind)}</span> ${esc(n.title || firstLine(n.body) || 'Untitled note')}</div>
       <div class="s">${esc(n.body.replace(/[#*_>`]/g, '').slice(0, 160))}</div>
@@ -3007,7 +3030,21 @@ editor.addEventListener('click', e => { const f = e.target.closest('.flag'); if 
 function blockSnippet(el, n = 70) { const t = (el.textContent || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; }
 /* one word count everywhere: citations, footnote markers, flags and display equations don't count, an inline equation counts as one word,
    and paragraphs, headings and list items are kept apart so the last word of one and the first of the next aren't run together */
+/* 3.0: the open chapter's count is worked out once per change, not once per caller (the word count, the chapter list
+   and the writing record each asked, cloning a long chapter three times at every pause). A MutationObserver notes
+   any change to the page's text; its pending records are taken at once, so a count asked for in the same moment as
+   a change still sees it. */
+let ED_GEN = 0, ED_WC = { gen: -1, n: 0 }, ED_MO = null;
 function wordsIn(el) {
+  if (el === editor) {
+    if (!ED_MO) { ED_MO = new MutationObserver(() => { ED_GEN++; }); ED_MO.observe(editor, { childList: true, characterData: true, subtree: true, attributes: true }); ED_GEN++; }
+    if (ED_MO.takeRecords().length) ED_GEN++;
+    if (ED_WC.gen === ED_GEN) return ED_WC.n;
+    const n = wordsInNow(el); ED_WC = { gen: ED_GEN, n }; return n;
+  }
+  return wordsInNow(el);
+}
+function wordsInNow(el) {
   const c = el.cloneNode(true); $$('.cite,.fn,.flag,del.sg,p.eq,nav', c).forEach(m => m.remove()); $$('span.math', c).forEach(m => { m.textContent = 'x'; });
   $$('p,h1,h2,h3,h4,h5,h6,li,blockquote,figcaption,td,th,pre,div,dt,dd', c).forEach(b => b.append(' ')); $$('br', c).forEach(b => b.replaceWith(' '));
   return wc(c.textContent || '');
@@ -4093,9 +4130,9 @@ $('#btnClipper').addEventListener('click', openClipper);
 
 /* storage protection */
 async function storageStatus() {
-  const s = navigator.storage; if (!s || !s.persisted) return { supported: false };
+  const s = navigator.storage; if (!s || (!s.persisted && !s.estimate)) return { supported: false }; // some browsers give an estimate but can't say whether storage is kept
   let persisted = false, usage = 0, quota = 0;
-  try { persisted = await s.persisted(); } catch (e) {}
+  try { persisted = s.persisted ? await s.persisted() : false; } catch (e) {}
   try { const est = await s.estimate(); usage = est.usage || 0; quota = est.quota || 0; } catch (e) {}
   return { supported: true, persisted, usage, quota };
 }
@@ -12220,7 +12257,7 @@ $('#bkList').addEventListener('click', async e => {
   const t = await bkText(x.id); if (!t) { toast('That backup can’t be opened here.'); return; }
   if (!(await ask('Restore this backup?', `The project goes back to how it was ${dfWhen(x.date)}. A backup of how it is now is taken first, so you can come back.`, 'Restore'))) { $('#cpDlg').open || $('#cpDlg').showModal(); return; }
   await bkTake('before'); $('#cpDlg').open && $('#cpDlg').close();
-  await loadProjectText(t, null, ''); toast('Restored. The backup taken just before is at the top of the list.');
+  await loadProjectText(t, null, '', null, { restore: true }); toast('Restored. The backup taken just before is at the top of the list.'); // going back is what was asked for: no “this browser has newer work” question
 });
 async function bkDirGet() { if (bkDirH !== undefined) return bkDirH; try { bkDirH = (await idb.get('bkdir')) || null; } catch (e) { bkDirH = null; } return bkDirH; }
 async function bkFolderPerm(h, ask) { try { if (await h.queryPermission({ mode: 'readwrite' }) === 'granted') return true; return ask && (await h.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { return false; } }
