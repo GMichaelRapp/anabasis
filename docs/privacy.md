@@ -4,7 +4,7 @@ Anabasis has no account, no server, no analytics and no advertising. Nobody, inc
 
 ## Where your work is kept
 
-- **Your project file.** Save writes the whole project (documents, notes, sources, images and settings) to one `.json` file wherever you choose. This is the real copy. Back it up the way you back up anything else.
+- **Your project file.** Save writes the whole project (documents, notes, sources, images and settings) to one `.anabasis` file wherever you choose (Anabasis 2.x saved a `.json`, which still opens). This is the real copy. Back it up the way you back up anything else.
 - **Your browser.** As you type, Anabasis keeps a working copy in your browser’s own storage (IndexedDB, with localStorage as a fallback), so a closed tab or a crash doesn’t lose anything. It stays on your computer. Clearing your browser’s site data removes it. **Start fresh** in the app erases it too.
 - **Checkpoints** of the whole project are kept in the same browser storage. Download a checkpoint to keep it anywhere else.
 - **PDFs, ePubs and archive photos** you open are kept in the same browser storage, not in the project file. Photos are resized to 2,400 pixels. The project file keeps their transcriptions, the notes made from them, and a SHA-256 fingerprint of each original file.

@@ -4,7 +4,7 @@ Everything in Anabasis belongs to a **project**: its documents, notes, sources, 
 
 A project lives in two places:
 
-1. **The project file**, a single `.json` file you save wherever you like. This is the real copy. It holds everything, including images and figures, so one file is all you need to move, send or back up.
+1. **The project file**, a single `.anabasis` file you save wherever you like. This is the real copy. It holds everything, including images and figures, so one file is all you need to move, send or back up. (Projects saved by Anabasis 2.x are `.json` files; they open as before. See [The project file](#the-project-file).)
 2. **A working copy in your browser** (IndexedDB). Anabasis writes to it as you type, so closing the tab, a crash or a flat battery doesn’t lose anything. It stays on your computer, and clearing the browser’s site data removes it.
 
 Because the working copy can be lost with the browser’s data, treat the file as the copy that counts. Keep it somewhere that’s backed up: a synced folder (iCloud Drive, OneDrive, Dropbox, Google Drive) or a private GitHub repository.
@@ -27,7 +27,9 @@ If you haven’t saved the file for a while (15 minutes by default; change it in
 
 ### Autosave to the file
 
-In Chrome and Edge you can turn on **Autosave to file** in Settings. After you’ve saved the project once, Anabasis writes to the same `.json` a few seconds after you stop typing. After the browser restarts, it may need one click (**Resume autosave**, in the top bar) before it’s allowed to write again. That’s the browser’s rule, not Anabasis’s.
+In Chrome and Edge you can turn on **Autosave to file** in Settings. After you’ve saved the project once, Anabasis writes to the same file a few seconds after you stop typing. After the browser restarts, it may need one click (**Resume autosave**, in the top bar) before it’s allowed to write again. That’s the browser’s rule, not Anabasis’s.
+
+Keep the file in a synced folder and Autosave to file also merges work from your other devices. See [Working on more than one device](#working-on-more-than-one-device).
 
 ### When the file and the browser disagree
 
@@ -39,11 +41,42 @@ Keep Anabasis open in one tab. If you open it in a second tab, you’ll get a wa
 
 ## Opening a project
 
-Choose **Open** in the top bar and pick a `.json` file. In Chrome and Edge, **Recent files** on Project home reopen recent projects without the file picker.
+Choose **Open** in the top bar and pick a `.anabasis` file (or a `.json` from Anabasis 2.x). In Chrome and Edge, **Recent files** on Project home reopen recent projects without the file picker.
 
 A project file is data, but a file someone sends you could be crafted to smuggle in code. Anabasis cleans every document, draft and note when it opens a file: scripts, event handlers, `javascript:` links, frames, forms and remote images are removed before anything reaches the page. A file from a collaborator is safe to open.
 
+## Working on more than one device
+
+### Sync folders
+
+Keep the project file in a folder that Google Drive, iCloud Drive or OneDrive syncs, and turn on **Autosave to file** (Chrome and Edge). Work on the laptop, then on the desktop: when the other device’s save arrives, Anabasis merges it in by itself.
+
+- Both sets of edits are kept, down to the word. If both devices rewrote the same sentence, both versions are kept, outlined, so you choose. A paragraph deleted on one device but edited on the other comes back.
+- Anabasis checks for the other device’s save every 15 seconds while the window is in front of you, and again just before every save, so it never writes over work it hasn’t merged.
+- **Locked projects merge too.** Every copy of a locked project shares the project’s key, so no password is asked for. A new password, recovery key or passkey set on one device comes along with its save.
+- Some files can’t merge this way: a 2.x `.json` file, or a copy that was locked again with a new key. Anabasis then asks what to do instead of saving over the file.
+
+Save on one device and wait for the sync service to bring the file across before you start on the other. Merging handles the overlap if you don’t, but the less there is to merge, the less there is to read over.
+
+### Merge another copy
+
+In Safari and Firefox, or for a copy someone else has been working on, open the command search (Ctrl+K, ⌘K on a Mac) and choose **Merge another copy of this project**, then pick the other `.anabasis` file. It merges the same way: edits from both copies are kept, and sentences both of you rewrote are outlined for you to choose between.
+
+To send a co-writer a copy and take their work back, see **Send a copy for review or co-writing** in [Exporting](Exporting).
+
+### Compact merge records
+
+Each document keeps a record of its edits so copies can merge. Over a long project it grows. **Compact merge records** (command search) starts each document’s record again from the text as it is now, after checking that the text is unchanged to the character. Copies made before compacting can still be opened, but they can’t be merged with this one afterward, so bring any copies from elsewhere in first.
+
 ## Keeping more than one copy
+
+### Automatic backups
+
+While you work, Anabasis keeps a copy of the whole project when you start and every half hour after: the last 12, and the first of each day for a week. They stay in this browser, locked if the project is. Find them under **Project checkpoints → Automatic backups** (Export menu), where you can restore or download one. Turn them off there if you don’t want them.
+
+### A backup folder
+
+In Chrome and Edge, **Project checkpoints → Backup folder** sends a dated copy of the project to a folder you pick each time you choose **Save**: a USB drive, an external disk, or a folder another cloud service syncs. The last 10 are kept there. After the browser restarts it may ask permission again the first time.
 
 ### Project checkpoints
 
@@ -109,14 +142,33 @@ Anabasis has no account, no server, no analytics and no advertising. Nobody can 
 | Check for retractions | Crossref (api.crossref.org) | your sources’ DOIs, one at a time |
 | Back up to GitHub, or open a backup | api.github.com | your project file and token, to the repository you chose |
 | Check for a newer version | api.github.com | only the request for the latest version number |
+| Check a copy (Help → About this copy) | api.github.com | only the request for the list of releases; the file you check is fingerprinted on your computer and never sent |
 
 **Work offline** (Settings) turns all of these off at once.
 
 The page’s content security policy blocks every other connection. Images in your documents are stored inside the project, never loaded from the web, and pictures lose their location (GPS) and camera details when you add them. Every web page Anabasis saves carries its own content security policy, so it can’t load anything from the internet either. Socrates, the Oracle, Proofread, Close to your notes, coding and the research guide run entirely in the page. Evidence fingerprints are worked out in the browser; the files are never stored or sent. The full details are in [docs/privacy.md](https://github.com/gmichaelrapp/anabasis/blob/main/docs/privacy.md).
 
-## The project file format
+## The project file
 
-The `.json` file is plain, documented JSON, so your work is never locked in. Documents are stored as HTML, notes as Markdown, and sources as CSL-JSON, the format Zotero and most citation tools use. The full format is in [docs/file-format.md](https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md).
+A `.anabasis` file is a zip. Inside are:
+
+- the project as a SQLite database, including each document’s merge record, with pictures kept as pictures rather than as text;
+- a manifest naming what’s in the package, with a checksum so a damaged file is noticed instead of half-opened;
+- and a plain Markdown copy of every document, so the writing can be read without Anabasis: rename the file to `.zip` and open it (pictures there are marked by their alt text).
+
+Documents are stored as HTML, notes as Markdown, and sources as CSL-JSON, the format Zotero and most citation tools use, so your work is never locked in. A locked project keeps its database sealed inside the package, and leaves out the Markdown copies and its title.
+
+Projects from Anabasis 2.x are a single `.json` file. They open as before. Use **Save project as…** to save one as `.anabasis` and get merging and sync folders. Once a project is saved as `.anabasis`, Anabasis 2.x can’t open it. The full format is in [docs/file-format.md](https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md).
+
+## Your copy of Anabasis
+
+### Staying on a version
+
+The hosted copy and the installed app update themselves: a new version arrives the next time you reload. To keep the one you have, tick **Stay on this version until I choose to update** in Settings → Starting and saving. Anabasis tells you when there’s a newer one, and updating is one click. The downloaded `anabasis.html` never changes unless you download a new one.
+
+### Is my copy official?
+
+**Help → About this copy** says where the copy you’re using comes from. **Check a file…** there takes any `anabasis.html` (one someone sent you, or one you downloaded), works out its fingerprint (SHA-256) on your computer and compares it with every release on GitHub. Only the list of releases is fetched; the file never leaves your computer. A file that matches no release isn’t one this project published.
 
 ## Your settings in another browser
 
@@ -144,6 +196,7 @@ Both offer to download a backup of the current project first, and that box is ti
 - **“My work is gone after I cleared my browser.”** Clearing site data removes the working copy. Open your last saved project file. If you used GitHub backup, open the latest backup from the GitHub dialog.
 - **“Saving downloads a new file every time.”** That’s how Firefox and Safari work. Use Chrome or Edge to save back to the same file, or keep the newest download.
 - **“Autosave stopped.”** After a browser restart, click **Resume autosave** in the top bar.
+- **“Anabasis asked before saving over my project file.”** The file in the folder changed, and it can’t be merged in: it may be a 2.x `.json` file or a copy locked again with a new key. Choose **Open that version** (a backup of yours is kept first), or keep yours and save over it.
 - **“I opened the hosted copy and my project isn’t there.”** Each address keeps its own working copy. Save the file where you were working and open it at the new address.
 
 ## Related pages
