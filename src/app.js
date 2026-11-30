@@ -493,7 +493,7 @@ async function loadProjectText(text, handle = null, name = '') {
   if (isLocked(data)) {
     const r = await unlockLoop(data, `Unlock “${(name || 'project').replace(/\.json$/i, '')}”`, 'This project file is locked with a password.', false);
     if (!r) return;
-    try { data = JSON.parse(r.text); newLock = r.lock; } catch (e) { toast('That file couldn’t be read.'); return; }
+    try { data = JSON.parse(r.text); newLock = r.lock; UNSEALED = r.crdt ? { crdt: r.crdt, o: r.o } : null; } catch (e) { toast('That file couldn’t be read.'); return; }
   }
   if (!data || (!Array.isArray(data.docs) && !Array.isArray(data.notes) && !Array.isArray(data.sources))) { toast('That doesn’t look like an Anabasis project.'); return; }
   let useLocal = false;
@@ -9451,13 +9451,14 @@ async function syncMergeIn(h, f) { // 'merged', 'same' or 'conflict'
   const u8 = new Uint8Array(await f.arrayBuffer());
   if (!PKG_EXT.test(h.name) || !isZip(u8)) return 'conflict';
   let pk; try { pk = await packageOpen(u8); } catch (e) { return 'conflict'; }
+  await pkUnseal(pk);
   if (mergeRefusal(pk, h.name)) return 'conflict';
   const had = dirtyFile, at = caretOffset(), st = mergeFromPackage(pk);
   syncSeen = { h, lastModified: f.lastModified, size: f.size };
   const n = st.docs + st.newDocs + st.notes + st.sources;
-  if (!n) return 'same';
+  if (!n) { mergeLock(pk); return 'same'; }
   const keepFocus = document.activeElement === editor;
-  openDoc(curDocId, true); renderAll(); caretRestore(at); setTimeout(() => { if (keepFocus) editor.focus({ preventScroll: true }); caretRestore(at); }, 60);
+  openDoc(curDocId, true); renderAll(); mergeLock(pk); caretRestore(at); setTimeout(() => { if (keepFocus) editor.focus({ preventScroll: true }); caretRestore(at); }, 60);
   if (had) markDirty(); else { dirtyFile = false; dirtySince = null; updateSaveState(); persistLocal(); } // your own unsaved edits still need writing; theirs are already in the file
   toast(`Merged changes made on another device: ${mergeSummary(st)[0]}${st.review ? ' Some paragraphs changed in both places are outlined.' : ''}`);
   return 'merged';
@@ -9465,7 +9466,7 @@ async function syncMergeIn(h, f) { // 'merged', 'same' or 'conflict'
 async function syncConflict(h, f) {
   if (syncHeld) return; syncHeld = true;
   const locked = /"encrypted"|project\.sealed/.test(await f.slice(0, 4096).text().catch(() => ''));
-  const go = await ask('The project file changed on another device', `“${h.name}” was saved somewhere else since this copy last saved it, and ${locked ? 'a locked project can’t be merged automatically yet' : 'this kind of file can’t be merged automatically'}. Open that version (a backup of this one is kept first), or keep this one and save over it.`, 'Open that version');
+  const go = await ask('The project file changed on another device', `“${h.name}” was saved somewhere else since this copy last saved it, and ${locked ? 'that copy is locked with a different key (it was locked again somewhere), so it can’t be merged automatically' : 'this kind of file can’t be merged automatically'}. Open that version (a backup of this one is kept first), or keep this one and save over it.`, 'Open that version');
   if (go) { await bkTake('before'); dirtyFile = false; await loadProjectFile(await h.getFile(), h); await syncNote(h); }
   else { syncSeen = { h, lastModified: f.lastModified, size: f.size }; markDirty(); }
   syncHeld = false;
@@ -9552,13 +9553,15 @@ async function unwrapKey(kek, w) { return new Uint8Array(await crypto.subtle.dec
 // a file sets the Argon2 cost of opening it: keep it within bounds, so a crafted file can't ask for gigabytes or hours
 const a2Of = w => { const m = +w.m, t = +w.t, p = +w.p; return m >= 8192 && m <= 1048576 && t >= 1 && t <= 10 && p >= 1 && p <= 4 ? { m, t, p } : null; };
 async function wrapPassword(pass, raw) { const salt = rnd(16); return wrapKey(await argon2(pass, salt), raw, { type: 'password', kdf: 'argon2id', m: A2.m, t: A2.t, p: A2.p, salt: bytesToB64(salt) }); }
-async function newLock(pass) { const raw = rnd(32); return { raw, key: await aesKey(raw), wraps: [await wrapPassword(pass, raw)] }; }
+async function newLock(pass) { const raw = rnd(32); return { raw, key: await aesKey(raw), wraps: [await wrapPassword(pass, raw)], keysAt: nowISO() }; }
+const keysChanged = () => { if (LOCK) LOCK.keysAt = nowISO(); }; // copies merging adopt the newer set of ways in (3.0)
+const keysAtOf = env => (typeof env.keysAt === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(env.keysAt) ? env.keysAt : '');
 async function lockFromRaw(raw, wraps) { return { raw, key: await aesKey(raw), wraps: wraps.map(w => Object.assign({}, w)) }; }
 const wrapsOf = env => (Array.isArray(env.keys) ? env.keys : []).filter(w => w && typeof w === 'object' && typeof w.iv === 'string' && typeof w.key === 'string').slice(0, 12);
 async function sealText(text, extra = {}) {
   const iv = rnd(12);
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, new TextEncoder().encode(text)));
-  return JSON.stringify(Object.assign({ app: 'Anabasis', encrypted: 1, v: 2, keys: LOCK.wraps, cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) }, extra));
+  return JSON.stringify(Object.assign({ app: 'Anabasis', encrypted: 1, v: 2, keys: LOCK.wraps, keysAt: LOCK.keysAt || '', cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) }, extra));
 }
 async function rawFromPassword(wraps, pass) {
   for (const w of wraps.filter(w => w.type === 'password' && w.kdf === 'argon2id')) {
@@ -9567,7 +9570,19 @@ async function rawFromPassword(wraps, pass) {
   }
   throw new Error('wrong password');
 }
-async function openWithRaw(env, raw) { const key = await aesKey(raw); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data)); return { text: new TextDecoder().decode(pt), lock: { raw, key, wraps: wrapsOf(env).map(w => Object.assign({}, w)) } }; }
+async function openWithRaw(env, raw) {
+  const key = await aesKey(raw), pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data)));
+  const lock = { raw, key, wraps: wrapsOf(env).map(w => Object.assign({}, w)), keysAt: keysAtOf(env) };
+  if (env.content === 'sqlite') { const r = await sqliteToProject(pt, true); return { text: JSON.stringify(r.o), lock, crdt: r.crdt.size ? r.crdt : null, o: r.o }; } // a locked package (3.0): the database, merge record and all
+  return { text: new TextDecoder().decode(pt), lock };
+}
+// a locked package's database, sealed with the project's key and read back before anything is written
+async function sealPackageDb(db) {
+  const iv = rnd(12), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, db));
+  const back = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, LOCK.key, ct));
+  if (back.length !== db.length || !sameBytes(back, db)) throw new Error('The locked copy didn’t read back correctly, so nothing was written. Try again; if it keeps happening, remove the lock and save.');
+  return JSON.stringify({ app: 'Anabasis', encrypted: 1, v: 2, keys: LOCK.wraps, keysAt: LOCK.keysAt || '', content: 'sqlite', cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) });
+}
 async function openSealed(env, pass) { // throws when the password doesn't open it
   if (Array.isArray(env.keys)) return openWithRaw(env, await rawFromPassword(wrapsOf(env), pass));
   // 2.x: the password's own key encrypts the project. Opened, it moves to a new project key next time it's saved.
@@ -9583,7 +9598,7 @@ function rkBytes(t) { const c = String(t).toUpperCase().replace(/[\s-]/g, ''); i
 async function addRecoveryKey() {
   const code = rnd(20), salt = rnd(16);
   const w = await wrapKey(await hkdf(code, salt, 'Anabasis recovery key'), LOCK.raw, { type: 'recovery', kdf: 'hkdf-sha256', salt: bytesToB64(salt), made: nowISO() });
-  LOCK.wraps = LOCK.wraps.filter(x => x.type !== 'recovery').concat(w); markDirty(); persistLocal();
+  LOCK.wraps = LOCK.wraps.filter(x => x.type !== 'recovery').concat(w); keysChanged(); markDirty(); persistLocal();
   return rkText(code);
 }
 async function rawFromRecovery(wraps, text) {
@@ -9608,7 +9623,7 @@ async function addPasskey() {
     if (!out) throw new Error('The passkey didn’t give Anabasis what it needs to unlock the project.');
   }
   const w = await wrapKey(await hkdf(new Uint8Array(out), salt, 'Anabasis passkey'), LOCK.raw, { type: 'passkey', id: b64u(new Uint8Array(cred.rawId)), prf: bytesToB64(salt), rp: location.hostname, label: `Passkey made ${fmtDay(new Date())}`, made: nowISO() });
-  LOCK.wraps = LOCK.wraps.concat(w); markDirty(); persistLocal(); return w;
+  LOCK.wraps = LOCK.wraps.concat(w); keysChanged(); markDirty(); persistLocal(); return w;
 }
 const passkeysFor = wraps => wraps.filter(w => w.type === 'passkey' && w.rp === location.hostname && typeof w.id === 'string' && typeof w.prf === 'string');
 async function rawFromPasskey(wraps) {
@@ -9713,7 +9728,7 @@ async function lockAfterOpen() {
 }
 async function lockSetPassword(title, msg) {
   const pass = await askPassword(title, msg, { confirm: true }); if (!pass || !LOCK) return false;
-  LOCK.wraps = LOCK.wraps.filter(w => w.type !== 'password').concat(await wrapPassword(pass, LOCK.raw));
+  LOCK.wraps = LOCK.wraps.filter(w => w.type !== 'password').concat(await wrapPassword(pass, LOCK.raw)); keysChanged();
   markDirty(); persistLocal(); toast('Password changed. Save the project to update the file.'); return true;
 }
 const sameBytes = (a, b) => a.length === b.length && a.reduce((d, x, i) => d | (x ^ b[i]), 0) === 0;
@@ -9747,7 +9762,7 @@ $('#lockWays').addEventListener('click', async e => {
   if (b.dataset.lk === 'pkdel') {
     const id = b.closest('[data-pk]').dataset.pk;
     if (!(await ask('Remove this passkey?', 'It won’t open copies saved from now on. Copies already saved still open with it; to shut it out of those too, remove the lock and lock the project again, which makes a new key.', 'Remove'))) return;
-    LOCK.wraps = LOCK.wraps.filter(w => !(w.type === 'passkey' && w.id === id)); markDirty(); persistLocal(); renderLockWays();
+    LOCK.wraps = LOCK.wraps.filter(w => !(w.type === 'passkey' && w.id === id)); keysChanged(); markDirty(); persistLocal(); renderLockWays();
   }
 });
 function showRecoveryKey(code) {
@@ -20313,8 +20328,10 @@ async function sqliteToProject(bytes, withCrdt = false) {
 async function projectPackage() {
   const ff = fflateReady(), enc = new TextEncoder(), files = {};
   const man = { app: 'Anabasis', package: PKG_VERSION, format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), locked: !!LOCK, files: {} };
-  if (LOCK) files['project.sealed.json'] = enc.encode(await projectFileText());
-  else {
+  if (LOCK) { // the same database as an unlocked package, merge record included, sealed with the project's key, so locked copies merge too (3.0)
+    const o = JSON.parse(projectJSON()); let crdt = null; try { crdt = crSyncAll(o); } catch (e) { console.warn('merge record not saved', e); }
+    files['project.sealed.json'] = enc.encode(await sealPackageDb(await projectToSqlite(o, crdt)));
+  } else {
     const o = JSON.parse(projectJSON());
     let crdt = null; try { crdt = crSyncAll(o); } catch (e) { console.warn('merge record not saved', e); }
     files['project.sqlite'] = await projectToSqlite(o, crdt);
@@ -20338,7 +20355,7 @@ async function packageOpen(u8) {
   const name = z['project.sealed.json'] ? 'project.sealed.json' : z['project.sqlite'] ? 'project.sqlite' : '';
   const exp = name && man.files[name];
   if (!exp || exp.sha256 !== await sha256Hex(z[name])) throw new Error('The project inside this package doesn’t match its checksum, so it may be damaged. Open a backup or an earlier copy.');
-  if (name === 'project.sealed.json') return { text: new TextDecoder().decode(z[name]), crdt: null, man };
+  if (name === 'project.sealed.json') { const text = new TextDecoder().decode(z[name]); let sealed = null; try { sealed = JSON.parse(text); } catch (e) {} return { text, crdt: null, man, sealed: isLocked(sealed) ? sealed : null }; }
   const r = await sqliteToProject(z[name], true);
   return { text: JSON.stringify(r.o), crdt: r.crdt.size ? r.crdt : null, man, o: r.o };
 }
@@ -20348,7 +20365,8 @@ async function loadProjectFile(f, handle = null) {
   if (!isZip(u8)) return loadProjectText(new TextDecoder().decode(u8), handle, f.name);
   let pk;
   try { pk = await packageOpen(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
-  const r = await loadProjectText(pk.text, handle, f.name);
+  UNSEALED = null; const r = await loadProjectText(pk.text, handle, f.name);
+  const un = pk.sealed && UNSEALED; UNSEALED = null; if (un) { pk.crdt = un.crdt; pk.o = un.o; }
   if (pk.crdt && pk.o && P.id === pk.o.id) { try { crAdopt(P.id, pk.crdt); } catch (e) { console.warn('merge record not read', e); } }
   if (handle && P && pk.o && P.id === pk.o.id) await syncNote(handle);
   return r;
@@ -20577,17 +20595,39 @@ async function mergeCopy(f) {
   const u8 = new Uint8Array(await f.arrayBuffer());
   if (!isZip(u8)) return fail('Only .anabasis files saved by Anabasis 3.0 can be merged this way. For a 2.x copy, use Take changes back.');
   let pk; try { pk = await packageOpen(u8); } catch (e) { return fail(e.message); }
+  await pkUnseal(pk, true);
   const why = mergeRefusal(pk, f.name); if (why) return fail(why);
   const st = mergeFromPackage(pk);
-  markDirty(); openDoc(curDocId, true); renderAll();
+  markDirty(); openDoc(curDocId, true); renderAll(); mergeLock(pk); // the lock after the merged text is on the page, so nothing stale is stored over it
   await ask('Copies merged', mergeSummary(st).join(' '), 'OK');
   return st;
 }
+let UNSEALED = null; // the merge record from a locked package, as it's opened
+// a locked copy of this project opens with this project's key (every copy shares it); merging by hand, it can ask for that copy's password
+async function pkUnseal(pk, askFor = false) {
+  if (!pk.sealed || pk.o) return pk;
+  let r = null;
+  if (LOCK) { try { r = await openWithRaw(pk.sealed, LOCK.raw); } catch (e) {} }
+  if (!r && askFor) { const u = await unlockLoop(pk.sealed, 'Unlock the copy to merge', 'This copy is locked with a different password or key. Enter its password, recovery key or passkey to merge it.', false); if (u && u.text) r = u; }
+  if (!r) return pk;
+  if (!r.o) { pk.old = true; return pk; } // a locked copy saved before locked copies could merge
+  return Object.assign(pk, { text: r.text, o: r.o, crdt: r.crdt, lock: r.lock });
+}
 function mergeRefusal(pk, name) {
-  if (!pk.o) return 'That copy is locked. Unlock it, save it, and merge again.';
+  if (pk.old) return 'That locked copy was saved before locked copies could merge. Open it, save it once, and merge again.';
+  if (!pk.o) return 'That copy is locked with a different key: it was locked again, or its lock was removed and added back. Open it with its password, save it, and merge again.';
   if (pk.o.id !== P.id) return `“${name}” is a different project, not a copy of “${P.title}”.`;
   if (!pk.crdt) return 'That copy has no merge record yet. Open it, save it once, and merge again.';
   return '';
+}
+/* the lock after a merge: a copy whose ways in changed more recently (a new password, recovery key or passkey) brings them;
+   a copy that was locked locks this one too, since locking is the safer of the two. Returns what changed, if anything. */
+function mergeLock(pk) {
+  const L = pk.lock; if (!L) return '';
+  if (!LOCK) { LOCK = L; document.body.classList.add('locked'); markDirty(); persistLocal(); ghStoreToken(); resealStored(null, LOCK.key); resealTexts(null, LOCK.key); toast('That copy was locked, so this one is locked now too, with the same password.'); return 'locked'; }
+  if (!sameBytes(L.raw, LOCK.raw) || !(L.keysAt > (LOCK.keysAt || ''))) return '';
+  LOCK.wraps = L.wraps.map(w => Object.assign({}, w)); LOCK.keysAt = L.keysAt; persistLocal(); // the file already holds them; this browser's copy takes them too
+  return 'keys';
 }
 function mergeSummary(st) {
   const lines = [`${st.docs} document${st.docs === 1 ? '' : 's'} merged${st.newDocs ? `, ${st.newDocs} new` : ''}; ${st.notes} note${st.notes === 1 ? '' : 's'} and ${st.sources} source${st.sources === 1 ? '' : 's'} brought in.`];

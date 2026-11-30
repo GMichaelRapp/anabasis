@@ -5,6 +5,7 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 ## [Unreleased]
 
 ### Added
+- **Locked projects merge.** A locked project in a synced folder now merges another device’s save by itself, as an unlocked one does, with no password to enter: every copy shares the project’s key. A new password, recovery key or passkey set on one device comes along with its save. Merging a copy by hand that was locked again with a new key asks for that copy’s password. An unlocked project that merges a locked copy becomes locked.
 - **Review copies for comments only.** Send for review now asks what your reviewer can do: comment and suggest changes, or comment only. A comments-only copy has just **Comment**, its review file holds only comments, and when it comes back only comments go in, even if the file was edited to carry changes. The project remembers which copies went out for comments only.
 - **Your settings in another browser.** Settings → This browser → Your settings: **Export settings** to a file, **Import settings** in another browser and choose which areas to bring in (writing, look and layout, reading and the prompter, starting and saving, research tools, GitHub backup), or **Reset** an area to how it started. They take effect at once; your work isn’t touched. The file never holds a project or your GitHub token.
 
