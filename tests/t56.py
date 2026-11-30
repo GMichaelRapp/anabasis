@@ -245,8 +245,9 @@ async def main():
         check('night inverts the PDF page', 'invert' in await pg.evaluate("getComputedStyle(document.querySelector('.rd-page canvas')).filter"))
         await pg.check('#rdViewPop [name=rdTheme][value=paper]'); await pg.keyboard.press('Escape')
         await pg.evaluate("goPage(2)"); await pg.wait_for_timeout(400)
-        try: await pg.wait_for_function("() => [...document.querySelectorAll('.rd-page[data-n=\"2\"] .textLayer span')].some(s => s.textContent.trim().length > 8)", timeout=15000)  # slower machines draw the text layer later
-        except Exception: pass
+        for _ in range(2):  # slower machines draw the text layer later; bring the page into view and wait again
+            try: await pg.wait_for_function("() => [...document.querySelectorAll('.rd-page[data-n=\"2\"] .textLayer span')].some(s => s.textContent.trim().length > 8)", timeout=15000); break
+            except Exception: await pg.evaluate("() => { const p = document.querySelector('.rd-page[data-n=\"2\"]'); if (p) p.scrollIntoView(); }")
         await pg.evaluate("""() => { const sp = [...document.querySelectorAll('.rd-page[data-n="2"] .textLayer span')].filter(s => s.textContent.trim().length > 8)[0]; const r = document.createRange(); r.selectNodeContents(sp); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }"""); await pg.wait_for_timeout(300)
         await pg.click('#rdSelBar [data-c=b]'); await pg.wait_for_timeout(400)
         try: await pg.wait_for_function("() => !!document.querySelector('.rd-page[data-n=\"2\"] .rd-hl.c-b')", timeout=5000)

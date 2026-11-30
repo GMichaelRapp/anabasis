@@ -1778,10 +1778,18 @@ const docWords = d => {
 function docsInPart(pid) { return P.docs.filter(d => (d.partId || '') === pid).sort((a, b) => a.order - b.order); }
 function binderOrder() { return ['', ...P.parts.map(x => x.id)].flatMap(docsInPart); }
 function renumber(pid) { docsInPart(pid).forEach((d, i) => d.order = i); }
+/* while a long book opens, chapters not yet counted show “…” and the list is drawn again once the browser is idle */
+let dwLater = false;
+function docWordsSoon(d) {
+  if (!refsHold || d.id === curDocId) return docWords(d);
+  const c = DOC_WORDS.get(d.id); if (c && c.h === (d.html || '')) return c.n;
+  if (!dwLater) { dwLater = true; setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(() => { dwLater = false; renderDocList(); }, { timeout: 3000 }) : (dwLater = false, renderDocList())), 60); }
+  return null;
+}
 function docLi(d, inPart) {
-  const w = docWords(d), tgt = d.target ? ` · ${Math.min(100, Math.round(w / d.target * 100))}% of ${d.target.toLocaleString()}` : '';
+  const w = docWordsSoon(d), tgt = d.target && w != null ? ` · ${Math.min(100, Math.round(w / d.target * 100))}% of ${d.target.toLocaleString()}` : '';
   return `<li data-id="${d.id}" draggable="true" class="doc ${inPart ? 'in-part' : ''} ${d.id === curDocId ? 'on' : ''}"><span class="act"><button data-a="up" title="Move up">↑</button><button data-a="down" title="Move down">↓</button><button data-a="move" title="Move to a part">⇥</button><button data-a="dup" title="Duplicate">⧉</button><button data-a="del" title="Delete" class="danger">✕</button></span>
-    <div class="t">${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role === 'front' ? 'front' : 'back'}</span>` : ''}${esc(d.title || 'Untitled')}</div><div class="meta">${d.status ? `<span class="st st-${d.status}">${esc(d.status)}</span>` : ''}${dueLabel(d)}<span>${w.toLocaleString()} words${tgt}</span><span>${relTime(d.modified)}</span></div></li>`;
+    <div class="t">${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role === 'front' ? 'front' : 'back'}</span>` : ''}${esc(d.title || 'Untitled')}</div><div class="meta">${d.status ? `<span class="st st-${d.status}">${esc(d.status)}</span>` : ''}${dueLabel(d)}<span>${w == null ? '…' : w.toLocaleString()} words${tgt}</span><span>${relTime(d.modified)}</span></div></li>`;
 }
 function renderDocList() {
   const q = $('#qDocs').value.toLowerCase().trim();
@@ -1790,9 +1798,9 @@ function renderDocList() {
   P.parts.forEach((pt, i) => {
     const docs = docsInPart(pt.id), shown = docs.filter(match);
     if (q && !shown.length) return;
-    const w = docs.reduce((n, d) => n + docWords(d), 0);
+    const ws = docs.map(docWordsSoon), w = ws.includes(null) ? null : ws.reduce((n, x) => n + x, 0);
     h += `<li class="part ${pt.collapsed && !q ? 'collapsed' : ''}" data-part="${pt.id}"><span class="act"><button data-pa="up" ${i ? '' : 'disabled'} title="Move part up">↑</button><button data-pa="down" ${i < P.parts.length - 1 ? '' : 'disabled'} title="Move part down">↓</button><button data-pa="ren" title="Rename">✎</button><button data-pa="del" class="danger" title="Remove part (keeps its documents)">✕</button></span>
-      <div class="t"><span class="caret">▾</span>${esc(pt.name)}</div><div class="meta"><span>${docs.length} doc${docs.length === 1 ? '' : 's'} · ${w.toLocaleString()} words</span></div></li>`;
+      <div class="t"><span class="caret">▾</span>${esc(pt.name)}</div><div class="meta"><span>${docs.length} doc${docs.length === 1 ? '' : 's'} · ${w == null ? '…' : w.toLocaleString()} words</span></div></li>`;
     if (!pt.collapsed || q) h += shown.map(d => docLi(d, true)).join('') || `<li class="part-empty" data-part-drop="${pt.id}">Drag documents here</li>`;
   });
   $('#docList').innerHTML = h || '<div class="empty">No documents match.</div>';
