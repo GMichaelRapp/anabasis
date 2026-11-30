@@ -49,6 +49,8 @@ async def main():
         # 3. space again
         await pg.evaluate("() => { idb.set = window.__idbSet; Storage.prototype.setItem = window.__lsSet; if (navigator.storage) Object.defineProperty(Object.getPrototypeOf(navigator.storage), 'estimate', { value: async () => ({ usage: 10e6, quota: 1000e6 }), configurable: true, writable: true }); }")
         await type_line('s6')
+        try: await pg.wait_for_function("() => autosaveOk", timeout=15000, polling=200)  # the next write, however slow the browser
+        except Exception: pass
         ok = await pg.evaluate("autosaveOk")
         rep.check('with room again, the working copy is kept again', ok, ok)
         # 4. cleared: the browser's storage for the site deleted while Anabasis is open

@@ -321,6 +321,12 @@ function sampleProject() {
 /* ---------------- persistence ----------------
    The project file (JSON) is the real copy. The browser keeps a working copy in IndexedDB
    (falls back to localStorage) so nothing is lost on a crash; reminders nudge you to save the file. */
+/* 3.0: is a dialog open? Asked at every key press, and a long chapter makes the whole page slow to search, so the
+   dialogs (a few dozen, a live list) are asked instead */
+const DLGS = document.getElementsByTagName('dialog');
+function dlgOpenFirst() { for (const d of DLGS) if (d.open) return d; return null; }
+const dlgOpenAny = () => !!dlgOpenFirst();
+function dlgOpenModal() { for (const d of DLGS) if (d.open) { try { if (d.matches(':modal')) return true; } catch (e) { return true; } } return false; }
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 const idb = (() => {
@@ -2967,7 +2973,7 @@ document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(e.shiftKey); }
   if (mod && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPDF(); }
-  const k = e.key.toLowerCase(), dlgOpen = !!document.querySelector('dialog[open]');
+  const k = e.key.toLowerCase(), dlgOpen = dlgOpenAny();
   if (mod && !e.shiftKey && !e.altKey && k === 'k') { e.preventDefault(); if (!dlgOpen) openPalette(); }
   if (mod && !e.shiftKey && !e.altKey && k === 'f') { e.preventDefault(); if (!dlgOpen) openFind(); }
   if (mod && e.shiftKey && k === 'f') { e.preventDefault(); if (!dlgOpen) toggleFocus(); }
@@ -4013,7 +4019,7 @@ $('#bdSel').addEventListener('click', async e => {
 });
 $('#bdSel').insertAdjacentHTML('afterbegin', `<span id="bdSelN"></span><span class="swatches">${CARD_COLORS.map(c => `<button class="sw ${c ? 'c-' + c : 'none'}" data-b="color" data-c="${c}" title="${c || 'No color'}"></button>`).join('')}</span>`);
 document.addEventListener('keydown', e => {
-  if (!boardOn || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (!boardOn || dlgOpenFirst() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); boardNotes().forEach(n => boardSel.add(n.id)); renderBoard(); }
   if (e.key === 'Escape' && boardSel.size) { boardSel.clear(); renderBoard(); }
 });
@@ -12489,7 +12495,7 @@ function wnCheck() {
   PREFS.seenVersion = APP_VERSION; savePrefs();
   if (FIRST_VISIT || vcmp(seen, APP_VERSION) >= 0 || !WHATS_NEW[APP_VERSION]) return;
   let tries = 0; // wait politely for the tour or any open dialog (an unlock prompt, say) to finish
-  const go = () => { if ((!$('#tour').classList.contains('hidden') || document.querySelector('dialog[open]')) && ++tries < 40) { setTimeout(go, 1500); return; } if (!document.querySelector('dialog[open]')) showWhatsNew(seen); };
+  const go = () => { if ((!$('#tour').classList.contains('hidden') || dlgOpenFirst()) && ++tries < 40) { setTimeout(go, 1500); return; } if (!dlgOpenFirst()) showWhatsNew(seen); };
   setTimeout(go, 700);
 }
 $('#wnOk').addEventListener('click', () => $('#wnDlg').close());
@@ -16931,7 +16937,7 @@ $('#spResize').addEventListener('pointerdown', e => {
 });
 $('#spResize').addEventListener('keydown', e => { if (!/^Arrow(Left|Right)$/.test(e.key)) return; e.preventDefault(); const sp = $('#split'), left = document.body.classList.contains('split-left'), d = (e.key === 'ArrowLeft') !== left ? 40 : -40; sp.style.width = Math.max(300, Math.min(innerWidth * .72, sp.offsetWidth + d)) + 'px'; PREFS.splitW = sp.offsetWidth; savePrefs(); spAria(); });
 document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey; if (document.querySelector('dialog[open]')) return;
+  const mod = e.metaKey || e.ctrlKey; if (dlgOpenFirst()) return;
   if (mod && (e.key === '\\' || e.code === 'Backslash')) { e.preventDefault(); if (e.shiftKey) { if (SPLIT.on) splitSwap(); } else splitToggle(); }
   if (e.key === 'F7' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openProofread(); return; }
   if (e.key === 'F6' && SPLIT.on && !POPOUT) { e.preventDefault(); if ($('#split').contains(document.activeElement)) editor.focus(); else splitFocus(); }
@@ -17581,7 +17587,7 @@ $('#btnPad').addEventListener('click', () => padOpen());
 $('#btnNoteTpl').addEventListener('click', openNoteTpls);
 $('#btnTrash').addEventListener('click', openTrash);
 document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey, dlgOpen = !!document.querySelector('dialog[open]');
+  const mod = e.metaKey || e.ctrlKey, dlgOpen = dlgOpenAny();
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyN') { e.preventDefault(); if (!dlgOpen) padOpen(); }
   if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); if (!dlgOpen) openSwitcher(); }
 });
@@ -18729,7 +18735,7 @@ $('#rdPage').addEventListener('change', () => { if ($('#ocrDlg').open && R.ocr) 
 
 /* ---------- wiring ---------- */
 document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey, dlgOpen = !!document.querySelector('dialog[open]:modal');
+  const mod = e.metaKey || e.ctrlKey, dlgOpen = dlgOpenModal();
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyO') { e.preventDefault(); if (!dlgOpen) { if ($('#spcDlg').open) $('#spcDlg').close(); else openChars(); } }
 });
 $('#panelBody').addEventListener('change', e => {
@@ -18878,7 +18884,7 @@ $('#markMenu').addEventListener('click', e => { if (e.target.closest('button')?.
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyJ') {
-    e.preventDefault(); if (document.querySelector('dialog[open]')) return;
+    e.preventDefault(); if (dlgOpenFirst()) return;
     const s = getSelection();
     if (s.rangeCount && !s.isCollapsed && editor.contains(s.anchorNode)) slushSelection(false); else openSlush();
   }
@@ -19283,7 +19289,7 @@ document.addEventListener('click', e => { if (popEl && popEl.classList.contains(
 $('#markMenu').addEventListener('click', e => { if (e.target.closest('button')?.dataset.m === 'edm') { $('#markMenu').classList.remove('open'); setTimeout(openEdmMenu, 0); } });
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); if (!document.querySelector('dialog[open]')) openEdmMenu(); }
+  if (mod && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); if (!dlgOpenFirst()) openEdmMenu(); }
 });
 COMMANDS.push(['Editing mark on the selection (copyeditor’s marks)', () => openEdmMenu()], ['Make every editing mark’s change', () => $('#emAll').click()]);
 { const g = KEYS.find(k => k[0] === 'Writing'); if (g) g[1].push(['⌘/Ctrl Alt M', 'Editing mark on the selection']); }
@@ -20144,7 +20150,7 @@ function installNudge() {
   const bar = $('#instBar');
   if (!bar || !installEvt || isStandalone() || PREFS.instNever || Date.now() < (+PREFS.instLater || 0)) return;
   if (FIRST_VISIT || (PREFS.useCount !== false && (+PREFS.useDays || 0) < 2)) return; // the second day you open it (or, with counting off, any later visit)
-  if (!$('#tour').classList.contains('hidden') || document.querySelector('dialog[open]')) { setTimeout(installNudge, 4000); return; }
+  if (!$('#tour').classList.contains('hidden') || dlgOpenFirst()) { setTimeout(installNudge, 4000); return; }
   bar.classList.remove('hidden');
 }
 $('#instBar').addEventListener('click', async e => {
@@ -20685,7 +20691,7 @@ function homeTools() { // drawn on every render, so while you arrange there's al
     : `<div class="hm-tools"><button class="small ghost" id="hmCustomize" aria-pressed="false">Arrange this page</button></div>`);
 }
 function homeArrangeEnd() { if (!document.body.classList.contains('hm-edit')) return; document.body.classList.remove('hm-edit'); renderHome(); setTimeout(() => $('#hmCustomize')?.focus(), 60); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('hm-edit') && homeOn && !document.querySelector('dialog[open]')) { e.preventDefault(); homeArrangeEnd(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('hm-edit') && homeOn && !dlgOpenFirst()) { e.preventDefault(); homeArrangeEnd(); } });
 function homeEditChrome(grid, L) {
   [...grid.children].forEach(c => {
     const k = c.dataset.card; if (!k || c.querySelector('.hm-ed')) return; const x = L.find(y => y.k === k);
@@ -20786,7 +20792,7 @@ function wsLeave(quiet) {
 $('#wsExit').addEventListener('click', () => wsLeave());
 $('#wsChange').addEventListener('click', () => openWorkspace());
 $('#wsSwap').addEventListener('click', () => { if (!WS.on || !WS.side) return; const o = Object.assign({}, PREFS.ws, { main: WS.side, side: WS.main, full: false }); PREFS.ws = Object.assign({}, PREFS.ws, { main: o.main, side: o.side }); savePrefs(); wsEnter(o); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && WS.on && !document.querySelector('dialog[open]') && !document.fullscreenElement && !e.target.closest('input,textarea,select,[contenteditable="true"]')) wsLeave(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && WS.on && !dlgOpenFirst() && !document.fullscreenElement && !e.target.closest('input,textarea,select,[contenteditable="true"]')) wsLeave(); });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && WS.on && PREFS.ws && PREFS.ws.full) { /* leaving full screen keeps the layout; the bar's Exit leaves it */ } });
 COMMANDS.push(['Workspace: any part full screen, with another beside it', () => openWorkspace()], ['Leave the workspace', () => wsLeave()]);
 
