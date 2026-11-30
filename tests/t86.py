@@ -199,7 +199,7 @@ async def main():
         await pg.wait_for_selector('#pwDlg[open]'); await pg.click('#pwPk'); await pg.wait_for_timeout(6000)
         m3 = await pg.text_content('#pwMsg'); still = await pg.evaluate("() => document.querySelector('#pwDlg').open")
         await pw_enter(pg, PW); await pg.wait_for_timeout(2000)
-        check('…a different authenticator doesn’t, and the password still does', still and ('cancelled' in m3 or 'didn’t' in m3) and 'Behind a passkey.' in await pg.evaluate("editor.textContent"), (still, m3))
+        check('…a different authenticator doesn’t, and the password still does', still and ('canceled' in m3 or 'didn’t' in m3) and 'Behind a passkey.' in await pg.evaluate("editor.textContent"), (still, m3))
         await ctx.close(); await b.close()
     srv.shutdown()
     check('no page errors', not errs, errs)
