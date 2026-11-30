@@ -141,7 +141,7 @@ function normalize(p) {
   if (p && Array.isArray(p.docs)) p.docs.forEach(x => { const q = x.meta && x.meta.paper; if (!q) return; if (typeof q !== 'object' || Array.isArray(q)) { delete x.meta.paper; return; }
     x.meta.paper = Object.fromEntries(PAPER_FIELDS.map(([k, , max]) => [k, asStr(q[k]).slice(0, max)])); });
   if (p && Array.isArray(p.notes)) p.notes = p.notes.filter(x => x && typeof x === 'object');
-  if (p && Array.isArray(p.sources)) p.sources = p.sources.filter(x => x && typeof x === 'object' && x.id).map(x => Object.assign(x, { csl: x.csl && typeof x.csl === 'object' ? x.csl : {} }));
+  if (p && Array.isArray(p.sources)) p.sources = p.sources.filter(x => x && typeof x === 'object' && x.id).map(x => Object.assign(x, { csl: cslTidy(x.csl) })); // 3.0: citation data checked like everything else
   if (p) p.title = asStr(p.title) || 'Untitled project';
   const d = blankProject();
   const out = Object.assign(d, p || {});
@@ -425,7 +425,17 @@ function netFetch(url, opt) {
   if (PREFS.offline) return Promise.reject(new Error('Anabasis is set to work offline (Settings), so it didn’t go online.'));
   return fetch(url, opt);
 }
+// 3.0: a locked project's content leaving it unsealed (a Word file, a PDF, a web page, a copy for someone) is asked about
+// once a session: the lock protects the project and its copies in this browser, not files you make from it
+let LOCK_OUT_OK = false;
+const sealedOut = (name, text, type) => type === 'application/x-anabasis' || / - recovery key\.txt$/.test(name) || (typeof text === 'string' && /^\s*\{[\s\S]{0,400}?"encrypted"\s*:\s*1\b/.test(text.slice(0, 500)));
+async function lockOutOk(what) {
+  if (!LOCK || LOCK_OUT_OK) return true;
+  const ok = await ask('This won’t be locked', `“${P.title || 'This project'}” is locked, but ${what} isn’t: anyone who has it can read it. Go ahead? You won’t be asked again until you close Anabasis or lock it again.`, 'Go ahead');
+  if (ok) LOCK_OUT_OK = true; return ok;
+}
 function download(name, text, type) {
+  if (LOCK && !LOCK_OUT_OK && !sealedOut(name, text, type)) { lockOutOk(`the file “${name}”`).then(ok => { if (ok) download(name, text, type); }); return; }
   if (type === 'text/html' && typeof text === 'string') text = pageCSP(text);
   const blob = text instanceof Blob ? text : new Blob([text], { type });
   const a = document.createElement('a');
@@ -506,7 +516,7 @@ async function loadProjectText(text, handle = null, name = '') {
   }
   let np; try { np = normalize(useLocal ? local.project : data); } catch (e) { console.error(e); toast('That project couldn’t be opened: ' + e.message); return; }
   P = np;
-  LOCK = newLock; document.body.classList.toggle('locked', !!LOCK); pendingHandle = null; autoFailed = false; ghUnsealToken(); setTimeout(lockAfterOpen, 0);
+  LOCK = newLock; LOCK_OUT_OK = false; document.body.classList.toggle('locked', !!LOCK); pendingHandle = null; autoFailed = false; ghUnsealToken(); setTimeout(lockAfterOpen, 0);
   fileHandle = handle; lastFileName = name || (handle && handle.name) || ''; lastFileSave = null;
   dirtyFile = useLocal; dirtySince = useLocal ? (local.dirtySince || Date.now()) : null;
   srcVersion++;
@@ -1908,8 +1918,31 @@ $('#sourceList').addEventListener('click', e => {
   if (e.target.closest('button')?.dataset.a === 'cite') { insertHTMLAtCursor(citeHTML([{ id: li.dataset.id }])); toast('Citation inserted. Click it to add a page number.'); return; }
   openSource(li.dataset.id);
 });
+// 3.0: citation data from anywhere (a file, a library, a lookup) made safe to keep: names are lists of names, dates are
+// dates, everything else is text or a number, nothing reaches an object's prototype, and nothing is enormous
+const CSL_BAD_KEY = /^(__proto__|constructor|prototype)$/;
+function cslTidy(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return { type: 'book' };
+  const o = {}, str = v => (typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : '').slice(0, 20000);
+  const name = n => { if (typeof n === 'string') return splitName(n); if (!n || typeof n !== 'object') return null; const r = {}; ['family', 'given', 'literal', 'suffix', 'dropping-particle', 'non-dropping-particle'].forEach(k => { const v = str(n[k]).slice(0, 300); if (v) r[k] = v; }); return r.family || r.literal || r.given ? r : null; };
+  const date = d => { if (typeof d === 'string' || typeof d === 'number') return parseDate(String(d)) || { literal: str(d) }; if (!d || typeof d !== 'object') return null; const r = {};
+    if (Array.isArray(d['date-parts'])) { const dp = d['date-parts'].filter(Array.isArray).slice(0, 2).map(x => x.slice(0, 3).map(v => (typeof v === 'number' ? v : parseInt(v, 10))).filter(v => isFinite(v))).filter(x => x.length); if (dp.length) r['date-parts'] = dp; }
+    ['literal', 'raw', 'season'].forEach(k => { const v = str(d[k]).slice(0, 200); if (v) r[k] = v; }); if (d.circa) r.circa = true; return Object.keys(r).length ? r : null; };
+  for (const k of Object.keys(c).slice(0, 200)) {
+    if (CSL_BAD_KEY.test(k) || k.length > 60) continue;
+    let v = c[k];
+    if (NAME_KEYS.includes(k)) { const L = (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+and\s+|;\s*/) : []).slice(0, 500).map(name).filter(Boolean); if (L.length) o[k] = L; continue; }
+    if (/^(issued|accessed|submitted|event-date|original-date|available-date)$/.test(k)) { const d = date(v); if (d) o[k] = d; continue; }
+    if (Array.isArray(v)) v = v.find(x => typeof x === 'string' || typeof x === 'number');
+    if (v && typeof v === 'object') continue;
+    if (typeof v === 'boolean') { o[k] = v; continue; }
+    const t = str(v); if (t) o[k] = t;
+  }
+  if (typeof o.type !== 'string' || !o.type) o.type = 'book';
+  return o;
+}
 function addSource(csl) {
-  const s = { id: uid('s'), csl: csl || { type: 'book', title: '' }, created: nowISO(), modified: nowISO() };
+  const s = { id: uid('s'), csl: csl ? cslTidy(csl) : { type: 'book', title: '' }, created: nowISO(), modified: nowISO() };
   P.sources.push(s); srcVersion++; renderSourceList(); markDirty(); return s;
 }
 $('#btnNewSource').addEventListener('click', () => { const s = addSource({ type: 'book', title: '' }); openSource(s.id, true); });
@@ -2049,7 +2082,7 @@ function renderSourcePanel(s) {
   setTimeout(() => { if (osOpen !== null && $('#osintBox')) $('#osintBox').open = osOpen; });
   const c = s.csl, type = c.type || 'book';
   const people = [];
-  NAME_KEYS.forEach(role => (c[role] || []).forEach(n => people.push({ role, ...n })));
+  NAME_KEYS.forEach(role => (Array.isArray(c[role]) ? c[role] : []).forEach(n => { if (n && typeof n === 'object') people.push({ role, ...n }); }));
   if (!people.length) people.push({ role: 'author', family: '', given: '' });
   const fieldsHTML = FIELDS.filter(f => fieldOn(f, type)).map(f => {
     const v = f.date ? fmtDate(c[f.k]) : (c[f.k] ?? '');
@@ -2072,6 +2105,9 @@ function renderSourcePanel(s) {
     ${osintSectionHTML(s)}
     <details><summary>Advanced: raw CSL-JSON (any CSL variable)</summary><textarea class="raw" id="rawCsl">${esc(JSON.stringify(c, null, 2))}</textarea><button id="applyRaw" style="margin-top:6px">Apply JSON</button></details>
     <div class="tip">Enter titles exactly as they should print. For an organization as author (RAND Corporation, U.S. Army), tick “Org”.</div>`;
+  // 3.0: values set on the fields themselves, so a title or DOI with tag-like text in it ("Why <script> tags matter") shows as typed
+  $$('#panelBody input[data-f]').forEach(inp => { const f = FIELDS.find(x => x.k === inp.dataset.f); if (!f) return; const v = String(f.date ? fmtDate(c[f.k]) : (c[f.k] ?? '')); if (inp.value !== v) inp.value = v; });
+  $$('#panelBody .prow').forEach((row, k) => { const p = people[k]; if (p) $$('input[data-p]', row).forEach(inp => { const v = String(p[inp.dataset.p] || ''); if (inp.value !== v) inp.value = v; }); });
   updateSourcePreview(s);
   updateOsintPreview(s);
 }
@@ -2179,7 +2215,7 @@ $('#panelFoot').addEventListener('click', async e => {
     if (a === 'photos') { openPhotos(s.id); return; }
     if (a === 'copycite') { openCopyCite(s.id); return; }
     if (a === 'precis') { openPrecis(s.id); return; }
-    if (a === 'savelib') { libAdd([s]).then(r => toast(r.added ? 'Saved to your library, with its notes. Add it to any project from Sources → My library.' : 'Updated in your library.')).catch(() => toast('This browser couldn’t save to the library.')); return; }
+    if (a === 'savelib') { libAdd([s]).then(r => r.cancelled || toast(r.added ? 'Saved to your library, with its notes. Add it to any project from Sources → My library.' : 'Updated in your library.')).catch(() => toast('This browser couldn’t save to the library.')); return; }
     if (a === 'cite') { insertHTMLAtCursor(citeHTML([{ id: s.id }])); toast('Citation inserted. Click it to add a page number.'); }
     if (a === 'note') { const n = newNote(); n.sourceId = s.id; n.kind = 'quote'; P.notes.unshift(n); renderNoteList(); openNote(n.id); switchTab('notes'); markDirty(); }
     if (a === 'del') {
@@ -2202,11 +2238,11 @@ $('#fileCsl').addEventListener('change', async e => {
     let j = JSON.parse(raw);
     if (j && !Array.isArray(j) && (j.app === 'OSINT Citation Generator' || (Array.isArray(j.sources) && j.sources.some(x => x && x.fields)))) { importOsintList(j); return; }
     if (!Array.isArray(j)) j = j.items || [j];
-    let n = 0; j.forEach(it => { if (it && typeof it === 'object') { P.sources.push({ id: uid('s'), csl: cleanCslImport(it), created: nowISO(), modified: nowISO() }); n++; } });
+    let n = 0; j.forEach(it => { if (it && typeof it === 'object' && !Array.isArray(it)) { P.sources.push({ id: uid('s'), csl: cleanCslImport(it), created: nowISO(), modified: nowISO() }); n++; } });
     srcVersion++; renderSourceList(); markDirty(); toast(`Imported ${n} source${n === 1 ? '' : 's'}`); switchTab('sources');
   } catch (err) { toast('Couldn’t read that file as CSL-JSON.'); }
 });
-function cleanCslImport(it) { const o = JSON.parse(JSON.stringify(it)); delete o.id; delete o['citation-key']; return o; }
+function cleanCslImport(it) { const o = cslTidy(it); delete o.id; delete o['citation-key']; return o; }
 
 /* ---------------- OSINT Style Guide (v1.5) ----------------
    Footnotes are built by the OSINT Citation Generator's own formatter (OSINT.build / OSINT.shortForms),
@@ -2686,6 +2722,7 @@ function exportStandaloneHTML(doc) {
   return `<!DOCTYPE html><html lang="${esc(docLang(doc))}"${langOf(docLang(doc)).rtl ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(doc.title)}</title><style>${css}</style></head><body><article class="${cs.cls}" style="${cs.style}">${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${refsHTML(x.out, true)}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
 }
 function exportPDF(doc = curDoc()) {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a PDF').then(ok => { if (ok) exportPDF(doc); }); return; }
   if (!doc) return;
   if (mathPending(doc)) { mathLoad().then(() => exportPDF(doc)); return; }
   if (doc.layout.pdfNotes !== 'end') { exportPagedPDF(doc); return; }
@@ -3017,7 +3054,7 @@ const COMMANDS = [
   ['Add a comment on the selection', () => addComment()], ['Templates: front & back matter', () => openTemplates()], ['Chronology from dated notes', () => chronologyDoc()],
   ['Annotated bibliography', () => annotatedBibliography()], ['Literature grid: sources against your questions and themes', () => openDesk('lit')], ['Draft a literature review from the literature grid', () => lgReview()], ['Codes: the codebook and every coded passage', () => openDesk('codes')], ['Code the selected passage', () => openCodePick()], ['Check sources for retractions and corrections (Crossref)', () => openRetractions()], ['Find duplicate sources', () => openDups()], ['Research guide: stages, checklists, methods, glossary', () => openGuide()], ['Checklist: before you submit', () => openGuide('checks')], ['Glossary of research terms', () => openGuide('terms')], ['Reading list: sources to read', () => { srcSTFilter = 'rd:toread'; switchTab('sources'); renderSourceList(); }], ['Archive photos: box and folder, transcription, notes', () => openPhotos()], ['Interview transcript → quote notes', () => openTranscript()], ['Timeline of dated notes', () => { PREFS.boardGroup = 'timeline'; savePrefs(); openBoard(); }],
   ['Read a PDF or ePub beside the draft', () => $('#btnReader').click()], ['Reading list: what you’re reading, with how far you’ve got', () => { showReader(true); if (!R.doc) rdEmpty(); rdSideOpen(true, 'lib'); }], ['Mark an index entry', () => openIndexMark()], ['Index terms & preview', () => openIndexManager()], ['Start fresh (blank project or erase everything)', () => openFresh()],
-  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ['Compact merge records: start them again from the text as it is now…', () => openCompact()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
+  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => r.cancelled || toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ['Compact merge records: start them again from the text as it is now…', () => openCompact()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
   ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['About this copy: is it official? Check a copy against the releases', () => openCopyInfo()], ['Share a usage summary (counts only, shown before sending)…', () => openUsage()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
@@ -3907,8 +3944,27 @@ function clipToCsl(c) {
   if (c.doi) o.DOI = String(c.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
   return o;
 }
+// 3.0: a clip arrives in the page's address, so any link can carry one. The bookmarklet this browser made carries this
+// browser's own key; a clip without it is shown first and added only if you say so, and nothing is looked up before then.
+function clipKey() { let k = lsGet('anabasis.clipKey'); if (!/^[0-9a-f]{32}$/.test(k || '')) { k = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('anabasis.clipKey', k); } catch (e) {} } return k; }
+function clipClean(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const str = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').trim().slice(0, n);
+  let url; try { url = new URL(str(c.url, 2000)); } catch (e) { return null; } if (!/^https?:$/.test(url.protocol)) return null;
+  const o = { url: url.href, k: str(c.k, 64) };
+  ['title', 'site', 'journal', 'type'].forEach(k => { const v = str(c[k], 500); if (v) o[k] = v; });
+  ['date', 'volume', 'issue', 'publisher', 'firstpage', 'lastpage', 'doi'].forEach(k => { const v = str(c[k], 200); if (v) o[k] = v; });
+  if (c.titleFromDoc === true) o.titleFromDoc = true;
+  o.authors = (Array.isArray(c.authors) ? c.authors : []).map(a => str(a, 120)).filter(Boolean).slice(0, 30);
+  const sel = str(c.sel, 20000); if (sel) o.sel = sel;
+  return o;
+}
 async function handleClip(c) {
-  if (!c || !c.url) return;
+  c = clipClean(c); if (!c) return;
+  if (c.k !== clipKey()) {
+    const host = new URL(c.url).hostname, what = c.sel ? `a quotation from “${c.title || host}”` : `the page “${c.title || host}”`;
+    if (!(await ask('Add this clip?', `A link asked Anabasis to add ${what} (${host}) to “${P.title || 'this project'}”. Add it only if you just clipped it yourself. (A clipper bookmark made in this browser since 3.0 doesn’t ask: Web clipper, in the Sources tab.)`, 'Add it'))) return;
+  }
   closeBoard();
   let s = P.sources.find(x => x.csl.URL && normUrlKey(x.csl.URL) === normUrlKey(c.url));
   const isNew = !s;
@@ -3933,7 +3989,7 @@ async function handleClip(c) {
 }
 /* the bookmarklet itself: runs on the page being clipped */
 function clipperSource() {
-  return `(function(){var A=${JSON.stringify(location.href.replace(/#.*$/, ''))};function M(n){return Array.prototype.slice.call(document.querySelectorAll('meta[name="'+n+'"],meta[property="'+n+'"]')).map(function(m){return m.content}).filter(Boolean)}var j={};try{var S=document.querySelectorAll('script[type="application/ld+json"]');for(var i=0;i<S.length;i++){var d=JSON.parse(S[i].textContent);d=[].concat(d['@graph']||d);for(var k=0;k<d.length;k++){var t=[].concat(d[k]['@type']).join(' ');if(/Article|Posting|Report|Book|WebPage/.test(t)&&!j['@type']){j=d[k]}}}}catch(e){}function N(v){return[].concat(v||[]).map(function(x){return typeof x=='string'?x:x&&x.name}).filter(Boolean)}var au=M('citation_author');if(!au.length)au=N(j.author);if(!au.length)au=M('author').concat(M('parsely-author'),M('sailthru.author'),M('dc.creator'),M('DC.creator'));var cn=document.querySelector('link[rel=canonical]');var tt=M('citation_title')[0]||M('og:title')[0]||j.headline||'';var c={v:1,url:(cn&&cn.href)||location.href,title:tt||document.title,titleFromDoc:!tt,site:M('og:site_name')[0]||(j.publisher&&j.publisher.name)||location.hostname.replace(/^www\\./,''),journal:M('citation_journal_title')[0]||'',authors:au,date:M('citation_publication_date')[0]||M('citation_date')[0]||M('article:published_time')[0]||j.datePublished||M('date')[0]||M('dc.date')[0]||M('DC.date.issued')[0]||'',volume:M('citation_volume')[0]||'',issue:M('citation_issue')[0]||'',firstpage:M('citation_firstpage')[0]||'',lastpage:M('citation_lastpage')[0]||'',doi:M('citation_doi')[0]||M('dc.identifier')[0]&&/^10\\./.test(M('dc.identifier')[0])&&M('dc.identifier')[0]||'',publisher:M('citation_publisher')[0]||'',type:[].concat(j['@type']||'').join(' '),sel:String(window.getSelection()).trim().slice(0,12000)};window.open(A+'#clip='+encodeURIComponent(JSON.stringify(c)),'commonplace')})()`;
+  return `(function(){var A=${JSON.stringify(location.href.replace(/#.*$/, ''))};function M(n){return Array.prototype.slice.call(document.querySelectorAll('meta[name="'+n+'"],meta[property="'+n+'"]')).map(function(m){return m.content}).filter(Boolean)}var j={};try{var S=document.querySelectorAll('script[type="application/ld+json"]');for(var i=0;i<S.length;i++){var d=JSON.parse(S[i].textContent);d=[].concat(d['@graph']||d);for(var k=0;k<d.length;k++){var t=[].concat(d[k]['@type']).join(' ');if(/Article|Posting|Report|Book|WebPage/.test(t)&&!j['@type']){j=d[k]}}}}catch(e){}function N(v){return[].concat(v||[]).map(function(x){return typeof x=='string'?x:x&&x.name}).filter(Boolean)}var au=M('citation_author');if(!au.length)au=N(j.author);if(!au.length)au=M('author').concat(M('parsely-author'),M('sailthru.author'),M('dc.creator'),M('DC.creator'));var cn=document.querySelector('link[rel=canonical]');var tt=M('citation_title')[0]||M('og:title')[0]||j.headline||'';var c={v:1,k:${JSON.stringify(clipKey())},url:(cn&&cn.href)||location.href,title:tt||document.title,titleFromDoc:!tt,site:M('og:site_name')[0]||(j.publisher&&j.publisher.name)||location.hostname.replace(/^www\\./,''),journal:M('citation_journal_title')[0]||'',authors:au,date:M('citation_publication_date')[0]||M('citation_date')[0]||M('article:published_time')[0]||j.datePublished||M('date')[0]||M('dc.date')[0]||M('DC.date.issued')[0]||'',volume:M('citation_volume')[0]||'',issue:M('citation_issue')[0]||'',firstpage:M('citation_firstpage')[0]||'',lastpage:M('citation_lastpage')[0]||'',doi:M('citation_doi')[0]||M('dc.identifier')[0]&&/^10\\./.test(M('dc.identifier')[0])&&M('dc.identifier')[0]||'',publisher:M('citation_publisher')[0]||'',type:[].concat(j['@type']||'').join(' '),sel:String(window.getSelection()).trim().slice(0,12000)};window.open(A+'#clip='+encodeURIComponent(JSON.stringify(c)),'commonplace')})()`;
 }
 function openClipper() {
   const href = 'javascript:' + encodeURIComponent(clipperSource());
@@ -4034,6 +4090,7 @@ function srcdocScripts(html, frame) {
   return TT_FRAME ? TT_FRAME.createHTML(out) : out;
 }
 function exportPagedPDF(doc, opt = {}) {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a PDF').then(ok => { if (ok) exportPagedPDF(doc, opt); }); return; }
   if (mathPending(doc)) { mathLoad().then(() => exportPagedPDF(doc, opt)); return; }
   const x = buildExport(doc, 'paged'), cs = docClassAndStyle(doc);
   const lib = document.getElementById('lib-paged').textContent;
@@ -4067,7 +4124,7 @@ async function importDocx(file) {
   let mk = { comments: {}, changes: 0 };
   try { mk = await docxMarkChanges(await file.arrayBuffer()); r = await mammoth.convertToHtml({ arrayBuffer: mk.buf }); }
   catch (e) { toast('Couldn’t read that Word file: ' + e.message); return; }
-  const tmp = document.createElement('div'); tmp.innerHTML = r.value;
+  const tmp = new DOMParser().parseFromString('<body>' + r.value + '</body>', 'text/html').body; // 3.0: a Word file's HTML is read in an inert document until it's cleaned
   const notes = {};
   $$('li[id^="footnote-"],li[id^="endnote-"]', tmp).forEach(li => {
     $$('a[href^="#footnote-ref-"],a[href^="#endnote-ref-"]', li).forEach(a => a.remove());
@@ -4559,7 +4616,7 @@ function parseBibTeX(text) {
 function importBibRis(text, name) {
   const items = /^\s*TY  - /m.test(text) ? parseRIS(text) : parseBibTeX(text);
   if (!items.length) { toast('No references found in that file.'); return; }
-  items.forEach(o => P.sources.push({ id: uid('s'), csl: o, created: nowISO(), modified: nowISO() }));
+  items.forEach(o => P.sources.push({ id: uid('s'), csl: cslTidy(o), created: nowISO(), modified: nowISO() }));
   srcVersion++; renderSourceList(); markDirty(); switchTab('sources');
   toast(`Imported ${items.length} reference${items.length > 1 ? 's' : ''} from ${name}. Check titles and names; database exports vary.`);
 }
@@ -5430,7 +5487,7 @@ async function openVal(val, key = lockKey()) {
   } catch (e) { return null; } // another project's key, or damaged
 }
 async function resealStored(oldKey, newKey) { // when a project is locked, its password changes, or the lock comes off
-  const keys = []; (P ? P.sources : []).forEach(s => { keys.push('pdf:' + s.id); (s.photos || []).forEach(f => keys.push('photo:' + f.id, 'phth:' + f.id)); });
+  const keys = []; (P ? P.sources : []).forEach(s => { keys.push('pdf:' + s.id, 'ftx:' + s.id); (s.photos || []).forEach(f => keys.push('photo:' + f.id, 'phth:' + f.id)); });
   for (const k of keys) {
     try {
       const raw = await idbReq('readonly', st => st.get(k)); if (raw == null) continue;
@@ -8616,7 +8673,10 @@ $('#pmBody').addEventListener('click', e => {
   const fig = $$('figure:not(.av)', editor).filter(f => f.querySelector(':scope > figcaption'))[+i] || $$('figure:not(.av)', editor)[+i];
   if (fig) { fig.scrollIntoView({ block: 'center' }); openCredit(fig); }
 });
-const csvCell = v => /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+// 3.0: a spreadsheet runs a cell that starts with = + - or @ as a formula (=HYPERLINK, =cmd|…), so text that starts that way
+// gets an apostrophe first; plain numbers such as -5 or +3.2% are left alone
+const csvSafe = v => { const t = String(v ?? ''); return /^[=+\-@\t\r]/.test(t) && !/^[+-]?\d[\d,]*(\.\d+)?(e[+-]?\d+)?%?$/i.test(t) ? "'" + t : t; };
+const csvCell = v => { const t = csvSafe(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 $('#pmCsv').addEventListener('click', () => {
   const rows = permRows(), q = auditData('all').list.filter(r => r.quoted > 0);
   const csv = [['Document', 'Item', 'Caption', 'Credit line', 'Status', 'Rights holder / whom to ask', 'Notes'], ...rows.map(r => [r.doc, r.label, r.caption, r.credit, r.status, r.holder, r.note]),
@@ -8649,7 +8709,7 @@ async function crossrefNotices(doi) {
   if (!r.ok) throw new Error('Crossref answered ' + r.status + '.');
   const m = ((await r.json()) || {}).message || {};
   const ups = Array.isArray(m['updated-by']) ? m['updated-by'] : [];
-  const notices = ups.map(u => ({ type: String(u.type || '').toLowerCase().replace(/[\s-]+/g, '_'), doi: String(u.DOI || ''), date: u.updated && u.updated['date-parts'] ? u.updated['date-parts'][0].join('-') : '', label: String(u.label || '') })).filter(x => x.type);
+  const notices = ups.map(u => ({ type: String(u.type || '').toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, '').slice(0, 40), doi: /^10\.\d{4,9}\/[^\s"<>]{1,200}$/.test(String(u.DOI || '')) ? String(u.DOI) : '', date: u.updated && u.updated['date-parts'] ? u.updated['date-parts'][0].join('-') : '', label: String(u.label || '') })).filter(x => x.type);
   // a work that is itself a retraction notice
   if (String(m.type || '') === 'retraction' || /^retract/i.test(String((m.title || [])[0] || ''))) notices.push({ type: 'notice', doi, date: '', label: 'This DOI is a notice, not the work itself' });
   return { notices };
@@ -8783,7 +8843,9 @@ async function waybackLookup(url) {
   if (!r.ok) throw new Error('The Internet Archive answered ' + r.status + '.');
   const j = await r.json(), c = j && j.archived_snapshots && j.archived_snapshots.closest;
   if (!c || !c.available || !WB_OK.test(String(c.url || ''))) return null;
-  return { url: String(c.url).replace(/^http:/, 'https:'), ts: String(c.timestamp || '').replace(/\D/g, '').slice(0, 14), st: String(c.status || '').replace(/\D/g, '').slice(0, 3) };
+  let href = ''; try { href = new URL(String(c.url).replace(/^http:/, 'https:')).href; } catch (e) { return null; } // 3.0: the archive's answer, rebuilt as a proper address
+  if (!WB_OK.test(href)) return null;
+  return { url: href, ts: String(c.timestamp || '').replace(/\D/g, '').slice(0, 14), st: String(c.status || '').replace(/\D/g, '').slice(0, 3) };
 }
 const wbDate = ts => ts && ts.length >= 8 ? fmtDate({ 'date-parts': [[+ts.slice(0, 4), +ts.slice(4, 6), +ts.slice(6, 8)]] }) : '';
 const webSources = () => P.sources.filter(s => /^https?:\/\//i.test(s.csl.URL || ''));
@@ -10022,7 +10084,7 @@ async function openLockSettings() {
   if (LOCK) { $('#lockIdle').value = String(idleMins()); renderLockWays(); $('#lockDlg').showModal(); return; }
   const pass = await askPassword('Lock this project', 'Anyone opening the project file, or this browser’s working copy, will need the password.', { confirm: true });
   if (!pass) return;
-  toast('Locking…'); LOCK = await newLock(pass);
+  toast('Locking…'); LOCK = await newLock(pass); LOCK_OUT_OK = false;
   document.body.classList.add('locked'); markDirty(); await persistLocal(); ghStoreToken(); await resealStored(null, LOCK.key); await resealTexts(null, LOCK.key);
   if (fileHandle && PREFS.fileAutosave) fileAutosave();
   toast('Locked. Save the project now so the file on disk is locked too. In Lock settings you can make a recovery key in case you forget the password.');
@@ -10068,6 +10130,7 @@ async function lockMatches(how, pass) { // the same project key? (compared here;
   return sameBytes(await unlockWith(LOCK.wraps, how, pass), LOCK.raw);
 }
 async function idleLockNow(why) {
+  LOCK_OUT_OK = false; // hidden and shown again: ask again before anything leaves unsealed
   if (!LOCK || idleLocked) return; idleLocked = true;
   try { if (curDocId) syncEditor(); await persistLocal(); } catch (e) {}
   $$('dialog[open]').forEach(d => { if (d.id !== 'pwDlg') d.close(); });
@@ -14089,7 +14152,7 @@ function gridFromText(text) {
   return { cols: head, rows: g.body.map(r => head.map((_, i) => r[i] == null ? '' : String(r[i]))) };
 }
 function newDataset(name, grid, extra) { const d = Object.assign({ id: uid('ds'), name: name || 'Data', cols: grid.cols, rows: grid.rows, sourceId: '', note: '', created: nowISO(), modified: nowISO() }, extra); (P.datasets = P.datasets || []).push(d); markDirty(); return d; }
-function datasetCSV(ds) { const q = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v); return [ds.cols, ...ds.rows].map(r => r.map(q).join(',')).join('\n'); }
+function datasetCSV(ds) { const q = v => { const t = csvSafe(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }; return [ds.cols, ...ds.rows].map(r => r.map(q).join(',')).join('\n'); }
 function importDataset(replace) {
   return new Promise(res => {
     const d = $('#dsImpDlg'), tbls = tablesAsText();
@@ -14657,7 +14720,7 @@ td.n{width:28px;color:#555}td.st{width:110px;font:12px system-ui,sans-serif}td.c
   download(fileSafe(P.title) + ' - fact-check sheet.html', html, 'text/html');
 }
 function claimsCSV() {
-  const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const q = v => `"${csvSafe(v == null ? '' : v).replace(/"/g, '""')}"`;
   const lines = [['Claim', 'Document', 'Status', 'Sources', 'Ratings', 'Issues', 'Note', 'Checked'].map(q).join(',')].concat(claimRows().map(x => [x.p.text, (rmDoc(x.p.docId) || {}).title || '', CL_ST[x.c.status].label, x.p.cites.map(id => citeFull(id)).join(' | '), x.p.cites.map(srcRating).join(' | '), x.iss.join('; '), x.c.note || '', x.c.status === 'ok' ? [x.c.checkedBy, (x.c.checkedAt || '').slice(0, 10)].filter(Boolean).join(', ') : ''].map(q).join(',')));
   download(fileSafe(P.title) + ' - claims.csv', '\ufeff' + lines.join('\r\n'), 'text/csv');
 }
@@ -14769,7 +14832,7 @@ function lgReview() {
   closeDesk(); toast(`Literature review drafted from ${rows.length} ${rows.length === 1 ? 'source' : 'sources'}.`);
 }
 function lgCsv() {
-  const { g, rows, cell } = lgTable(), q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const { g, rows, cell } = lgTable(), q = v => '"' + csvSafe(v).replace(/"/g, '""') + '"';
   const out = [['Source', 'Title', ...g.cols.map(c => c.name)].map(q).join(',')].concat(rows.map(s => [srcShort(s), sourceLabel(s).title, ...g.cols.map(c => cell(s, c))].map(q).join(',')));
   download('literature-grid.csv', '\ufeff' + out.join('\r\n'), 'text/csv');
 }
@@ -14856,7 +14919,7 @@ function cdExportBook() {
   download('codebook.md', md, 'text/markdown');
 }
 function cdExportCsv() {
-  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const q = v => '"' + csvSafe(v).replace(/"/g, '""') + '"';
   const rows = cdItems().map(x => [cdById(x.code)?.name || '', x.kind === 'note' ? 'Note' : 'Document passage', x.where, x.text].map(q).join(','));
   download('coded-excerpts.csv', '\ufeff' + [['Code', 'Kind', 'Where', 'Excerpt'].map(q).join(','), ...rows].join('\r\n'), 'text/csv');
 }
@@ -15454,7 +15517,7 @@ function jWire(sec) {
   }
 }
 function searchesCSV() {
-  const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const q = v => `"${csvSafe(v == null ? '' : v).replace(/"/g, '""')}"`;
   const rows = [['Date', 'Where', 'Terms', 'Filters', 'Results', 'Kept', 'Notes']].concat(jr().searches.slice().sort((a, b) => a.date.localeCompare(b.date)).map(s => [s.date, s.where, s.terms, s.filters, s.results, s.kept, s.notes]));
   download(fileSafe(P.title) + ' - search log.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -17772,7 +17835,7 @@ function trGlossaryDoc() {
   const d = newDoc('Glossary', h); d.role = 'back'; d.style = curDoc()?.style || DEFAULT_STYLE; addDoc(d); renderDocList(); closeDesk(); toast('Glossary added as back matter.');
 }
 function trCsv() {
-  const T = trj(), sys = T.system || tlFor(T.from), q = v => `"${String(v || '').replace(/"/g, '""')}"`;
+  const T = trj(), sys = T.system || tlFor(T.from), q = v => `"${csvSafe(v || '').replace(/"/g, '""')}"`;
   const rows = [['term', 'language', 'transliteration', 'rendering', 'avoid', 'why'], ...T.glossary.map(g => [g.term, g.lang || T.from, sys ? transliterate(g.term, sys) : '', g.render, g.avoid.join('; '), g.note])];
   download(fileSafe(P.title || 'Anabasis') + ' - translation glossary.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -17976,7 +18039,7 @@ function twDoc(w, mode) {
   toast(left && mode === 'trans' ? `Document made. ${left} untranslated ${left === 1 ? 'segment is' : 'segments are'} highlighted in it.` : 'Document made.');
 }
 function twCsv(w) {
-  const q = v => `"${String(v || '').replace(/"/g, '""')}"`;
+  const q = v => `"${csvSafe(v || '').replace(/"/g, '""')}"`;
   const rows = [['segment', 'original', 'translation', 'status'], ...w.segs.map((s, i) => [i + 1, s.o, s.t, TW_ST[s.st]])];
   download(fileSafe(w.title || 'translation') + '.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -17987,9 +18050,9 @@ $('#deskBody').addEventListener('click', twClick);
    PDF text is read once with the reader's own pdf.js and kept in this browser (IndexedDB, 'ftx:' + source id),
    beside the PDF itself; it's re-read when the PDF changes. Nothing leaves the computer. */
 const FTX = {};
-const ftxStore = {
-  get: id => idbReq('readonly', st => st.get('ftx:' + id)),
-  set: (id, v) => idbReq('readwrite', st => st.put(v, 'ftx:' + id)),
+const ftxStore = { // 3.0: sealed with the project's key when it's locked, like the PDFs the text comes from
+  get: id => idbReq('readonly', st => st.get('ftx:' + id)).then(v => openVal(v)),
+  set: async (id, v) => { const x = await sealVal(v); return idbReq('readwrite', st => st.put(x, 'ftx:' + id)); },
 };
 async function ftxIndex(onProgress) {
   let keys = []; try { keys = (await pdfStore.keys() || []).map(String).filter(k => k.startsWith('pdf:')).map(k => k.slice(4)); } catch (e) { return { n: 0, scanned: [] }; }
@@ -18100,6 +18163,7 @@ function libItemFrom(s) {
 }
 /* save one source, or all of them; a source already on the shelf is updated, keeping notes from other projects */
 async function libAdd(sources) {
+  if (LOCK && !(await lockOutOk('your library (shared by every project in this browser)'))) return { added: 0, updated: 0, cancelled: true };
   await libLoad(); let added = 0, updated = 0;
   sources.forEach(s => {
     const it = libItemFrom(s), have = LIB.items.find(x => x.key === it.key);
@@ -18116,7 +18180,7 @@ function libIntoProject(items, withNotes) {
   const have = new Map(P.sources.map(s => [libKey(s), s])); let added = 0, skipped = 0, notes = 0;
   items.forEach(it => {
     if (have.has(it.key)) { skipped++; return; }
-    const s = Object.assign({ id: uid('s'), csl: JSON.parse(JSON.stringify(it.csl)), created: nowISO(), modified: nowISO() }, it.osint ? { osint: JSON.parse(JSON.stringify(it.osint)) } : {}, it.stype ? { stype: it.stype } : {}, it.annotation ? { annotation: it.annotation } : {});
+    const s = Object.assign({ id: uid('s'), csl: cslTidy(it.csl), created: nowISO(), modified: nowISO() }, it.osint ? { osint: JSON.parse(JSON.stringify(it.osint)) } : {}, it.stype ? { stype: it.stype } : {}, it.annotation ? { annotation: it.annotation } : {});
     P.sources.push(s); have.set(it.key, s); added++;
     if (withNotes) it.notes.forEach(n => { P.notes.push(Object.assign(newNote(), JSON.parse(JSON.stringify(n)), { sourceId: s.id, tags: Array.isArray(n.tags) ? [...n.tags] : [] })); notes++; });
   });
@@ -18154,7 +18218,7 @@ $('#libList').addEventListener('click', async e => {
   }
 });
 $('#libAddSel').addEventListener('click', () => { const items = LIB.items.filter(x => libSel.has(x.lid)); const r = libIntoProject(items, $('#libNotes').checked); libSel.clear(); libRender(); toast(`${r.added} added to this project${r.notes ? `, with ${r.notes} ${r.notes === 1 ? 'note' : 'notes'}` : ''}${r.skipped ? `; ${r.skipped} already here` : ''}.`); });
-$('#libSaveAll').addEventListener('click', async () => { if (!P.sources.length) { toast('This project has no sources yet.'); return; } const r = await libAdd(P.sources); libRender(); toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`); });
+$('#libSaveAll').addEventListener('click', async () => { if (!P.sources.length) { toast('This project has no sources yet.'); return; } const r = await libAdd(P.sources); if (r.cancelled) return; libRender(); toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`); });
 $('#libExport').addEventListener('click', async () => { await libLoad(); download('Anabasis library ' + todayKey() + '.json', JSON.stringify({ app: 'Anabasis library', version: 1, saved: nowISO(), items: LIB.items }, null, 1), 'application/json'); });
 $('#libImport').addEventListener('click', () => $('#libFile').click());
 $('#libFile').addEventListener('change', async e => {
@@ -18219,7 +18283,7 @@ $('#subList').addEventListener('click', e => {
   const [gone] = S.splice(i, 1); markDirty(); subsRender(); toast('Deleted.', { label: 'Undo', fn: () => { S.splice(i, 0, gone); markDirty(); if ($('#subDlg').open) subsRender(); } });
 });
 $('#subCsv').addEventListener('click', () => {
-  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, title = id => (P.docs.find(d => d.id === id) || {}).title || '';
+  const q = v => `"${csvSafe(v ?? '').replace(/"/g, '""')}"`, title = id => (P.docs.find(d => d.id === id) || {}).title || '';
   const rows = [['piece', 'outlet', 'editor', 'kind', 'sent', 'status', 'follow up', 'fee', 'notes'], ...subsOf().map(x => [title(x.docId), x.outlet, x.editor, x.kind, x.sent, SUB_NAME[x.status], x.followUp, x.fee, x.notes])];
   download(fileSafe(P.title || 'Anabasis') + ' - submissions.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 });
@@ -19064,7 +19128,7 @@ function deskRevision() {
   const flag = (v, hi) => v >= hi ? ' class="rv-hi"' : '';
   const sel = rows.find(r => r.d.id === deskSel);
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => { closeDesk(); openDoc(deskSel); setTimeout(() => toggleLens(true), 200); })}" ${sel ? '' : 'disabled'}>Open with the lens</button><button data-j="${DJ(() => {
-    const q = v => `"${String(v).replace(/"/g, '""')}"`;
+    const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
     download(fileSafe(P.title) + ' - revision.csv', '﻿' + [['Document', 'Words', 'Words a sentence', 'Variety', 'Long sentences', 'Passive per 1,000', 'Hedges per 1,000', 'Clichés', 'Adverbs per 1,000', 'Buried verbs', 'Grade level', 'Checklist'].map(q).join(','), ...rows.map(({ d, s, done }) => [d.title || 'Untitled', s.words, s.mean.toFixed(1), s.sd.toFixed(1), s.N.long, per(s.N.passive, s.words), per(s.N.hedge, s.words), s.N.cliche, per(s.N.adverb, s.words), s.N.nominal, s.grade.toFixed(1), `${done}/${REV_CHECKS.length}`].map(q).join(','))].join('\r\n'), 'text/csv');
   })}">CSV</button>`;
   const table = rows.length ? `<div class="rev-scroll"><table class="cl-table rev-table"><thead><tr><th scope="col">Document</th><th scope="col">Words</th><th scope="col" title="Average words a sentence, and how much they vary">Sentences</th><th scope="col">Long</th><th scope="col" title="Per 1,000 words">Passive</th><th scope="col" title="Per 1,000 words">Hedges</th><th scope="col">Clichés</th><th scope="col" title="Per 1,000 words">Adverbs</th><th scope="col" title="“The implementation of…”">Buried verbs</th><th scope="col" title="Flesch–Kincaid">Grade</th><th scope="col">Checklist</th></tr></thead><tbody>${rows.map(({ d, s, done }) => `<tr class="${d.id === deskSel ? 'on' : ''}" data-j="${DJ(() => { deskSel = d.id; renderDesk(); })}"><th scope="row">${esc(d.title || 'Untitled')}</th><td>${s.words.toLocaleString()}</td><td${flag(s.sd < 4 && s.sents > 8 ? 9 : 0, 9)}>${s.mean.toFixed(0)} <span class="muted">± ${s.sd.toFixed(0)}</span></td><td${flag(s.sents ? s.N.long / s.sents : 0, 0.15)}>${s.N.long}</td><td${flag(+per(s.N.passive, s.words), 8)}>${per(s.N.passive, s.words)}</td><td${flag(+per(s.N.hedge, s.words), 10)}>${per(s.N.hedge, s.words)}</td><td${flag(s.N.cliche, 3)}>${s.N.cliche}</td><td${flag(+per(s.N.adverb, s.words), 12)}>${per(s.N.adverb, s.words)}</td><td${flag(s.N.nominal, 5)}>${s.N.nominal}</td><td>${s.grade.toFixed(1)}</td><td><span class="rev-bar"><i style="width:${Math.round(done / REV_CHECKS.length * 100)}%"></i></span> ${done}/${REV_CHECKS.length}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No documents to revise yet.</p>';
@@ -19184,6 +19248,7 @@ const BOOK_FOLIO_JS = `function bkRoman(n){var r='',v=[[1000,'m'],[900,'cm'],[50
 function bkFolios(){var pages=document.querySelectorAll('.pagedjs_page'),body=false,f=0,b=0;for(var i=0;i<pages.length;i++){var p=pages[i],m=/(?:^| )pagedjs_s(\\d+)_page(?: |$)/.exec(p.className);if(m&&BK_KINDS.charAt(+m[1])==='b')body=true;var lab=body?String(++b):bkRoman(++f);p.style.setProperty('--folio','"'+lab+'"');p.setAttribute('data-folio',lab);}
 document.querySelectorAll('.bk-toc a[href^="#"]').forEach(function(a){var t=document.getElementById(a.getAttribute('href').slice(1));var pg=t&&t.closest('.pagedjs_page');if(pg)a.setAttribute('data-folio',pg.getAttribute('data-folio'));});}`;
 function printBook(B) {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a printed book').then(ok => { if (ok) printBook(B); }); return; }
   if (!bookDocs().length) { toast('There’s nothing to print yet.'); return; }
   const html = bookHTML(B); if (!html) return;
   $$('iframe.paged-print').forEach(f => f.remove());
@@ -19318,7 +19383,7 @@ function zMerge(items) {
   let added = 0, changed = 0;
   items.forEach(o => {
     const key = zKeyOf(o); let s = byKey.get(key) || (o.DOI && byDoi.get(String(o.DOI).toLowerCase())) || byTitle.get(tk(o));
-    if (!s) { P.sources.push({ id: uid('s'), csl: o, zkey: key, created: nowISO(), modified: nowISO() }); added++; return; }
+    if (!s) { P.sources.push({ id: uid('s'), csl: cslTidy(o), zkey: key, created: nowISO(), modified: nowISO() }); added++; return; }
     s.zkey = key;
     const before = JSON.stringify(s.csl), keep = { annote: s.csl.annote, note: s.csl.note };
     const next = Object.assign({}, o); if (keep.note && !next.note) next.note = keep.note;
@@ -21834,6 +21899,7 @@ function qpBuild() {
   return null;
 }
 function quickPrint() {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a printout').then(ok => { if (ok) quickPrint(); }); return; }
   const k = qpKind(); PREFS.qpKind = k; savePrefs();
   if (k === 'doc') { $('#qpDlg').close(); exportPDF(curDoc()); return; }
   const b = qpBuild(); if (!b) return; $('#qpDlg').close();

@@ -36,6 +36,8 @@ Choose **+ New** and fill in the form on the right:
 
 **Web clipper** gives you a bookmark button for your browser’s bookmarks bar. On any web page, click it to send the page into Anabasis as a source, along with any passage you’ve selected as a quote note. The clipper needs Anabasis open at a web address, such as the [hosted copy](https://anabasis.zerohistory.net/app/), rather than as a file opened from your disk. Keep Anabasis open in one tab; clips go to that tab.
 
+The bookmark carries a key that belongs to your browser, so its clips go straight in. A clip from anywhere else (a link someone sends you can carry one) is shown to you first, and added only if you say so; nothing is looked up until you do. If you made your bookmark before 3.0, drag the new one from **Web clipper** over it and it stops asking.
+
 ### From a PDF
 
 In the PDF reader, **New source from this PDF** uses the PDF’s DOI when it has one, and otherwise its title, author and date. See [Reading PDFs](Reading-PDFs).

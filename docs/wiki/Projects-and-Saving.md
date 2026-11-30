@@ -91,7 +91,8 @@ It’s the copy to keep for years, or to hand to someone who doesn’t use Anaba
 - Changing the password keeps the recovery key and passkeys working. To shut out an old password or passkey from copies saved from now on, remove the lock and lock the project again: that makes a new key.
 - Projects locked by Anabasis 2.x open with their password and move to the new lock the first time; save to update the file. After that, 2.x can’t open it.
 - A locked project is backed up to GitHub locked.
-- The PDFs, ePubs and archive photos the project keeps in this browser are encrypted with the project’s key, and open only while the project is unlocked. So are its checkpoints and backups.
+- The PDFs, ePubs and archive photos the project keeps in this browser are encrypted with the project’s key, and open only while the project is unlocked. So are the text read from them for **Search inside sources**, and the project’s checkpoints and backups.
+- **What you make from it isn’t locked.** A Word file, a PDF, a web page, Markdown, a copy for a collaborator, a printout, or its sources saved to your library can be read by anyone who has them. Anabasis asks once each session before the first of these. Saving the project itself, its backups and its recovery key never asks: those stay locked.
 - Passwords need at least 10 characters, and the commonest ones are refused. A phrase of three or four unrelated words is strong and easy to remember.
 - **Stepping away:** after 15 minutes with no typing or clicking, a locked project hides itself and asks for the password again. Choose the time (or never) in the lock settings, or press **Lock now** there to hide it at once.
 
