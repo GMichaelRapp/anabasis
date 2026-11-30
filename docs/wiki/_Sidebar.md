@@ -3,6 +3,7 @@
 **Start here**
 - [Getting started](Getting-Started)
 - [Projects, saving and privacy](Projects-and-Saving)
+  - [More than one device](Projects-and-Saving#working-on-more-than-one-device)
 - [Your desk: themes, workspaces, tasks and sketches](Your-Desk)
 
 **Writing with sources**

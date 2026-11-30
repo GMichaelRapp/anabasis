@@ -137,7 +137,7 @@ Press **Ctrl+\\** (or **Beside the writing** in the document bar) to put notes, 
 
 ## Before you go further
 
-- **Save early.** The browser keeps a working copy as you type, but the real copy is the `.json` file you save. Choose **Save** once now and pick a folder that’s backed up. See [Projects, saving and privacy](Projects-and-Saving).
+- **Save early.** The browser keeps a working copy as you type, but the real copy is the `.anabasis` file you save. Choose **Save** once now and pick a folder that’s backed up. See [Projects, saving and privacy](Projects-and-Saving).
 - **Set your name** in Settings. It signs your suggestions, margin notes and fact checks.
 - **Pick the kind of writing** if you started blank. The tips card on an empty document and several checks change with it.
 

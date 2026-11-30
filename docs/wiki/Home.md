@@ -5,7 +5,7 @@ Anabasis is a word processor for research writing that runs as a single web page
 ## Start here
 
 - **[Getting started](Getting-Started)**: open the app, take the tour, start a project or open a finished example, and find your way around the screen.
-- **[Projects, saving and privacy](Projects-and-Saving)**: what a project file holds, how saving and autosave work, locking, GitHub backup and the plain-file archive.
+- **[Projects, saving and privacy](Projects-and-Saving)**: what a project file holds, how saving and autosave work, working on more than one device (sync folders and merging), backups, locking, GitHub backup, the plain-file archive, and checking your copy is official.
 - **[Your desk: themes, workspaces, tasks and sketches](Your-Desk)**: five themes including your own colors, any part full screen with another beside it, task lists for a chapter or a section, drafting colors, code snippets, Excalidraw sketches, handwritten notecards, and a Project home you arrange.
 
 ## Writing with sources

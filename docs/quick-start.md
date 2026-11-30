@@ -97,7 +97,7 @@ To keep a research journal, choose **＋ Today’s entry** in the Research tab, 
 
 ## 11. Save the project file
 
-Choose **Save**. The first time, pick where to keep the project file, a single `.json` that holds everything: documents, notes, sources and images. Keep it somewhere that’s backed up, such as a synced folder.
+Choose **Save**. The first time, pick where to keep the project file, a single `.anabasis` file that holds everything: documents, notes, sources and images. Keep it somewhere that’s backed up, such as a synced folder.
 
 In Chrome and Edge, later saves go straight back to the same file, and you can turn on autosave under Settings. Firefox and Safari download a fresh copy each time.
 

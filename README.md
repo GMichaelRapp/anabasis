@@ -126,7 +126,7 @@ For more depth on any feature, see the **[wiki](https://github.com/gmichaelrapp/
 
 1. Download `anabasis.html` from the [latest release](https://github.com/gmichaelrapp/anabasis/releases/latest).
 2. Open it in your browser. A short tour and a sample project show you around.
-3. Choose **Save** to keep your project as a `.json` file. Keep that file somewhere backed up, such as a synced folder.
+3. Choose **Save** to keep your project as a `.anabasis` file. Keep that file somewhere backed up, such as a synced folder.
 
 You can also use the [hosted copy](https://anabasis.zerohistory.net/app/). It is the same file and still keeps everything in your browser.
 
@@ -136,7 +136,7 @@ Anabasis is published by [Zero History](https://zerohistory.net/). The older add
 
 Open the [hosted copy](https://anabasis.zerohistory.net/app/) in Safari, tap **Share**, then **Add to Home Screen**. Anabasis then opens like an app, full screen, and works offline once it has loaded. Android browsers offer **Install app** in their menu.
 
-The installed app keeps its own working copy, separate from Safari’s, so save your project file and open it there to carry work across. Saving on a phone or tablet puts the `.json` file in Files (or Downloads) each time.
+The installed app keeps its own working copy, separate from Safari’s, so save your project file and open it there to carry work across. Saving on a phone or tablet puts the `.anabasis` file in Files (or Downloads) each time.
 
 ### Browsers
 
@@ -148,7 +148,7 @@ On phones and tablets the layout adapts: the sidebar becomes a drawer, toolbar b
 
 ## Your data
 
-Your project lives in two places: the `.json` file you save, and a working copy in your browser so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: to look up a source, check links or retractions, or back up to GitHub. Reading scanned pages, searching your sources and your library all happen on your computer. [More about privacy](docs/privacy.md).
+Your project lives in two places: the `.anabasis` file you save, and a working copy in your browser so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: to look up a source, check links or retractions, or back up to GitHub. Reading scanned pages, searching your sources and your library all happen on your computer. [More about privacy](docs/privacy.md).
 
 The project file is plain JSON, documented in [docs/file-format.md](docs/file-format.md), so your work is never locked in.
 
