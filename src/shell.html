@@ -1794,6 +1794,7 @@ body.side-hidden #sidebar{display:none}
   .list .act{display:flex}
 }
 @supports (height:100dvh){ body{height:100dvh} }
+.rvs-mode{border:0;padding:0;margin:10px 0 4px}.rvs-mode legend{font-weight:600;padding:0;margin-bottom:4px}.rvs-mode label{display:block;margin:4px 0}
 .st-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .stx-list{display:grid;gap:2px;margin:6px 0}.stx-row{display:flex;gap:10px;align-items:flex-start;padding:8px 6px;border-radius:6px;margin:0;cursor:pointer}.stx-row:hover{background:var(--line2)}.stx-row input{margin-top:3px}.stx-row > span{display:flex;flex-direction:column;gap:2px}
 /* 3.0 touch screens: what a mouse finds by hovering is always there, and a held card is picked up */
@@ -3351,6 +3352,10 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 <dialog id="rvsDlg" aria-labelledby="rvsTitle"><div class="dlg">
   <h3 id="rvsTitle">Send for review</h3>
   <div class="body"><p class="small">Anabasis makes one file. Your reviewer opens it in any browser, with nothing to install or sign up for, selects words to comment on them or suggest a change, and sends back the small file it saves. <b>Import a review…</b> then puts their comments in the margin and their changes in as suggestions you can accept or reject.</p>
+    <fieldset class="rvs-mode"><legend>Your reviewer can</legend>
+      <label><input type="radio" name="rvsMode" value="full"> Comment and suggest changes <span class="muted small">(the changes come back as suggestions for you to accept or reject)</span></label>
+      <label><input type="radio" name="rvsMode" value="comments"> Comment only <span class="muted small">(no suggested changes or editing marks)</span></label>
+    </fieldset>
     <label for="rvsMsg">A note at the top <span class="muted">(optional)</span></label><textarea id="rvsMsg" rows="4"></textarea><input type="file" id="rviFile" accept=".json,application/json,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,application/pdf" hidden></div>
   <footer><button id="rvsCancel">Cancel</button><button id="rvsGo" class="primary">Save the review file</button></footer>
 </div></dialog>
