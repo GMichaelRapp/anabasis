@@ -432,7 +432,9 @@ function download(name, text, type) {
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
-function projectJSON() { syncEditor(); qmFlush(); return JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO() }), null, 2); }
+function projectJSON() { syncEditor(); qmFlush(); return JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), docs: P.docs.map(qmLean) }), null, 2); }
+// 3.0, lighter: a ledger's copy of the text as of its last snapshot is a cache; files leave it out, and it's rebuilt from the chain
+function qmLean(d) { if (!d.ledger) return d; const L = Object.assign({}, d.ledger); delete L.last; delete L.text; return Object.assign({}, d, { ledger: L }); }
 async function saveProject(saveAs = false) {
   if (!fileHandle && pendingHandle && !saveAs) { try { if (!pendingHandle.requestPermission || (await pendingHandle.requestPermission({ mode: 'readwrite' })) === 'granted') fileHandle = pendingHandle; } catch (e) {} }
   if (window.showSaveFilePicker && (saveAs || !fileHandle)) {
@@ -826,7 +828,7 @@ function curDoc() { return P.docs.find(d => d.id === curDocId); }
    It shows a process; it can't prove who wrote a document, and the report says so.
    Everything in a ledger is treated as hostile when it is read back (qmClean).
    ================================================================ */
-const QM_KINDS = { start: 1, snap: 1, paste: 1, pause: 1, resume: 1, anchor: 1 };
+const QM_KINDS = { start: 1, snap: 1, edit: 1, paste: 1, pause: 1, resume: 1, anchor: 1, compact: 1 }; // edit and compact: 3.0
 const QM_SRC = { outside: 1, note: 1, quote: 1, moved: 1 };
 const QM_MAX_EVENTS = 200000, QM_MAX_CHARS = 40e6, QM_SNAP_MS = 120e3, QM_GAP_MS = 5 * 60e3, QM_X_MAX = 20000;
 const QM_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/, QM_B64 = /^[A-Za-z0-9+/=]{0,44}$/, QM_ID = /^[\w-]{1,80}$/;
@@ -850,7 +852,10 @@ function qmDiff(a, b) {
   return { a: i, r: a.length - i - j, s: b.slice(i, b.length - j) };
 }
 const qmApply = (paras, d) => paras.slice(0, d.a).concat(d.s, paras.slice(d.a + d.r));
-function qmReplay(L, upto = Infinity) { let p = []; for (let i = 0; i < L.events.length && i <= upto; i++) { const e = L.events[i]; if (e.k === 'snap') p = qmApply(p, e.d); } return p; }
+// 3.0, lighter: a change inside one paragraph is kept as just that change (where, how much went, what came), not the whole paragraph
+const qmEdit = (paras, d) => { const p = paras.slice(), t = p[d.a] || ''; p[d.a] = t.slice(0, d.o) + d.s + t.slice(d.o + d.x); return p; };
+const QM_TEXT = { snap: qmApply, edit: qmEdit }; // the entries that change the text
+function qmReplay(L, upto = Infinity) { let p = []; for (let i = 0; i < L.events.length && i <= upto; i++) { const e = L.events[i]; if (QM_TEXT[e.k]) p = QM_TEXT[e.k](p, e.d); } return p; }
 const qmQuick = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(36) + '.' + s.length; }
 const QM_OK = new WeakSet();
 function qmPrev(L) { // the text as of the last snapshot: a cache beside the chain (checked once, rebuilt from the chain if it doesn't match)
@@ -868,6 +873,12 @@ function qmSnap(d, flags) {
   if (!qmOn(d)) return false;
   const L = d.ledger, prev = qmPrev(L), now = qmParasOf(d), df = qmDiff(prev, now);
   if (!df.r && !df.s.length) return false;
+  if (df.r === 1 && df.s.length === 1 && !(flags && flags.pre)) { // one paragraph changed: keep the change inside it
+    const was = prev[df.a], is = df.s[0]; let i = 0; const n = Math.min(was.length, is.length); while (i < n && was[i] === is[i]) i++;
+    let j = 0; while (j < n - i && was[was.length - 1 - j] === is[is.length - 1 - j]) j++;
+    const e = { a: df.a, o: i, x: was.length - i - j, s: is.slice(i, is.length - j), w: qmWords(now) };
+    if (e.s.length + 40 < is.length) { qmAppend(d, 'edit', Object.assign(e, flags && flags.out ? { out: 1 } : {})); L.last = now; L.text = qmQuick(now.join('\n')); qmLastSnap = Date.now(); return true; }
+  }
   qmAppend(d, 'snap', Object.assign({ a: df.a, r: df.r, s: df.s, w: qmWords(now) }, flags || {}));
   L.last = now; L.text = qmQuick(now.join('\n')); qmLastSnap = Date.now();
   return true;
@@ -889,7 +900,7 @@ function qmSource(norm) {
   if (norm.length >= 12) {
     const n = P.notes.find(n => n.body && qmNorm(n.body).includes(norm));
     if (n) return { src: n.kind === 'quote' && n.sourceId ? 'quote' : 'note', ref: QM_ID.test(n.id) ? n.id : undefined };
-    const d = curDoc(), last = d && d.ledger ? (d.ledger.last || []).join(' ') : '';
+    const d = curDoc(), last = d && d.ledger ? qmPrev(d.ledger).join(' ') : '';
     if (last.includes(norm) || qmProjectText().includes(norm)) return { src: 'moved' };
   }
   return { src: 'outside' };
@@ -915,6 +926,8 @@ function qmValid(e) {
       let n = 0; for (const t of d.s) { if (typeof t !== 'string') return 0; n += t.length; } return n + 1;
     }
     case 'paste': return only('src', 'via', 'w', 'x', 'ref') && QM_SRC[d.src] && (d.via === 'paste' || d.via === 'insert') && qmInt(d.w) && typeof d.x === 'string' && d.x.length <= QM_X_MAX && (!('ref' in d) || QM_ID.test(d.ref)) ? d.x.length + 1 : 0;
+    case 'edit': return only('a', 'o', 'x', 's', 'w', 'out') && qmInt(d.a) && qmInt(d.o) && qmInt(d.x) && qmInt(d.w) && typeof d.s === 'string' && (!('out' in d) || d.out === 1) ? d.s.length + 1 : 0;
+    case 'compact': return only('before', 'after', 'ledger', 'bytes', 'clients') && /^[0-9a-f]{64}$/.test(d.before) && d.before === d.after && QM_B64.test(d.ledger) && Array.isArray(d.bytes) && d.bytes.length === 2 && d.bytes.every(qmInt) && qmInt(d.clients) ? 1 : 0;
     case 'pause': case 'resume': return only() ? 1 : 0;
     case 'anchor': return only('sha', 'at') && /^[0-9a-f]{7,64}$/.test(d.sha) && QM_ISO.test(d.at) ? 1 : 0;
   }
@@ -945,15 +958,15 @@ function qmVerify(d) {
 }
 /* what it adds up to */
 function qmSummary(d) {
-  const L = d.ledger, E = L.events, times = E.filter(e => e.k === 'snap' || e.k === 'paste').map(e => Date.parse(e.t));
+  const L = d.ledger, E = L.events, times = E.filter(e => QM_TEXT[e.k] || e.k === 'paste').map(e => Date.parse(e.t));
   const sessions = []; let cur = null;
   times.forEach(t => { if (cur && t - cur.end <= QM_GAP_MS) cur.end = t; else sessions.push(cur = { start: t, end: t }); });
   const ms = sessions.reduce((n, s) => n + (s.end - s.start) + QM_SNAP_MS, 0);
   const by = { outside: 0, note: 0, quote: 0, moved: 0 }; let pastes = { outside: 0, note: 0, quote: 0, moved: 0 };
   E.filter(e => e.k === 'paste').forEach(e => { by[e.d.src] += e.d.w; pastes[e.d.src]++; });
-  const snaps = E.filter(e => e.k === 'snap'), pre = snaps.length && snaps[0].d.pre ? snaps[0].d.w : 0;
-  const out = snaps.filter(e => e.d.out).length, anchors = E.filter(e => e.k === 'anchor');
-  return { sessions, ms, by, pastes, pre, out, anchors, words: snaps.length ? snaps[snaps.length - 1].d.w : 0, first: E.length ? E[0].t : '', last: E.length ? E[E.length - 1].t : '', series: snaps.map(e => [Date.parse(e.t), e.d.w]) };
+  const snaps = E.filter(e => QM_TEXT[e.k]), pre = snaps.length && snaps[0].d.pre ? snaps[0].d.w : 0;
+  const out = snaps.filter(e => e.d.out).length, anchors = E.filter(e => e.k === 'anchor'), compacts = E.filter(e => e.k === 'compact');
+  return { sessions, ms, by, pastes, pre, out, anchors, compacts, words: snaps.length ? snaps[snaps.length - 1].d.w : 0, first: E.length ? E[0].t : '', last: E.length ? E[E.length - 1].t : '', series: snaps.map(e => [Date.parse(e.t), e.d.w]) };
 }
 const qmDay = iso => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 const qmDur = ms => { const m = Math.round(ms / 60e3); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -1039,9 +1052,9 @@ function qmReportScript() {
   } else if (out) out.textContent = 'This browser can’t run the check here.';
   var view = document.getElementById('rp-view'); if (!view) return;
   var frames = [], paras = [], marks = [], keys = {};
-  function step(p, d) { return p.slice(0, d.a).concat(d.s, p.slice(d.a + d.r)); }
+  function step(p, d) { if (typeof d.s === 'string') { var q = p.slice(), t = q[d.a] || ''; q[d.a] = t.slice(0, d.o) + d.s + t.slice(d.o + d.x); return q; } return p.slice(0, d.a).concat(d.s, p.slice(d.a + d.r)); }
   E.forEach(function (e) {
-    if (e.k === 'snap') { var d = e.d; paras = step(paras, d); if (frames.length % 40 === 0) keys[frames.length] = paras; frames.push({ t: e.t, d: d, a: d.a, n: d.s.length, w: d.w, out: !!d.out, pre: !!d.pre }); }
+    if (e.k === 'snap' || e.k === 'edit') { var d = e.d; paras = step(paras, d); if (frames.length % 40 === 0) keys[frames.length] = paras; frames.push({ t: e.t, d: d, a: d.a, n: typeof d.s === 'string' ? 1 : d.s.length, w: d.w, out: !!d.out, pre: !!d.pre }); }
     else if (e.k === 'paste' && e.d.w >= 30 && e.d.src === 'outside') marks.push({ i: frames.length, kind: 'outside' });
   });
   frames.forEach(function (f, i) { if (f.out) marks.push({ i: i, kind: 'out' }); });
@@ -1101,6 +1114,7 @@ function qmReportHTML(d, opt) {
     chart = `<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Words in the document over time, from ${esc(qmDay(s.first))} to ${esc(qmDay(s.last))}"><line x1="36" y1="${H - 22}" x2="${W - 12}" y2="${H - 22}" class="ax"/><text x="32" y="${Number(Y(ymax)) + 4}" class="lb" text-anchor="end">${ymax.toLocaleString()}</text><text x="32" y="${H - 18}" class="lb" text-anchor="end">0</text><text x="36" y="${H - 4}" class="lb">${esc(qmDay(s.first))}</text><text x="${W - 12}" y="${H - 4}" class="lb" text-anchor="end">${esc(qmDay(s.last))}</text><polyline points="${s.series.map(p => X(p[0]) + ',' + Y(p[1])).join(' ')}" class="ln"/></svg><figcaption>Words in the document over time</figcaption></figure>`;
   }
   const anchors = s.anchors.length ? `Backed up to GitHub ${s.anchors.length} time${s.anchors.length === 1 ? '' : 's'}, from ${esc(qmDay(s.anchors[0].d.at))} to ${esc(qmDay(s.anchors[s.anchors.length - 1].d.at))} (commits ${s.anchors.slice(-5).map(a => esc(a.d.sha.slice(0, 7))).join(', ')}${s.anchors.length > 5 ? ', …' : ''}). Each backup holds the ledger as it was then, so anyone with access to that repository can compare.` : 'Not backed up to GitHub, so nothing outside this computer shows when the ledger existed.';
+  const compacted = s.compacts.length ? ` Edit history compacted ${s.compacts.length === 1 ? 'once' : s.compacts.length + ' times'} (${s.compacts.map(c => esc(qmDay(c.t))).join(', ')}): text verified unchanged; ledger intact.` : '';
   const chain = v.ok ? (v.bound ? `Intact: none of its ${v.n.toLocaleString()} entries has been changed since it was recorded.` : 'Its entries link up, but it was started in another document or project.') : `Changed after it was recorded, at entry ${v.at + 1} (${esc(qmDay(v.t))}).`;
   const data = opt.replay ? JSON.stringify({ doc: d.id, project: P.id, events: L.events }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') : '';
   const css = `body{font:16px/1.55 Georgia,"Times New Roman",serif;color:#1c1f24;background:#fbfaf7;margin:0}main{max-width:760px;margin:0 auto;padding:40px 22px 60px}
@@ -1125,7 +1139,7 @@ button,select{font:inherit;font-size:14px;padding:5px 12px;border:1px solid #b9b
 <p class="small">A sentence is marked when its words still match what was pasted. Pasted text that was then rewritten shows as written here. Text moved within the writer’s own project isn’t marked.</p>
 <div class="text">${textHTML || '<p class="small">The document is empty.</p>'}</div>
 ${opt.replay ? `<h2>The replay</h2><div class="rp"><div class="rp-bar"><button id="rp-play" type="button">Play</button><input id="rp-range" type="range" min="0" max="0" value="0" aria-label="Moment in the writing"><label>Speed <select id="rp-speed"><option value="1">1 step a second</option><option value="4" selected>4 a second</option><option value="12">12 a second</option></select></label></div><div id="rp-marks" aria-hidden="true"></div><p id="rp-when" class="small" aria-live="polite"></p><div id="rp-view"></div></div><p class="small">Each step is a snapshot the Quartermaster took while the document was being written, about every two minutes of writing. Yellow marks what changed; red marks changes made while the ledger was paused or wasn’t open; marks above the scrubber show large pastes from outside.</p>` : ''}
-<h2>Is the ledger intact?</h2><p class="${v.ok && v.bound ? 'ok' : 'bad'}">${chain}</p>${opt.replay ? '<p id="qm-live" class="small">Checking in this browser…</p>' : ''}<p class="small">${anchors}</p>
+<h2>Is the ledger intact?</h2><p class="${v.ok && v.bound ? 'ok' : 'bad'}">${chain}${v.ok ? compacted : ''}</p>${opt.replay ? '<p id="qm-live" class="small">Checking in this browser…</p>' : ''}<p class="small">${anchors}</p>
 <p class="small">Each entry carries a fingerprint (SHA-256) of the entry before it, so changing, removing or reordering an entry later breaks the chain. That shows the ledger hasn’t been edited, not that it is genuine: a whole ledger can be made up from scratch, which the backup dates make harder.</p>
 <footer>Made by the Quartermaster in Anabasis ${esc(APP_VERSION)}. This page loads nothing from the internet and sends nothing anywhere.</footer></main>
 ${opt.replay ? `<script type="application/json" id="qm-data">${data}<\/script><script>(${qmReportScript.toString()})()<\/script>` : ''}</body></html>`;
@@ -3002,7 +3016,7 @@ const COMMANDS = [
   ['Add a comment on the selection', () => addComment()], ['Templates: front & back matter', () => openTemplates()], ['Chronology from dated notes', () => chronologyDoc()],
   ['Annotated bibliography', () => annotatedBibliography()], ['Literature grid: sources against your questions and themes', () => openDesk('lit')], ['Draft a literature review from the literature grid', () => lgReview()], ['Codes: the codebook and every coded passage', () => openDesk('codes')], ['Code the selected passage', () => openCodePick()], ['Check sources for retractions and corrections (Crossref)', () => openRetractions()], ['Find duplicate sources', () => openDups()], ['Research guide: stages, checklists, methods, glossary', () => openGuide()], ['Checklist: before you submit', () => openGuide('checks')], ['Glossary of research terms', () => openGuide('terms')], ['Reading list: sources to read', () => { srcSTFilter = 'rd:toread'; switchTab('sources'); renderSourceList(); }], ['Archive photos: box and folder, transcription, notes', () => openPhotos()], ['Interview transcript → quote notes', () => openTranscript()], ['Timeline of dated notes', () => { PREFS.boardGroup = 'timeline'; savePrefs(); openBoard(); }],
   ['Read a PDF or ePub beside the draft', () => $('#btnReader').click()], ['Reading list: what you’re reading, with how far you’ve got', () => { showReader(true); if (!R.doc) rdEmpty(); rdSideOpen(true, 'lib'); }], ['Mark an index entry', () => openIndexMark()], ['Index terms & preview', () => openIndexManager()], ['Start fresh (blank project or erase everything)', () => openFresh()],
-  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
+  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project (3.0 alpha)…', () => openMergeCopy()], ['Compact merge records: start them again from the text as it is now…', () => openCompact()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
   ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['About this copy: is it official? Check a copy against the releases', () => openCopyInfo()], ['Share a usage summary (counts only, shown before sending)…', () => openUsage()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
@@ -20582,6 +20596,39 @@ function crMergeDoc(mineState, theirsState) {
   return { y: A, html: crHTML(A), marked, review: flag.size, rescued: keep.length, split };
 }
 
+/* Compacting merge records (3.0). A merge record keeps every edit so copies edited apart can merge; over a long book it grows.
+   Compacting starts each document's record again from its text as it is now, under a new name, so a copy made before can't
+   be merged into it by mistake (it says the copies were started separately). The text is compared before and after; if
+   they differ nothing changes. A document with a Quartermaster ledger gets a receipt in its chain: fingerprints of the text
+   before and after, the ledger's head, the record's size before and after, and how many writers' edits were folded. */
+function crSize(id) { const r = CRD.get(id); return r && r.state ? r.state.length : 0; }
+async function crCompact(ids) {
+  syncEditor(); crSyncAll(JSON.parse(projectJSON())); // the records as of now
+  const Y = yReady(), enc = new TextEncoder(), out = [];
+  for (const id of ids) {
+    const d = P.docs.find(x => x.id === id), r = CRD.get(id); if (!d || !r) continue;
+    const html0 = crHTML(r.y), size0 = r.state ? r.state.length : Y.encodeStateAsUpdate(r.y).length, clients = r.y.store.clients.size;
+    const y = crNewDoc(Y); crSync(y, html0); const html1 = crHTML(y);
+    const before = await sha256Hex(enc.encode(html0)), after = await sha256Hex(enc.encode(html1));
+    if (before !== after) { out.push({ d, ok: false }); continue; } // the text would change: leave this record as it is
+    const state = Y.encodeStateAsUpdate(y); CRD.set(id, { y, html: r.html, state });
+    if (d.ledger) {
+      const v = qmVerify(d);
+      if (v.ok) qmAppend(d, 'compact', { before, after, ledger: d.ledger.head || '', bytes: [size0, state.length], clients }); // a paused ledger takes the receipt too
+    }
+    out.push({ d, ok: true, size0, size1: state.length, ledger: !!d.ledger });
+  }
+  if (out.some(x => x.ok)) markDirty();
+  return out;
+}
+async function openCompact() {
+  syncEditor(); crSyncAll(JSON.parse(projectJSON()));
+  const total = P.docs.reduce((n, d) => n + crSize(d.id), 0), text = P.docs.reduce((n, d) => n + (d.html || '').length, 0);
+  if (!(await ask('Compact merge records?', `This project’s merge records take ${fmtBytes(total)}, for ${fmtBytes(text)} of text. They keep every edit so a copy edited on another device, or by a co-author, can merge with this one. Compacting starts them again from the text as it is now. Copies made before can’t be merged with this one afterward, so bring any copies elsewhere in first. Your text, drafts and checkpoints aren’t changed, and a Quartermaster ledger gets a receipt.`, 'Compact'))) return;
+  const r = await crCompact(P.docs.map(d => d.id)), ok = r.filter(x => x.ok), bad = r.filter(x => !x.ok);
+  const s0 = ok.reduce((n, x) => n + x.size0, 0), s1 = ok.reduce((n, x) => n + x.size1, 0);
+  toast(ok.length ? `Merge records compacted: ${fmtBytes(s0)} → ${fmtBytes(s1)}. Text checked unchanged in ${ok.length} document${ok.length === 1 ? '' : 's'}${ok.some(x => x.ledger) ? '; receipts added to the ledgers' : ''}.${bad.length ? ` ${bad.length} left as they were.` : ''} Save to keep it.` : 'Nothing was compacted.');
+}
 /* Merge another copy (3.0 alpha): a copy of this project edited on another device or by someone else joins this one.
    Words merge by themselves; paragraphs both copies changed are marked to check; nothing either copy wrote is lost. */
 async function openMergeCopy() {

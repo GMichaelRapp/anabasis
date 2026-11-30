@@ -94,12 +94,13 @@ SUITES = {
     't88': '3.0 your settings: export, import into another browser (all areas or some), reset one area, unsaved work kept across the restart, the token never in the file, a hostile settings file',
     't89': '3.0 review copies for comments only: the choice in Send for review, a reviewer page with only Comment, a review file of comments, and only comments taken back even from an edited file',
     't90': '3.0 merging locked copies: the sealed database and merge record, another device’s save merged with no password, a new password carried along, a copy locked again asks, merging by hand asks its password, older locked packages',
+    't91': '3.0 a lighter Quartermaster ledger: in-paragraph edits, no cached text in files, the replay; compacting merge records with a receipt in the ledger, and older copies refused',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
 # How long each suite took on a recent full run, in seconds: --shard uses these to split the suites into groups of
 # about equal length, so CI can run the groups side by side. A suite missing here counts as 15 s.
-TIMES = {'t1': 12, 't6': 10, 't8': 15, 't10': 12, 't11': 11, 't12': 23, 't14': 12, 't15': 2, 't17': 11, 't19': 13, 't20': 35, 't21': 10, 't22': 34, 't23': 26, 't24': 23, 't25': 240, 't26': 5, 't27': 14, 't28': 164, 't29': 15, 't31': 22, 't30': 36, 't32': 13, 't33': 17, 't34': 16, 't35': 13, 't36': 30, 't37': 24, 't38': 30, 't39': 19, 't40': 20, 't41': 10, 't42': 10, 't43': 14, 't44': 13, 't45': 0, 't46': 34, 't47': 7, 't48': 24, 't49': 17, 't50': 29, 't51': 13, 't52': 11, 't53': 9, 't54': 9, 't55': 8, 't56': 30, 't57': 6, 't58': 27, 't59': 11, 't60': 18, 't61': 15, 't62': 22, 't64': 9, 't65': 16, 't66': 5, 't67': 9, 't68': 9, 't69': 7, 't70': 5, 't71': 12, 't72': 5, 't73': 5, 't74': 4, 't75': 6, 't76': 5, 't77': 6, 't78': 6, 't79': 32, 't80': 30, 't81': 5, 't86': 40, 't87': 20, 't88': 25, 't89': 15, 't90': 45}
+TIMES = {'t1': 12, 't6': 10, 't8': 15, 't10': 12, 't11': 11, 't12': 23, 't14': 12, 't15': 2, 't17': 11, 't19': 13, 't20': 35, 't21': 10, 't22': 34, 't23': 26, 't24': 23, 't25': 240, 't26': 5, 't27': 14, 't28': 164, 't29': 15, 't31': 22, 't30': 36, 't32': 13, 't33': 17, 't34': 16, 't35': 13, 't36': 30, 't37': 24, 't38': 30, 't39': 19, 't40': 20, 't41': 10, 't42': 10, 't43': 14, 't44': 13, 't45': 0, 't46': 34, 't47': 7, 't48': 24, 't49': 17, 't50': 29, 't51': 13, 't52': 11, 't53': 9, 't54': 9, 't55': 8, 't56': 30, 't57': 6, 't58': 27, 't59': 11, 't60': 18, 't61': 15, 't62': 22, 't64': 9, 't65': 16, 't66': 5, 't67': 9, 't68': 9, 't69': 7, 't70': 5, 't71': 12, 't72': 5, 't73': 5, 't74': 4, 't75': 6, 't76': 5, 't77': 6, 't78': 6, 't79': 32, 't80': 30, 't81': 5, 't86': 40, 't87': 20, 't88': 25, 't89': 15, 't90': 45, 't91': 20}
 
 
 def shard(names, k, n):
