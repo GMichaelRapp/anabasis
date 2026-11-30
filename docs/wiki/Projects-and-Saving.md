@@ -170,6 +170,8 @@ The hosted copy and the installed app update themselves: a new version arrives t
 
 **Help → About this copy** says where the copy you’re using comes from. **Check a file…** there takes any `anabasis.html` (one someone sent you, or one you downloaded), works out its fingerprint (SHA-256) on your computer and compares it with every release on GitHub. Only the list of releases is fetched; the file never leaves your computer. A file that matches no release isn’t one this project published.
 
+The same check is on the website, with nothing to install: [Check your copy](https://anabasis.zerohistory.net/check/). The [release ledger](https://anabasis.zerohistory.net/releases/) lists every release with its fingerprint, and how to work one out yourself.
+
 ## Your settings in another browser
 
 Settings belong to the browser they’re made in. To take them to another browser or computer, open **Settings → This browser → Your settings**:

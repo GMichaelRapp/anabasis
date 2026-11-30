@@ -12452,7 +12452,7 @@ function copyWhere(loc = location) {
 const cpBox = (w, extra = '') => `<div class="copy-where ${w.kind}">${CP_ICON[w.kind]}<div><p><b>${esc(w.head)}</b></p><p class="small">${esc(w.text)}</p>${extra}</div></div>`;
 function openCopyInfo() {
   const w = copyWhere();
-  $('#copyWhere').outerHTML = `<div id="copyWhere" role="status">${cpBox(w, `<p class="small muted">Anabasis ${esc(APP_VERSION)}${IS_ALPHA ? ', a test build' : ''}${IS_HOSTED && matchMedia('(display-mode: standalone)').matches ? ', installed as an app' : ''}${HOLD_ON ? ', staying on this version (Settings)' : ''}. <a href="https://anabasis.zerohistory.net/versions/" target="_blank" rel="noopener">Earlier versions</a></p>`)}</div>`;
+  $('#copyWhere').outerHTML = `<div id="copyWhere" role="status">${cpBox(w, `<p class="small muted">Anabasis ${esc(APP_VERSION)}${IS_ALPHA ? ', a test build' : ''}${IS_HOSTED && matchMedia('(display-mode: standalone)').matches ? ', installed as an app' : ''}${HOLD_ON ? ', staying on this version (Settings)' : ''}. <a href="https://anabasis.zerohistory.net/versions/" target="_blank" rel="noopener">Earlier versions</a> · <a href="https://anabasis.zerohistory.net/releases/" target="_blank" rel="noopener">Every release and its fingerprint</a></p>`)}</div>`;
   $('#copyResult').innerHTML = ''; $$('dialog[open]').forEach(d => d.id !== 'copyDlg' && d.close()); $('#copyDlg').showModal();
 }
 async function sha256Hex(buf) { const h = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }

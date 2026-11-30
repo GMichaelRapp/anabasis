@@ -23,8 +23,9 @@ You’ll get an acknowledgement within a week. Once the problem is confirmed, a 
 
 ## Checking a download
 
-Every release is built and published by the [Release workflow](.github/workflows/release.yml) from a tagged commit, and nothing else. Two ways to check that the `anabasis.html` you have is that file, unaltered:
+Every release is built and published by the [Release workflow](.github/workflows/release.yml) from a tagged commit, and nothing else. Ways to check that the `anabasis.html` you have is that file, unaltered:
 
+- **In your browser.** [Check your copy](https://anabasis.zerohistory.net/check/) works out the file’s fingerprint on your computer and finds it in the list of every release. The page makes no connections (its policy forbids them), so the file never leaves your computer. The same list, with every fingerprint, is the [release ledger](https://anabasis.zerohistory.net/releases/). In Anabasis itself, Help → About this copy → **Check a file** does the same against GitHub’s list.
 - **The checksum.** Compare `sha256sum anabasis.html` (macOS: `shasum -a 256 anabasis.html`; Windows: `certutil -hashfile anabasis.html SHA256`) with `SHA256SUMS.txt` on the release page.
 - **The build provenance** (2.10.2 and later). Each release carries a signed attestation of where, from which commit and by which workflow the file was built. With the [GitHub CLI](https://cli.github.com/):
 

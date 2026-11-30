@@ -9,6 +9,8 @@
 site/
   index.html                 the front page (web/index.html, with version and size filled in)
   story/index.html           how Anabasis was built, in the author's words (web/story/index.html)
+  versions/index.html        earlier versions kept at /v/<version>/
+  releases/, check/          the release ledger and Check your copy (ledger_pages.py), from --ledger
   anabasis.html              the app as a download (served with Content-Disposition: attachment)
   app/                       the hosted, installable app (tools/site/build_site.py)
   fonts/, img/               the page's own fonts and images: it loads nothing from elsewhere
@@ -23,12 +25,13 @@ folder (--dir) that Netlify serves at that address, so the page's links stay at 
 both the address people see and the folder behind it, and the redirects name the host. The last line
 of _redirects then sends everything else at that host to the folder; it must stay last.
 """
-import argparse, re, shutil, sys
+import argparse, os, re, shutil, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_site  # noqa: E402
+import ledger_pages  # noqa: E402
 
 SITE = ROOT / 'site'
 FONTS = ['alegreya-latin-500-normal', 'alegreya-latin-700-normal', 'alegreya-latin-500-italic',
@@ -73,6 +76,22 @@ HEADERS = """{P}/*
   Content-Security-Policy: {CSP}
   X-Frame-Options: DENY
 
+{P}/releases/
+  Content-Security-Policy: {CSP}
+  X-Frame-Options: DENY
+
+{P}/releases/index.html
+  Content-Security-Policy: {CSP}
+  X-Frame-Options: DENY
+
+{P}/check/
+  Content-Security-Policy: {CHECK_CSP}; frame-ancestors 'none'
+  X-Frame-Options: DENY
+
+{P}/check/index.html
+  Content-Security-Policy: {CHECK_CSP}; frame-ancestors 'none'
+  X-Frame-Options: DENY
+
 {P}/v/*
   Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
   X-Robots-Tag: noindex
@@ -93,7 +112,7 @@ REDIRECTS = """{P}/download        {P}/anabasis.html                            
 """
 
 
-def main(out=SITE, base='/', host=None, folder=None, earlier=()):
+def main(out=SITE, base='/', host=None, folder=None, earlier=(), ledger=None):
     app = ROOT / 'dist' / 'anabasis.html'
     if not app.exists(): sys.exit('Build first (python build.py), or download a release into dist/anabasis.html')
     html = app.read_text(encoding='utf-8')
@@ -115,6 +134,12 @@ def main(out=SITE, base='/', host=None, folder=None, earlier=()):
     story = story.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<base href="{base}">', 1)
     (out / 'versions').mkdir()
     (out / 'versions' / 'index.html').write_text(versions_page(version, earlier, base), encoding='utf-8')
+    import datetime
+    try: led = ledger_pages.ledger(ledger, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))
+    except Exception as e:  # the site still builds; the two pages say the list is missing
+        print(f'::warning:: the release list couldn’t be read ({e}); the release ledger and Check your copy are built without it')
+        led = None
+    ledger_pages.write(out, led, base)
     (out / 'story').mkdir()
     (out / 'story' / 'index.html').write_text(story, encoding='utf-8')
     (out / 'fonts').mkdir()
@@ -124,21 +149,22 @@ def main(out=SITE, base='/', host=None, folder=None, earlier=()):
     for f in (ROOT / 'web' / 'img').glob('*.png'): shutil.copy(f, out / 'img')
     for f in ('contour-light.svg', 'contour-dark.svg', 'icon.svg'): shutil.copy(ROOT / 'assets' / f, out / 'img')
     pre = base.rstrip('/')
-    headers = HEADERS.replace('{CSP}', CSP).replace('{P}', pre)
+    headers = HEADERS.replace('{CHECK_CSP}', ledger_pages.CHECK_CSP).replace('{CSP}', CSP).replace('{P}', pre)
     redirects = REDIRECTS.replace('{P}', pre)
     if host:
         folder = '/' + folder.strip('/')
         # Netlify may match headers on the address asked for or on the file served, so cover both. The
         # bare / and /index.html are the host site's own home page, so those two stay with the folder.
-        bare = '\n\n'.join(b for b in HEADERS.replace('{CSP}', CSP).replace('{P}', '').split('\n\n')
+        bare = '\n\n'.join(b for b in HEADERS.replace('{CHECK_CSP}', ledger_pages.CHECK_CSP).replace('{CSP}', CSP).replace('{P}', '').split('\n\n')
                             if b.split('\n', 1)[0].strip() not in ('/', '/index.html'))
-        headers = HEADERS.replace('{CSP}', CSP).replace('{P}', folder) + '\n' + bare
+        headers = HEADERS.replace('{CHECK_CSP}', ledger_pages.CHECK_CSP).replace('{CSP}', CSP).replace('{P}', folder) + '\n' + bare
         redirects = ''.join(f'https://{host}{f}  {t}  {c}\n'
                             for f, t, c in (l.split() for l in REDIRECTS.replace('{P}', '').strip().split('\n')))
         redirects += f'https://{host}/*  {folder}/:splat  200!\n'
     (out / '_headers').write_text(headers, encoding='utf-8')
     (out / '_redirects').write_text(redirects, encoding='utf-8')
-    print(f'site/ for Anabasis {version} ({size}): front page, app/, download, {len(FONTS)} fonts, {len(SHOTS)} screenshots')
+    print(f'site/ for Anabasis {version} ({size}): front page, app/, download, {len(FONTS)} fonts, {len(SHOTS)} screenshots, '
+          + (f"the release ledger ({len(led['releases'])} releases)" if led else 'no release ledger'))
 
 
 
@@ -179,6 +205,7 @@ a{{color:#24456E}}ul{{padding-left:1.2rem}}li{{margin:.4rem 0}}li span{{color:#4
 <p style="margin-bottom:0">Every version here shares this website’s storage in your browser. An earlier version may not understand what a newer one added, so if it says a newer version saved your work, open the newest version, or open your saved project file instead.</p></div>
 <ul>{rows}</ul>
 <p>To keep the version you have instead of going back, use <b>Settings → Stay on this version</b> in the installed app.</p>
+<p>Every release, with the fingerprint that proves a copy is genuine, is in <a href="releases/">the release ledger</a>. To check a file you have, use <a href="check/">Check your copy</a>.</p>
 </main></body></html>
 """
 
@@ -190,6 +217,8 @@ if __name__ == '__main__':
     ap.add_argument('--host', help='serve at an address of its own, such as anabasis.zerohistory.net')
     ap.add_argument('--dir', default='/_anabasis/', help='with --host: the folder Netlify serves at that address')
     ap.add_argument('--earlier', default='', help='comma-separated earlier versions kept at /v/<version>/ (listed on /versions/)')
+    ap.add_argument('--ledger', default=os.environ.get('ANABASIS_LEDGER', ''),
+                    help='GitHub releases JSON for the release ledger and Check your copy: a file, or "github" to fetch it (or set ANABASIS_LEDGER)')
     a = ap.parse_args()
     if a.host and a.base != '/': ap.error('--host serves from /; leave out --base')
-    main(a.out.resolve(), a.base if a.base.endswith('/') else a.base + '/', a.host, a.dir, [v.strip() for v in a.earlier.split(',') if v.strip()])
+    main(a.out.resolve(), a.base if a.base.endswith('/') else a.base + '/', a.host, a.dir, [v.strip() for v in a.earlier.split(',') if v.strip()], a.ledger)
