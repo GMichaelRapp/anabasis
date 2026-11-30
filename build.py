@@ -15,7 +15,9 @@ SRC, VJ, CSL, DATA, ASSETS, DIST = (ROOT / d for d in ('src', 'vendor/js', 'vend
 BUDGET = 125 * 1024 * 1024  # 3.0: the hard cap; the build refuses anything bigger
 AIM = 100 * 1024 * 1024     # 3.0: the target; going over it prints a warning
 STYLES = sorted(p.stem for p in (ROOT / 'vendor/csl').glob('*.csl'))  # every vendored CSL style is bundled
-EAGER = ['purify.min.js', 'citeproc.min.js', 'marked.min.js', 'turndown.min.js', 'osint.js', 'docx.min.js', 'mammoth.min.js', 'diff.min.js']
+EAGER = ['purify.min.js', 'citeproc.min.js', 'marked.min.js', 'turndown.min.js', 'osint.js', 'diff.min.js']
+# 3.0: Word export (docx) and Word import (mammoth) wait until they're first used, so they don't slow every start
+LAZY_WORD = (('lib-docx', 'docx.min.js'), ('lib-mammoth', 'mammoth.min.js'))
 
 
 def read(p): return p.read_text(encoding='utf-8')
@@ -53,9 +55,15 @@ def fonts_css():
             if f.exists():
                 faces += (f"@font-face{{font-family:'Alegreya';font-style:{st};font-weight:{w};font-display:swap;"
                           f"src:url(data:font/woff2;base64,{base64.b64encode(f.read_bytes()).decode()}) format('woff2');unicode-range:{rng}}}\n")
+    for w, st in ((400, 'normal'), (700, 'normal'), (400, 'italic'), (700, 'italic')):  # 3.0: the reading serif when the computer has none of the document fonts
+        for sub, rng in ranges.items():
+            f = ASSETS / 'fonts' / f'charis-sil-{sub}-{w}-{st}.woff2'
+            if f.exists():
+                faces += (f"@font-face{{font-family:'Charis SIL';font-style:{st};font-weight:{w};font-display:swap;"
+                          f"src:url(data:font/woff2;base64,{base64.b64encode(f.read_bytes()).decode()}) format('woff2');unicode-range:{rng}}}\n")
     svg = lambda p: 'url("data:image/svg+xml,' + urllib.parse.quote(read(p), safe=" =:/,.'-") + '")'
     contour = ':root{--contour-light:' + svg(ASSETS / 'contour-light.svg') + ';--contour-dark:' + svg(ASSETS / 'contour-dark.svg') + '}'
-    return '/*! Atkinson Hyperlegible Next | SIL Open Font License 1.1 | Braille Institute of America */\n/*! Alegreya | SIL Open Font License 1.1 | Juan Pablo del Peral, Huerta Tipográfica */\n' + faces + contour
+    return '/*! Atkinson Hyperlegible Next | SIL Open Font License 1.1 | Braille Institute of America */\n/*! Alegreya | SIL Open Font License 1.1 | Juan Pablo del Peral, Huerta Tipográfica */\n/*! Charis SIL | SIL Open Font License 1.1 | SIL International */\n' + faces + contour
 
 
 def sqlite_classic():
@@ -75,6 +83,7 @@ def build():
     lazy += '<script type="text/plain" id="lib-pdfjs">/*! PDF.js 6.5.438 | Apache-2.0 | (c) Mozilla Foundation | github.com/mozilla/pdf.js */' + read(VJ / 'pdf.min.mjs') + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-pdfworker">/*! PDF.js 6.5.438 worker | Apache-2.0 */' +
              read(VJ / 'pdf.worker.min.mjs').replace('export{WorkerMessageHandler};', '').replace('import.meta.url', 'self.location.href') + '</script>\n')
+    lazy += ''.join(f'<script type="text/plain" id="{i}">' + safe(read(VJ / f)) + '</script>\n' for i, f in LAZY_WORD)
     lazy += '<script type="text/plain" id="lib-chart">/*! Chart.js 4.6.1 | MIT | chartjs.org */' + safe(read(VJ / 'chart.umd.min.js')) + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-geo">/*! d3-array 3.2.5, d3-geo 3.1.2 | ISC | Mike Bostock */' + safe(read(VJ / 'd3-array.min.js')) + '\n' +
              safe(read(VJ / 'd3-geo.min.js')) + '\n/*! topojson-client 3.1.0 | ISC | Mike Bostock */' + safe(read(VJ / 'topojson-client.min.js')) + '</script>\n')

@@ -57,7 +57,7 @@ async def m():
     await pg.click('#btnComment'); await pg.wait_for_timeout(200); await pg.click('#editor h2'); await pg.wait_for_timeout(400)
     mg = await pg.evaluate("(()=>{syncEditor(); const d=curDoc(); const cards=$$('.mg-card'); const pr=$('#page').getBoundingClientRect(); return {comments:d.comments.map(c=>c.text), anchors:$$('.cmt',editor).length, pt:$$('.cmt-pt',editor).length, cards:cards.length, cardLeft:Math.round(cards[0].getBoundingClientRect().left-pr.right), mode:mgMode}})()")
     print('marginalia:', mg)
-    await pg.screenshot(path='m1-editor.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'm1-editor.png'))
     # ---- exports
     await pg.evaluate("curDoc().layout.marginalia='page'; curDoc().layout.index=false")
     html = await pg.evaluate("exportStandaloneHTML(curDoc())")

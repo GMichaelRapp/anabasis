@@ -23,7 +23,7 @@ async def main():
     await pg.evaluate("""()=>{ const spans=[...document.querySelectorAll('.rd-page[data-n="3"] .textLayer span')].filter(s=>s.textContent.trim()); const r=document.createRange(); r.setStart(spans[0].firstChild,0); const last=spans[Math.min(1,spans.length-1)]; r.setEnd(last.firstChild,last.textContent.length); const s=getSelection(); s.removeAllRanges(); s.addRange(r); }""")
     await pg.wait_for_timeout(400)
     print('selbar:', await pg.is_visible('#rdSelBar'), await pg.inner_text('#rdSelPage'))
-    await pg.screenshot(path='r1.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'r1.png'))
     await pg.click('#rdSelBar [data-k=quote]'); await pg.wait_for_timeout(300)
     print('note:', await pg.evaluate("JSON.stringify((({title,body,locator,kind,sourceId})=>({title,body,locator,kind,src:P.sources.find(s=>s.id===sourceId).csl.title}))(P.notes[0]))"))
     await pg.fill('#rdOffset','1'); await pg.dispatch_event('#rdOffset','change')
@@ -44,7 +44,7 @@ async def main():
     print('markers:', await pg.eval_on_selector_all('#editor .ixm','e=>e.map(x=>x.dataset.ix)'))
     await pg.evaluate("""()=>{ P.indexTerms.push({id:uid('x'),term:'Tuchman',sub:'',match:[],see:'',seeAlso:'Schlieffen Plan'}); P.indexTerms.push({id:uid('x'),term:'Schlieffen Plan',sub:'',match:['mobilization'],see:'',seeAlso:''}); P.entities.push({id:uid('e'),name:'Barbara Tuchman',kind:'person',variants:[],note:''}); P.indexOpts.names=true; const d=curDoc(); d.layout.index=true; markDirty(); }""")
     await pg.click('.tabs button[data-tab=outline]'); await pg.wait_for_timeout(200); print('outline ix:', await pg.inner_text('#ixSum'))
-    await pg.click('#btnIndexMgr'); await pg.click('#ixPreview'); await pg.wait_for_timeout(200); print('preview:', (await pg.inner_text('#ixPrev')).replace('\n',' | ')); await pg.screenshot(path='r2.png'); await pg.click('#ixManClose')
+    await pg.click('#btnIndexMgr'); await pg.click('#ixPreview'); await pg.wait_for_timeout(200); print('preview:', (await pg.inner_text('#ixPrev')).replace('\n',' | ')); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'r2.png')); await pg.click('#ixManClose')
     # paged with index
     html=await pg.evaluate("exportPagedPDF(curDoc())"); open(OUT + '/paged2.html','w').write(html)
     p2=await ctx.new_page(); await p2.goto(HTTP + 'paged2.html'); await p2.wait_for_function("() => (document.querySelectorAll('.pagedjs_page').length>0 && document.querySelector('.ix-refs') && !document.querySelector('.ix-refs a'))", timeout=60000)
@@ -60,7 +60,7 @@ async def main():
     f=await d.value; await f.save_as('ix.epub'); z=zipfile.ZipFile('ix.epub'); ixx=z.read('OEBPS/index.xhtml').decode() if 'OEBPS/index.xhtml' in z.namelist() else ''
     print('epub index links:', re.findall(r'href="(c\d\.xhtml#ix\d+)"', ixx)[:3])
     # ---- start fresh (blank)
-    await pg.click('#btnSettings'); await pg.click('#btnFresh'); await pg.wait_for_timeout(200); await pg.screenshot(path='r3.png')
+    await pg.click('#btnSettings'); await pg.click('#btnFresh'); await pg.wait_for_timeout(200); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'r3.png'))
     async with pg.expect_download() as d: await pg.click('#frOk')
     f=await d.value; print('backup:', f.suggested_filename)
     await pg.wait_for_timeout(400)

@@ -870,5 +870,69 @@
     "license": "MIT",
     "source": "npm:hash-wasm@4.12.0 dist/argon2.umd.min.js",
     "sha256": "dcec617a2e1b700fa132d1583a186cb70611113395e869f2dd6cc82b415d3094"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-400-italic.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "03a2701106f9e0054808d2617cc3b1404a9b1fa69f14130d654e26f412f244be"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-400-normal.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "1bbdc8d4124dc3d8d4bda1c057dea874ceb1298d499b3747c44279c8f288db96"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-700-italic.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "61e9de4018a1a2535f4862d3fecbc54ae8d8a8f3d905de7e94a245405ac8ac26"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-700-normal.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "559166334cfb2548920c55c1922e601c17a4bb34160afac03a4f69fbc6e42279"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-ext-400-italic.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "d8c25819fd0237dc6c61e5cac97c882408219575b50b99c6757d45b53625d77d"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-ext-400-normal.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "1858ff539ca48eb312ec55c632608bd4927324e424d5bb87e705291233d5c88f"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-ext-700-italic.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "f72579b0ad59b89fddd6d072ef53e43d01dd6df31030ae159d9762777159fed6"
+  },
+  {
+    "file": "assets/fonts/charis-sil-latin-ext-700-normal.woff2",
+    "name": "Charis SIL",
+    "version": "5.3.0 (@fontsource)",
+    "license": "OFL-1.1",
+    "source": "npm:@fontsource/charis-sil@5.3.0",
+    "sha256": "705565030d1c1359f18c555c46dc2ee6362c2207e3957073a6ace25fd243de58"
   }
 ]

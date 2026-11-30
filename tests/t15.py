@@ -12,6 +12,6 @@ async def main():
     try:
       await pg.wait_for_selector('.rd-page[data-n="1"] .textLayer span', timeout=20000); print('file:// reader OK')
     except Exception as e: print('file:// reader FAILED', await pg.inner_text('#rdPages'))
-    await pg.screenshot(path='r4.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'r4.png'))
     print(errs); await b.close()
 asyncio.run(main())

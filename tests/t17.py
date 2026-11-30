@@ -42,16 +42,16 @@ async def main():
     g=await pg.locator('#plArea .pl-row:has(input[value="Introduction"]) .pl-grip').bounding_box(); t=await pg.locator('#plArea .pl-row:has(input[value="Chapter 2: Proxies"])').bounding_box()
     await pg.mouse.move(g['x']+5,g['y']+5); await pg.mouse.down(); await pg.mouse.move(g['x']+5,g['y']+30, steps=4); await pg.mouse.move(t['x']+300,t['y']+t['height']-4, steps=10); await pg.mouse.up(); await pg.wait_for_timeout(200)
     print('after drag:', (await titles())[:6])
-    await pg.screenshot(path='p1.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'p1.png'))
     # check view
     await pg.select_option('#plView','check'); await pg.wait_for_timeout(200)
-    print('check:', (await pg.inner_text('#plArea')).replace('\n',' | ')[:400]); await pg.screenshot(path='p2.png')
+    print('check:', (await pg.inner_text('#plArea')).replace('\n',' | ')[:400]); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'p2.png'))
     # cards view & hoist
     await pg.select_option('#plView','cards'); await pg.wait_for_timeout(200)
     print('cards:', await pg.eval_on_selector_all('.pl-card b','e=>e.map(x=>x.textContent)'))
     await pg.dblclick('.pl-card:has-text("Chapter 1")'); await pg.wait_for_timeout(200)
     print('hoisted crumbs:', await pg.inner_text('#plCrumbs'), '| cards:', await pg.eval_on_selector_all('.pl-card b','e=>e.map(x=>x.textContent)'))
-    await pg.screenshot(path='p3.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'p3.png'))
     await pg.click('#plCrumbs [data-h=""]'); await pg.select_option('#plView','outline')
     # build drafts (whole plan) into new part
     await pg.click('#plBuild'); await pg.select_option('#bdScope','all'); await pg.select_option('#bdPart','__new'); await pg.click('#bdOk'); await pg.fill('#askInput','The March of the Ten Thousand'); await pg.click('#askOk'); await pg.wait_for_timeout(500)
@@ -64,12 +64,12 @@ async def main():
     await pg.evaluate("""()=>{ const h=[...editor.querySelectorAll('h2')].find(x=>x.textContent==='Patronage networks'); const p=document.createElement('p'); p.textContent='Patronage binds elites to the ruler through access to rents, contracts and protection from prosecution, which is the gangster bargain in miniature.'; h.after(p); editor.dispatchEvent(new Event('input')); }"""); await pg.wait_for_timeout(600)
     await pg.click('.tabs button[data-tab=docs]'); await pg.click('#btnPlan'); await pg.wait_for_timeout(200)
     print('coverage:', await pg.eval_on_selector_all('#plArea .pl-row','e=>e.filter(r=>r.querySelector(".pl-cov")).map(r=>r.querySelector(".pl-title").value+" → "+r.querySelector(".pl-cov").textContent)'))
-    await pg.screenshot(path='p4.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'p4.png'))
     # freewrite on an item
     await pg.click('#plArea .pl-row:has(input[value="Patronage networks"]) .pl-title'); await pg.click('#panelFoot [data-pa=fw]'); await pg.wait_for_timeout(200)
     await pg.select_option('#fwMins','5'); await pg.check('#fwStrict'); await pg.click('#fwGo'); await pg.keyboard.type('Patronage is the glue. Every ruler buys loyalty'); await pg.keyboard.press('Backspace'); await pg.keyboard.press('Backspace')
     print('fw text (strict, backspace blocked):', await pg.input_value('#fwText'), '|', await pg.inner_text('#fwStat'))
-    await pg.screenshot(path='p5.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'p5.png'))
     await pg.click('#fwStop'); await pg.click('#fwSave'); await pg.wait_for_timeout(200)
     print('fw note:', await pg.evaluate("JSON.stringify((({title,tags,body})=>({title,tags,body:body.slice(0,60)}))(P.notes[0]))"), '| linked:', await pg.evaluate("P.plan.items.find(i=>i.title==='Patronage networks').notes.includes(P.notes[0].id)"))
     # structure editor in Outline tab
@@ -83,7 +83,7 @@ async def main():
     print('demoted:', await pg.evaluate("[...editor.querySelectorAll('h2,h3')].find(h=>h.textContent==='Point 1').nodeName"))
     await pg.click('#olUndo'); await pg.wait_for_timeout(300); print('undo:', await pg.evaluate("[...editor.querySelectorAll('h2,h3')].find(h=>h.textContent==='Point 1').nodeName"))
     await pg.check('#olParas'); await pg.wait_for_timeout(200); print('reverse outline rows:', await pg.eval_on_selector_all('#outlineList li.ol-p','e=>e.length'))
-    await pg.screenshot(path='p6.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'p6.png'))
     j=json.loads(await pg.evaluate("projectJSON()")); print('saved plan items:', len(j['plan']['items']), '| with docs:', sum(1 for i in j['plan']['items'] if i['docId']))
     print('ERRS', errs)
     await b.close()

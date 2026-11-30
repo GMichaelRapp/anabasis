@@ -26,7 +26,7 @@ async def main():
     print('uncited:', await pg.inner_text('#uncitedList'))
     await pg.check('#showUncited'); await pg.wait_for_timeout(200)
     print('marked uncited in DOM:', await pg.eval_on_selector_all('#editor [data-cp-uncited]','e=>e.length'), '| saved html has attr:', await pg.evaluate("curDoc().html.includes('data-cp')"))
-    await pg.screenshot(path='n1.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n1.png'))
     # ---- find & replace
     await pg.keyboard.press('Control+f'); await pg.fill('#findQ','Tuchman'); await pg.wait_for_timeout(200)
     print('find count:', await pg.inner_text('#findCount'))
@@ -38,7 +38,7 @@ async def main():
     # ---- palette
     await pg.keyboard.press('Control+k'); await pg.fill('#palQ','proxies'); await pg.wait_for_timeout(200)
     print('palette:', (await pg.inner_text('#palList')).replace('\n',' | ')[:300])
-    await pg.screenshot(path='n2.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n2.png'))
     await pg.keyboard.press('Escape')
     # ---- capture
     await pg.evaluate("""()=>{const p=[...editor.querySelectorAll('p')].find(x=>x.textContent.startsWith('Proxy')); const r=document.createRange(); r.setStart(p.firstChild,0); r.setEnd(p.firstChild,30); const s=getSelection(); s.removeAllRanges(); s.addRange(r);}""")
@@ -59,7 +59,7 @@ async def main():
     print('after drag:', await pg.eval_on_selector_all('#docList li.doc .t','e=>e.map(x=>x.textContent)'))
     await pg.hover('#docList li.doc:has-text("Welcome")'); await pg.click('#docList li.doc:has-text("Welcome") [data-a=up]')
     print('after up:', await pg.eval_on_selector_all('#docList li.doc .t','e=>e.map(x=>x.textContent)'))
-    await pg.screenshot(path='n3.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n3.png'))
     # ---- docx export (single doc, chicago)
     await pg.click('#docList li.doc:has-text("Welcome")'); await pg.wait_for_timeout(300)
     await dl('[data-x=docx]','welcome.docx')
@@ -70,7 +70,7 @@ async def main():
     # ---- manuscript
     await pg.click('#btnManuscript'); await pg.wait_for_timeout(200)
     print('ms list:', (await pg.inner_text('#msList')).replace('\n',' | '), '|', await pg.inner_text('#msCount'))
-    await pg.screenshot(path='n4.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n4.png'))
     async with pg.expect_download() as d: await pg.click('#msOk')
     f=await d.value; await f.save_as('ms.docx')
     await pg.click('#btnManuscript'); await pg.select_option('#msFormat','doc'); await pg.click('#msOk'); await pg.wait_for_timeout(500)
@@ -79,13 +79,13 @@ async def main():
     await pg.click('#docList li.doc:has-text("Welcome")'); await pg.wait_for_timeout(200)
     await pg.click('#editor p >> nth=2'); await pg.keyboard.press('Control+Shift+F'); await pg.wait_for_timeout(500)
     print('focus:', await pg.evaluate("document.body.className"), await pg.inner_text('#focusStat'))
-    await pg.screenshot(path='n5.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n5.png'))
     await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
     print('after esc:', await pg.evaluate("document.body.className"))
     # ---- reminders
     await pg.evaluate("dirtyFile=true; dirtySince=Date.now()-20*60000; checkReminder()")
     print('remind:', await pg.is_visible('#remindBar'), await pg.inner_text('#remindText'))
-    await pg.screenshot(path='n6.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n6.png'))
     await pg.click('#remindLater'); print('after later:', await pg.is_visible('#remindBar'))
     # ---- save, edit, reopen file -> newer-copy prompt
     await pg.evaluate("snoozeUntil=0")
@@ -100,7 +100,7 @@ async def main():
     await pg.click('#askOk'); await pg.wait_for_timeout(400)
     print('kept edit:', await pg.evaluate("P.docs.some(d=>d.html.includes('EDITED'))"))
     # settings
-    await pg.click('#btnSettings'); await pg.screenshot(path='n7.png'); await pg.click('#stCancel')
+    await pg.click('#btnSettings'); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'n7.png')); await pg.click('#stCancel')
     print(errs)
     await b.close()
 asyncio.run(main())

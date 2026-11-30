@@ -33,6 +33,7 @@ Anabasis bundles the following open-source software, data and fonts in `dist/ana
 | [Natural Earth](https://www.naturalearthdata.com) | 2026 snapshot | — | Public domain | countries, provinces, rivers, lakes, populated places |
 | [Alegreya](https://www.huertatipografica.com/en/fonts/alegreya-ht-pro) | 5.3.0 (Fontsource) | © 2011 The Alegreya Project Authors (Juan Pablo del Peral, Huerta Tipográfica) | SIL Open Font License 1.1 | titles and headings |
 | [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) | 5.3.0 (Fontsource) | © Braille Institute of America | SIL Open Font License 1.1 | interface typeface |
+| [Charis SIL](https://software.sil.org/charis/) | 5.3.0 (Fontsource) | © 1997–2022 SIL International | SIL Open Font License 1.1 | reading serif, used when the computer has none of the document fonts (Linux, Android, ChromeOS) |
 
 The CSL styles and locales are distributed unmodified under CC BY-SA 3.0. That license covers those files only; it doesn’t extend to the rest of Anabasis.
 

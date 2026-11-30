@@ -1,5 +1,5 @@
-.docbody{--doc-font:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,Georgia,serif;--doc-size:12pt;--doc-lh:2;font-family:var(--doc-font);font-size:var(--doc-size);line-height:var(--doc-lh)}
-.docbody.f-times{--doc-font:"Times New Roman",Times,"Liberation Serif",serif}
+.docbody{--doc-font:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,"Charis SIL",Georgia,serif;--doc-size:12pt;--doc-lh:2;font-family:var(--doc-font);font-size:var(--doc-size);line-height:var(--doc-lh)}
+.docbody.f-times{--doc-font:"Times New Roman",Times,"Liberation Serif","Charis SIL",serif}
 .docbody.f-courier{--doc-font:"Courier Prime","Courier New",Courier,"Liberation Mono",monospace}
 .docbody.f-sans{--doc-font:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif}
 .docbody p{margin:0 0 .65em}

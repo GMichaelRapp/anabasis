@@ -42,8 +42,8 @@ async def main():
     # --- clipper dialog + settings storage
     await A.click('#btnClipper'); await A.wait_for_timeout(200)
     print('clip href starts:', (await A.get_attribute('#clipLink','href'))[:40], '| local warn visible:', await A.is_visible('#clipLocal'))
-    await A.screenshot(path='c1.png'); await A.click('#clipClose')
-    await A.click('#btnSettings'); await A.wait_for_timeout(400); print('storage:', await A.inner_text('#stStorage')); await A.screenshot(path='c2.png'); await A.click('#stCancel')
+    await A.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'c1.png')); await A.click('#clipClose')
+    await A.click('#btnSettings'); await A.wait_for_timeout(400); print('storage:', await A.inner_text('#stStorage')); await A.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'c2.png')); await A.click('#stCancel')
     print('ERRS', errs)
     # fresh context: clip with no app tab open
     ctx2=await b.new_context(viewport={'width':1440,'height':900})
