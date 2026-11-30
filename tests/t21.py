@@ -36,7 +36,7 @@ async def m():
     print('folds:', await pg.evaluate("$$('#dfGrid .df-fold').map(f=>f.textContent)"))
     await pg.click('#dfNext'); await pg.click('#dfNext'); print('nav:', await pg.inner_text('#dfPos'))
     await pg.keyboard.press('j'); print('nav j:', await pg.inner_text('#dfPos'))
-    await pg.screenshot(path='d1-light.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'd1-light.png'))
     # take actions
     await pg.evaluate("$$('.df-take').forEach(b=>b.style.opacity=1)")
     await pg.click('.df-row.del .df-take'); await pg.wait_for_timeout(300)
@@ -76,8 +76,8 @@ async def m():
     # dark + phone screenshots
     await pg.evaluate("openDoc(P.docs.find(d=>d.title==='Library arrest').id); document.documentElement.dataset.theme='dark'; openDrafts()"); await pg.wait_for_timeout(400)
     await pg.evaluate("(()=>{const d=curDoc(); dfLeft='v:'+d.snapshots.find(v=>v.n===2).id; dfRight='v:'+d.snapshots.find(v=>v.n===1).id; renderDrafts();})()"); await pg.wait_for_timeout(300)
-    await pg.screenshot(path='d2-dark.png')
-    await pg.set_viewport_size({'width':390,'height':844}); await pg.wait_for_timeout(400); await pg.screenshot(path='d3-phone.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'd2-dark.png'))
+    await pg.set_viewport_size({'width':390,'height':844}); await pg.wait_for_timeout(400); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'd3-phone.png'))
     print('ERRS', [e for e in errs if 'Failed to load resource' not in e])
     await b.close()
 asyncio.run(m())

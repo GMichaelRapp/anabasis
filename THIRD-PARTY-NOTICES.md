@@ -24,11 +24,16 @@ Anabasis bundles the following open-source software, data and fonts in `dist/ana
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | 0.17.6 | © 2020 Excalidraw | MIT | sketches (runs only in the sandboxed sketch frame, read only when used) |
 | [React](https://react.dev) and ReactDOM | 18.3.1 | © Meta Platforms, Inc. and affiliates | MIT | the sketch frame |
 | Virgil, [Cascadia Code](https://github.com/microsoft/cascadia-code) and [Assistant](https://fonts.google.com/specimen/Assistant), as shipped with Excalidraw 0.17.6 | 0.17.6 | © Excalidraw (Virgil); © Microsoft Corporation (Cascadia Code); © The Assistant Project Authors | SIL Open Font License 1.1 | lettering in sketches |
+| [SQLite](https://sqlite.org), WebAssembly build ([@sqlite.org/sqlite-wasm](https://www.npmjs.com/package/@sqlite.org/sqlite-wasm)) | 3.54.1 | SQLite: none (public domain); Emscripten glue: © Emscripten authors | SQLite: public domain; Emscripten: MIT / NCSA; npm package: Apache-2.0 | the project database inside .anabasis packages (3.0 alpha; read only when used) |
+| [Yjs](https://github.com/yjs/yjs), with [lib0](https://github.com/dmonad/lib0) | 13.6.33 (lib0 0.2.120) | © 2014 Kevin Jahns | MIT | merging copies of a project edited apart (3.0 alpha; read only when used) |
+| [fflate](https://github.com/101arrowz/fflate) | 0.8.3 | © 2023 Arjun Barrett | MIT | packing and unpacking .anabasis packages (3.0 alpha; read only when used) |
+| [hash-wasm](https://github.com/Daninet/hash-wasm) (Argon2 only) | 4.12.0 | © Dani Biró | MIT | Argon2id for the project lock (3.0; read only when used) |
 | [topojson-client](https://github.com/topojson/topojson-client) | 3.1.0 | © Mike Bostock | ISC | map data decoding |
 | [world-atlas](https://github.com/topojson/world-atlas) | 2.0.2 | © Mike Bostock | ISC | country outlines (Crimea assigned to Ukraine; see tools/data) |
 | [Natural Earth](https://www.naturalearthdata.com) | 2026 snapshot | — | Public domain | countries, provinces, rivers, lakes, populated places |
 | [Alegreya](https://www.huertatipografica.com/en/fonts/alegreya-ht-pro) | 5.3.0 (Fontsource) | © 2011 The Alegreya Project Authors (Juan Pablo del Peral, Huerta Tipográfica) | SIL Open Font License 1.1 | titles and headings |
 | [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) | 5.3.0 (Fontsource) | © Braille Institute of America | SIL Open Font License 1.1 | interface typeface |
+| [Charis SIL](https://software.sil.org/charis/) | 5.3.0 (Fontsource) | © 1997–2022 SIL International | SIL Open Font License 1.1 | reading serif, used when the computer has none of the document fonts (Linux, Android, ChromeOS) |
 
 The CSL styles and locales are distributed unmodified under CC BY-SA 3.0. That license covers those files only; it doesn’t extend to the rest of Anabasis.
 

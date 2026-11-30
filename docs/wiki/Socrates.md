@@ -95,13 +95,15 @@ It’s a pattern, not a verdict. “Hunger led to the mutiny” may be exactly r
 
 ![Examine a claim: Socrates asking what the claim’s key phrase means](images/examine.png)
 
-Start it from **Examine a claim** at the foot of the Socrates window. If you’ve selected a claim (or typed one into **About**), it begins with that; otherwise Socrates asks for one.
+Start it from **Examine a claim** at the foot of the Socrates window. If you’ve selected a claim (or typed one into **About**), it begins with that; otherwise Socrates asks for one. If you’ve already marked the claim in the draft, Socrates says so at the start, with its status (supported, contested, needs a source) and whether anything cites it.
 
-1. **What do you mean?** Socrates picks out the claim’s key phrase and asks what you mean by it. “The march was decided by *supply*“: supply of what, to whom, and how would you know it was lacking? Answer in a sentence or two.
-2. **What pushes against it?** Socrates searches your own notes and paragraphs for a passage close to the claim that turns against it: a “but”, a “however”, a “fewer than”. It quotes the sentence and asks how your claim survives it, with a button to open the note or go to the paragraph. If nothing in the project pushes back, it says so and asks you to name the strongest objection yourself.
-3. **Mend the claim.** If the claim needs it, write the better version: narrower, hedged, or with its condition stated. Say “same” if it stands as it was.
-4. **One last question.** Socrates asks one more question about the mended claim, about its evidence, implications, alternatives or assumptions.
-5. **Before and after.** The summary sets out the claim as it was, what you mean by its key phrase, the passage it was tested against, and the claim as it is now.
+1. **What do you mean?** Socrates picks out the claim’s key phrase and asks what you mean by it. “The march was decided by *supply*“: supply of what, to whom, and how would you know it was lacking? Answer in a sentence or two. A definition that only uses the word again (“supply means supply”), or one that says nothing (“you know”, “it’s obvious”), is sent back once, with a request for what would count and what wouldn’t.
+2. **What pushes against it?** Socrates searches your own notes and paragraphs for a passage close to the claim that turns against it: a “but”, a “however”, a “fewer than”. A sentence that only says the claim again is agreement, not a test, so it’s never the one chosen. Socrates quotes the sentence and asks how your claim survives it, with a button to open the note or go to the paragraph. If nothing in the project pushes back, it says so and asks you to name the strongest objection yourself.
+
+   Your answer is listened to. Wave the passage away (“that doesn’t matter”) and Socrates asks why it doesn’t count; call the witness unreliable and it asks whether you doubt that witness everywhere, or only where it disagrees with you. Grant the point (“fair, the cavalry mattered too”) and it asks for the claim again, mended.
+3. **Mend the claim.** If the claim needs it, write the better version: narrower, hedged, or with its condition stated. Say “same” if it stands as it was. Having granted the point a moment before, “same” gets asked about once: which is it?
+4. **One last question.** Socrates asks one more question about the mended claim, about its evidence, implications, alternatives or assumptions. If you hedged it (“*mostly* decided by supply”), the question is about what the hedge leaves out. Answer “I don’t know” and Socrates doesn’t count it as an answer: the question is kept as **still open**, and **Add it as a research question** puts it on your list of questions, worded to stand on its own (“If the retreat was mostly decided by supply, what accounts for the rest?”).
+5. **Before and after.** The summary sets out the claim as it was, what you mean by its key phrase, the passage it was tested against, the claim as it is now, and any question still open. The journal entry keeps the claim’s status from the draft too.
 
 From the summary:
 

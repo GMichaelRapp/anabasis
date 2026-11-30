@@ -3,12 +3,15 @@
 **Start here**
 - [Getting started](Getting-Started)
 - [Projects, saving and privacy](Projects-and-Saving)
+  - [More than one device](Projects-and-Saving#working-on-more-than-one-device)
 - [Your desk: themes, workspaces, tasks and sketches](Your-Desk)
 
 **Writing with sources**
 - [Citations and styles](Citations-and-Styles)
 - [Sources](Sources)
 - [Notes and the board](Notes-and-the-Board)
+- [Planning and structure](Planning-and-Structure)
+- [Charts, maps and data](Charts-Maps-and-Data)
 - [Reading PDFs and ePubs](Reading-PDFs)
 - [Archive photos](Archive-Photos)
 - [Languages and translation](Languages-and-Translation)
@@ -28,4 +31,4 @@
 **Elsewhere**
 - [Quick start](https://github.com/gmichaelrapp/anabasis/blob/main/docs/quick-start.md)
 - [Download](https://github.com/gmichaelrapp/anabasis/releases/latest)
-- [Hosted copy](https://zerohistory.net/anabasis/app/)
+- [Hosted copy](https://anabasis.zerohistory.net/app/)

@@ -1,5 +1,6 @@
-.docbody{--doc-font:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,Georgia,serif;--doc-size:12pt;--doc-lh:2;font-family:var(--doc-font);font-size:var(--doc-size);line-height:var(--doc-lh)}
-.docbody.f-times{--doc-font:"Times New Roman",Times,"Liberation Serif",serif}
+.docbody{--doc-font:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,"Charis SIL",Georgia,serif;--doc-size:12pt;--doc-lh:2;font-family:var(--doc-font);font-size:var(--doc-size);line-height:var(--doc-lh)}
+.docbody.f-times{--doc-font:"Times New Roman",Times,"Liberation Serif","Charis SIL",serif}
+.docbody.f-courier{--doc-font:"Courier Prime","Courier New",Courier,"Liberation Mono",monospace}
 .docbody.f-sans{--doc-font:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif}
 .docbody p{margin:0 0 .65em}
 .docbody.indent p{text-indent:.5in;margin:0}
@@ -16,6 +17,9 @@
 .docbody .title-block{text-align:center;margin-bottom:.35in;line-height:1.4}
 .docbody .title-block .tb-title{font-size:1.5em;font-weight:700;margin:0 0 .3em;text-indent:0}
 .docbody .title-block p{margin:0;text-indent:0}
+.docbody .title-block .tb-note{margin-top:1.4em;text-align:left}
+.docbody .title-block .tb-note .tb-nh{text-align:center;font-weight:700}
+.docbody .title-block .tb-note p:not(.tb-nh){text-indent:2em;margin:.2em 0}
 .abstract{max-width:5.2in;margin:.25in auto .35in;text-align:justify;font-size:.95em;line-height:1.45}
 .abstract p{margin:0;text-indent:0}
 .abstract .ab-h{text-align:center;font-weight:700;margin-bottom:.4em}
@@ -24,6 +28,7 @@
 .docbody .notes p.note{text-indent:.5in;margin:0 0 .55em;line-height:1.35}
 .docbody .csl-bib .csl-entry{margin:0 0 .55em;line-height:1.35}
 .docbody .csl-bib.hanging .csl-entry{padding-left:.5in;text-indent:-.5in}
+.docbody .csl-bib .csl-entry.bib-annot{padding-left:.5in;text-indent:0;margin:.15em 0 .9em}
 .docbody .csl-bib .csl-entry.bib-sub{margin:1.2em 0 .5em;padding-left:0;text-indent:0;font-variant:small-caps;letter-spacing:.03em}.docbody .csl-bib .csl-entry.bib-sub:first-child{margin-top:0}
 .docbody.bib-ds .csl-bib .csl-entry,.docbody.bib-ds .notes p.note{line-height:inherit;margin-bottom:0}
 .docbody .refs-missing{color:#a33a2c}
@@ -91,3 +96,32 @@ mjx-container[jax="SVG"]{direction:ltr}mjx-container[jax="SVG"]>svg{overflow:vis
 .docbody pre.code[data-lang]:not([data-lang=""])::before{content:attr(data-lang);display:block;font:600 .78em/1 "Helvetica Neue",Arial,sans-serif;color:#5F6368;margin-bottom:.6em}
 .docbody .ink{text-decoration-line:underline;text-decoration-thickness:1px;text-underline-offset:.18em}
 .docbody .ink-b{color:#1F5FA8}.docbody .ink-g{color:#2E7D32;text-decoration-style:dashed}.docbody .ink-a{color:#8A5A00;text-decoration-style:dotted}.docbody .ink-r{color:#B3261E;text-decoration-style:wavy}.docbody .ink-p{color:#6A3FA0;text-decoration-style:double}.docbody .ink-s{color:#5F6368;text-decoration-style:dotted}
+
+/* sidebars, case studies and key points: a box set off from the text (3.0) */
+.docbody blockquote.box{border:1px solid currentColor;border-left-width:4px;border-radius:2px;padding:.6em 1em;margin:1.2em 0;font-style:normal}
+.docbody blockquote.box p{text-indent:0}
+.docbody p.half-title{margin:28% 0 0;text-indent:0;font-size:1.6em;letter-spacing:.04em}
+.docbody .copyright-page{font-size:.85em;margin-top:40%}.docbody .copyright-page p{text-indent:0;margin:0 0 .8em}
+.docbody blockquote.pull{margin:1.4em 8%;padding:.5em 0;border-top:1px solid currentColor;border-bottom:1px solid currentColor;font-size:1.3em;font-style:italic;text-align:center;line-height:1.35}
+.docbody blockquote.pull p{text-indent:0}
+.docbody p.sec-break{text-indent:0;margin:1.2em 0;letter-spacing:.2em}
+.docbody blockquote.ch-epigraph{margin:0 0 1.6em auto;max-width:70%;font-style:italic}
+
+/* screenplays (3.0): standard margins in characters of a 12-point Courier page (ten to the inch) */
+.docbody.screenplay p{text-indent:0;margin:1em 0 0;max-width:60ch}
+.docbody.screenplay p.sp-scene,.docbody.screenplay p.sp-char,.docbody.screenplay p.sp-trans,.docbody.screenplay p.sp-shot{text-transform:uppercase}
+.docbody.screenplay p.sp-scene{font-weight:700}
+.docbody.screenplay p.sp-char{margin-left:22ch}
+.docbody.screenplay p.sp-paren{margin:0 0 0 16ch;max-width:19ch}
+.docbody.screenplay p.sp-dial{margin:0 0 0 10ch;max-width:35ch}
+.docbody.screenplay p.sp-trans{text-align:right}
+.docbody.screenplay.scene-nums{counter-reset:spscene}.docbody.screenplay.scene-nums p.sp-scene{counter-increment:spscene;position:relative}
+.docbody.screenplay.scene-nums p.sp-scene::before{content:counter(spscene) ".";position:absolute;left:-4ch}.docbody.screenplay.scene-nums p.sp-scene::after{content:counter(spscene) ".";position:absolute;right:-4ch}
+
+/* table looks and notes (3.0) */
+.docbody table.tb-lines{border-top:1.5px solid currentColor;border-bottom:1.5px solid currentColor}
+.docbody table.tb-lines th,.docbody table.tb-lines td,.docbody table.tb-plain th,.docbody table.tb-plain td{border:0}
+.docbody table.tb-lines th,.docbody table.tb-plain th{background:none}
+.docbody table.tb-lines thead tr:last-child > *,.docbody table.tb-lines > tbody:first-child > tr:first-child > th{border-bottom:1px solid currentColor}
+.docbody table.tb-striped tbody tr:nth-child(even) td{background:color-mix(in srgb,currentColor 6%,transparent)}
+.docbody figure.tbl p.tbl-note{font-size:.85em;line-height:1.35;margin:.35em 0 0;text-indent:0}

@@ -14,7 +14,13 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '2.12.0';
+const APP_VERSION = '3.0.0';
+const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labeled reports, alpha updates
+const TEST_NAME = APP_VERSION.replace(/^(\d+\.\d+)\.\d+-([a-z]+)\.(\d+)$/, '$1 $2 $3'); // 3.1.0-alpha.2 → 3.1 alpha 2
+/* iPhone and iPad Safari grey out files whose extension it doesn't know (.anabasis among them) when a file picker
+   names it, so there the project pickers accept any file; the app checks what it opens anyway. */
+const APPLE_TOUCH = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const pickAccept = accept => APPLE_TOUCH && /\.anabasis/.test(accept) ? '' : accept;
 /* File-format migrations. Each step takes a project at version n and returns it at n + 1.
    Add a step here whenever the shape of the saved file changes, and bump FORMAT. */
 const MIGRATIONS = {
@@ -110,7 +116,7 @@ let noteTagFilter = null;
 let homeOn = false;      // project home dashboard showing
 
 function blankProject() {
-  return { app: 'Anabasis', format: FORMAT, id: uid('p'), title: 'Untitled project', created: nowISO(), modified: nowISO(), parts: [], piles: [], docs: [], notes: [], sources: [], entities: [], threads: [], claims: [], reviewKeys: [], journal: { design: {}, hypotheses: [], log: [], searches: [] }, events: [], scratch: '', trash: [], datasets: [], dashboards: [], stats: { days: {}, base: {} }, indexTerms: [], indexOpts: { names: false }, plan: { items: [], hoist: '' }, goal: { kind: '', target: 0, deadline: '', started: '' }, assets: {} };
+  return { app: 'Anabasis', format: FORMAT, id: uid('p'), title: 'Untitled project', created: nowISO(), modified: nowISO(), parts: [], piles: [], docs: [], notes: [], sources: [], entities: [], threads: [], claims: [], reviewKeys: [], journal: { design: {}, hypotheses: [], log: [], searches: [], known: [], plain: [] }, events: [], scratch: '', trash: [], datasets: [], dashboards: [], stats: { days: {}, base: {} }, indexTerms: [], indexOpts: { names: false }, plan: { items: [], hoist: '' }, goal: { kind: '', target: 0, deadline: '', started: '' }, assets: {} };
 }
 function newDoc(title = 'Untitled document', html = '<p><br></p>') {
   return { id: uid('d'), title, html, style: DEFAULT_STYLE, created: nowISO(), modified: nowISO(), partId: '', order: 0, target: 0,
@@ -135,8 +141,12 @@ function normalize(p) {
   // an abstract (2.5): text, keywords and settings, whatever a damaged or hand-edited file holds
   if (p && Array.isArray(p.docs)) p.docs.forEach(x => { const a = x.meta && x.meta.abstract; if (!a) return; if (typeof a !== 'object') { delete x.meta.abstract; return; }
     x.meta.abstract = { shape: ABS_SHAPES[a.shape] ? a.shape : 'humanities', parts: a.parts && typeof a.parts === 'object' ? Object.fromEntries(Object.entries(a.parts).map(([k, v]) => [k, asStr(v)])) : {}, text: asStr(a.text), keywords: Array.isArray(a.keywords) ? a.keywords.map(asStr).filter(Boolean).slice(0, 30) : [], limit: Math.max(0, parseInt(a.limit, 10) || 0), include: a.include !== false, auto: !!a.auto }; });
+  if (p && Array.isArray(p.docs)) p.docs.forEach(x => { if (x.form !== 'screenplay') delete x.form; });
+  // paper details (3.0): affiliation, author note, funding, conflicts, running head; plain text only, kept short
+  if (p && Array.isArray(p.docs)) p.docs.forEach(x => { const q = x.meta && x.meta.paper; if (!q) return; if (typeof q !== 'object' || Array.isArray(q)) { delete x.meta.paper; return; }
+    x.meta.paper = Object.fromEntries(PAPER_FIELDS.map(([k, , max]) => [k, asStr(q[k]).slice(0, max)])); });
   if (p && Array.isArray(p.notes)) p.notes = p.notes.filter(x => x && typeof x === 'object');
-  if (p && Array.isArray(p.sources)) p.sources = p.sources.filter(x => x && typeof x === 'object' && x.id).map(x => Object.assign(x, { csl: x.csl && typeof x.csl === 'object' ? x.csl : {} }));
+  if (p && Array.isArray(p.sources)) p.sources = p.sources.filter(x => x && typeof x === 'object' && x.id).map(x => Object.assign(x, { csl: cslTidy(x.csl) })); // 3.0: citation data checked like everything else
   if (p) p.title = asStr(p.title) || 'Untitled project';
   const d = blankProject();
   const out = Object.assign(d, p || {});
@@ -167,7 +177,8 @@ function normalize(p) {
   out.parts = Array.isArray(out.parts) ? out.parts.filter(x => x && x.id).map(x => ({ id: x.id, name: x.name || 'Untitled part', collapsed: !!x.collapsed })) : [];
   const partIds = new Set(out.parts.map(x => x.id));
   out.docs.forEach((x, i) => { if (!partIds.has(x.partId)) x.partId = ''; if (typeof x.order !== 'number') x.order = i; x.target = +x.target || 0;
-    x.snapshots = Array.isArray(x.snapshots) ? x.snapshots : []; { let k = 0; x.snapshots.forEach(v => { v.kind = v.kind || (/^Before /.test(v.name || '') ? 'safety' : 'draft'); v.note = v.note || ''; }); [...x.snapshots].reverse().forEach(v => { if (v.kind === 'draft') { if (!v.n) v.n = k + 1; k = Math.max(k, v.n); } }); } x.comments = Array.isArray(x.comments) ? x.comments : []; x.role = x.role || 'body'; x.status = x.status || ''; x.deadline = x.deadline || ''; });
+    x.snapshots = Array.isArray(x.snapshots) ? x.snapshots : []; { let k = 0; x.snapshots.forEach(v => { v.kind = v.kind || (/^Before /.test(v.name || '') ? 'safety' : 'draft'); v.note = v.note || ''; }); [...x.snapshots].reverse().forEach(v => { if (v.kind === 'draft') { if (!v.n) v.n = k + 1; k = Math.max(k, v.n); } }); } x.comments = Array.isArray(x.comments) ? x.comments : []; x.role = ['front', 'back', 'notes'].includes(x.role) ? x.role : 'body'; x.status = ['idea', 'drafting', 'revising', 'final'].includes(x.status) ? x.status : ''; x.deadline = /^\d{4}-\d\d-\d\d$/.test(x.deadline || '') ? x.deadline : '';
+    if (x.layout.script !== undefined) { const sc = x.layout.script && typeof x.layout.script === 'object' ? x.layout.script : {}; x.layout.script = { on: !!sc.on, wpm: Math.max(60, Math.min(260, parseInt(sc.wpm, 10) || 150)) }; } x.layout.sceneNums = !!x.layout.sceneNums; });
   out.entities = Array.isArray(out.entities) ? out.entities.filter(e => e && e.name).map(e => ({ id: e.id || uid('e'), name: e.name, kind: e.kind || 'person', variants: Array.isArray(e.variants) ? e.variants : [], note: e.note || '', pseudo: asStr(e.pseudo), aka: Array.isArray(e.aka) ? e.aka.map(asStr).filter(Boolean) : [], consent: ['', 'given', 'pending', 'declined', 'withdrawn', 'public'].includes(e.consent) ? e.consent : '' })) : [];
   out.indexTerms = Array.isArray(out.indexTerms) ? out.indexTerms.filter(t => t && t.term).map(t => ({ id: t.id || uid('x'), term: t.term, sub: t.sub || '', match: Array.isArray(t.match) ? t.match : [], see: t.see || '', seeAlso: t.seeAlso || '' })) : [];
   out.indexOpts = Object.assign({ names: false }, out.indexOpts || {});
@@ -176,13 +187,17 @@ function normalize(p) {
   if (out.copyOf && typeof out.copyOf === 'object') out.copyOf = { send: asStr(out.copyOf.send), from: asStr(out.copyOf.from), to: asStr(out.copyOf.to), at: asStr(out.copyOf.at), note: asStr(out.copyOf.note) }; else delete out.copyOf;
   // images: keep only assets some document (or a saved version) still uses
   const used = new Set(); [...out.docs.map(d => d.html), ...out.docs.flatMap(d => (d.snapshots || []).map(v => v.html))].forEach(h => (String(h || '').match(/data-asset="([^"]+)"/g) || []).forEach(m => used.add(m.slice(12, -1))));
-  out.assets = out.assets && typeof out.assets === 'object' ? Object.fromEntries(Object.entries(out.assets).filter(([k, a]) => used.has(k) && a && typeof a.data === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(a.data))) : {}; // 2.12: a picture's data must be one, or Word export can't read it
+  out.assets = out.assets && typeof out.assets === 'object' ? Object.fromEntries(Object.entries(out.assets).filter(([k, a]) => used.has(k) && a && typeof a.data === 'string' && (TRUSTED_B64.has(a) ? /^data:image\/(png|jpeg|gif|webp);base64,/.test(a.data.slice(0, 40)) : /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(a.data)))) : {}; // 2.12: a picture's data must be one, or Word export can't read it
   ['acronyms', 'acroIgnore', 'places', 'relations'].forEach(k => { out[k] = Array.isArray(out[k]) ? out[k] : []; }); out.relLayout = out.relLayout && typeof out.relLayout === 'object' ? out.relLayout : {};
   const g = out.goal && typeof out.goal === 'object' ? out.goal : {};
   out.goal = { kind: String(g.kind || ''), target: Math.max(0, +g.target || 0), deadline: /^\d{4}-\d\d-\d\d$/.test(g.deadline || '') ? g.deadline : '', started: g.started || '' };
   const pl = out.plan && typeof out.plan === 'object' ? out.plan : {};
   out.plan = { hoist: pl.hoist || '', items: Array.isArray(pl.items) ? pl.items.filter(i => i && i.id).map((i, k) => ({ id: i.id, parent: i.parent || '', order: typeof i.order === 'number' ? i.order : k, title: i.title || '', type: i.type in { section: 1, claim: 1, evidence: 1, counter: 1, question: 1, idea: 1 } ? i.type : 'section', synopsis: i.synopsis || '', status: i.status || '', target: +i.target || 0, notes: Array.isArray(i.notes) ? i.notes : [], sources: Array.isArray(i.sources) ? i.sources : [], docId: i.docId || '', collapsed: !!i.collapsed })) : [] };
   out.stats = out.stats && typeof out.stats === 'object' ? out.stats : {}; out.stats.days = out.stats.days || {}; out.stats.base = out.stats.base || {};
+  if (out.figByChapter !== true) delete out.figByChapter; // 3.0: Figure 2.3
+  { const H = out.stats.hours, S = out.stats.sess, n = v => Math.max(0, Math.min(1e6, Math.round(+v) || 0)); // 3.0 writing patterns, kept to numbers and dates
+    out.stats.hours = H && typeof H === 'object' && !Array.isArray(H) ? Object.fromEntries(Object.entries(H).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(v)).slice(-400).map(([k, v]) => [k, Array.from({ length: 24 }, (_, i) => n(v[i]))])) : {};
+    out.stats.sess = (Array.isArray(S) ? S : []).filter(x => x && typeof x === 'object' && !isNaN(new Date(x.s)) && !isNaN(new Date(x.e))).slice(-1500).map(x => ({ s: new Date(x.s).toISOString(), e: new Date(x.e).toISOString(), w: n(x.w), m: n(x.m) })); }
   const arr = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object' && x.id), hexOk = c => /^#[0-9a-f]{6}$/i.test(c || ''), dayOk = v => (/^\d{4}-\d\d-\d\d$/.test(v || '') ? v : '');
   const rstr = v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
   out.threads = arr(out.threads).map((t, i) => ({ id: String(t.id), name: rstr(t.name) || 'Thread', color: hexOk(t.color) ? t.color : TH_COLORS[i % TH_COLORS.length], note: rstr(t.note), hidden: !!t.hidden, created: rstr(t.created) || nowISO() }));
@@ -199,6 +214,12 @@ function normalize(p) {
         history: (Array.isArray(h.history) ? h.history : []).filter(x => x && typeof x === 'object').map(x => ({ at: rstr(x.at) || nowISO(), from: HS.includes(x.from) ? x.from : 'untested', to: HS.includes(x.to) ? x.to : 'untested', note: rstr(x.note) })),
         created: rstr(h.created) || nowISO(), modified: rstr(h.modified) || nowISO() })),
       log: arr(J.log).map(e => ({ id: String(e.id), date: dayOk(e.date) || todayISOof(e.created), kind: LK.includes(e.kind) ? e.kind : 'did', text: rstr(e.text), tags: (Array.isArray(e.tags) ? e.tags : []).map(rstr).filter(Boolean).slice(0, 12), links: links(e.links), done: e.kind === 'next' && !!e.done, doneAt: e.kind === 'next' && e.done ? rstr(e.doneAt) : '', created: rstr(e.created) || nowISO(), modified: rstr(e.modified) || nowISO() })).filter(e => e.text),
+      known: arr(J.known).filter(k => k && typeof k === 'object').slice(0, 5000).map(k => ({ id: String(k.id || uid('k')), text: rstr(k.text).slice(0, 4000), how: rstr(k.how).slice(0, 4000), state: Object.prototype.hasOwnProperty.call(K_ST, k.state) ? k.state : 'unknown',
+        history: (Array.isArray(k.history) ? k.history : []).filter(x => x && typeof x === 'object').slice(-200).map(x => ({ at: rstr(x.at) || nowISO(), from: Object.prototype.hasOwnProperty.call(K_ST, x.from) ? x.from : 'unknown', to: Object.prototype.hasOwnProperty.call(K_ST, x.to) ? x.to : 'unknown', note: rstr(x.note).slice(0, 2000) })),
+        created: rstr(k.created) || nowISO(), modified: rstr(k.modified) || nowISO() })),
+      plain: arr(J.plain).filter(x => x && typeof x === 'object').slice(0, 2000).map(x => ({ id: String(x.id || uid('fx')), idea: rstr(x.idea).slice(0, 300), text: rstr(x.text).slice(0, 20000), stuck: rstr(x.stuck).slice(0, 4000),
+        tries: (Array.isArray(x.tries) ? x.tries : []).filter(t => t && typeof t === 'object').slice(-50).map(t => ({ at: rstr(t.at) || nowISO(), text: rstr(t.text).slice(0, 20000), grade: Math.max(0, Math.min(30, +t.grade || 0)), flags: Math.max(0, Math.min(9999, +t.flags | 0)) })),
+        created: rstr(x.created) || nowISO(), modified: rstr(x.modified) || nowISO() })),
       searches: arr(J.searches).map(x => ({ id: String(x.id), date: dayOk(x.date) || todayISOof(x.created), where: rstr(x.where), terms: rstr(x.terms), filters: rstr(x.filters), results: num(x.results), kept: num(x.kept), notes: rstr(x.notes), created: rstr(x.created) || nowISO() })),
     };
     { const c = J.checks; out.journal.checks = c && typeof c === 'object' && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [asStr(k), Object.fromEntries(Object.entries(v).map(([i, d]) => [asStr(i), asStr(d)]))])) : {}; }
@@ -208,7 +229,7 @@ function normalize(p) {
   }
   out.sources = out.sources.filter(s => s && s.id).map(s => Object.assign({ id: s.id, csl: s.csl || {}, created: s.created || nowISO(), modified: s.modified || nowISO() }, s.osint && typeof s.osint === 'object' ? { osint: s.osint } : {}, typeof s.annotation === 'string' && s.annotation ? { annotation: s.annotation } : {}, typeof s.transcript === 'string' && s.transcript ? { transcript: s.transcript } : {}, s.pdfName ? { pdfName: s.pdfName } : {}, s.pdfOffset ? { pdfOffset: +s.pdfOffset || 0 } : {}, ST_OK.has(s.stype) ? { stype: s.stype } : {}, s.citeArchive ? { citeArchive: true } : {}, typeof s.zkey === 'string' && s.zkey ? { zkey: s.zkey.slice(0, 300) } : {},
     Array.isArray(s.photos) && s.photos.length ? { photos: s.photos } : {}, Array.isArray(s.evidence) && s.evidence.length ? { evidence: s.evidence } : {}, s.read ? { read: s.read } : {}, s.prio ? { prio: 1 } : {}, s.rc ? { rc: s.rc } : {}, Array.isArray(s.hls) && s.hls.length ? { hls: cleanHls(s.hls) } : {},
-    s.lc && typeof s.lc === 'object' ? { lc: Object.fromEntries(['at', 'url', 'ts', 'st', 'err'].filter(k => s.lc[k] != null && s.lc[k] !== '').map(k => [k, k === 'err' ? 1 : String(s.lc[k]).slice(0, 300)]).filter(([k, v]) => k !== 'url' || WB_OK_N.test(v))) } : {}));
+    s.lc && typeof s.lc === 'object' ? { lc: Object.fromEntries(['at', 'url', 'ts', 'st', 'err', 'kept'].filter(k => s.lc[k] != null && s.lc[k] !== '').map(k => [k, k === 'err' || k === 'kept' ? 1 : String(s.lc[k]).slice(0, 300)]).filter(([k, v]) => k !== 'url' || WB_OK_N.test(v))) } : {}));
   { // datasets and dashboards (1.7)
     const arr = v => (Array.isArray(v) ? v : []), obj = v => v && typeof v === 'object' && !Array.isArray(v), strs = v => arr(v).map(rstr).filter(Boolean);
     out.datasets = arr(out.datasets).filter(obj).map(d => ({ id: rstr(d.id) || uid('ds'), name: rstr(d.name) || 'Data', cols: arr(d.cols).map(rstr).slice(0, 500), rows: arr(d.rows).filter(Array.isArray).slice(0, 100000).map(r => r.slice(0, 500).map(rstr)), sourceId: rstr(d.sourceId), note: rstr(d.note), created: rstr(d.created) || nowISO(), modified: rstr(d.modified) || nowISO() }));
@@ -265,7 +286,7 @@ function hardenProject(p) {
 /* a dashboard tile, tidied: used for saved dashboards and for the copies data-linked figures, tables and numbers keep */
 function normTile(t) {
   const rstr = v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : ''), arr = v => (Array.isArray(v) ? v : []), strs = v => arr(v).map(rstr).filter(Boolean);
-  const TT = new Set(['stat', 'chart', 'map', 'timeline', 'table', 'text', 'image', 'video']), KS = new Set(['bar', 'hbar', 'stack', 'line', 'area', 'multi', 'dot', 'scatter', 'hist', 'heat', 'choro']), clamp = (v, a, b, d) => { v = Math.round(+v); return v >= a && v <= b ? v : d; };
+  const TT = new Set(['stat', 'chart', 'map', 'timeline', 'table', 'text', 'image', 'video']), KS = new Set(['bar', 'hbar', 'stack', 'line', 'area', 'multi', 'dot', 'scatter', 'hist', 'heat', 'choro', 'slope']), clamp = (v, a, b, d) => { v = Math.round(+v); return v >= a && v <= b ? v : d; };
   if (!t || typeof t !== 'object' || Array.isArray(t) || !TT.has(t.type)) return null;
   return { id: rstr(t.id) || uid('tl'), type: t.type, w: clamp(t.w, 1, 4, 2), h: clamp(t.h, 1, 3, 2), title: rstr(t.title), note: rstr(t.note), ds: rstr(t.ds), sourceId: rstr(t.sourceId),
     col: rstr(t.col), agg: AGG.some(a => a[0] === t.agg) ? t.agg : 'latest', fmt: ['n', 'd1', 'pct', 'usd', 'k'].includes(t.fmt) ? t.fmt : 'n', prefix: rstr(t.prefix), suffix: rstr(t.suffix),
@@ -306,12 +327,23 @@ function sampleProject() {
 /* ---------------- persistence ----------------
    The project file (JSON) is the real copy. The browser keeps a working copy in IndexedDB
    (falls back to localStorage) so nothing is lost on a crash; reminders nudge you to save the file. */
+/* 3.0: is a dialog open? Asked at every key press, and a long chapter makes the whole page slow to search, so the
+   dialogs (a few dozen, a live list) are asked instead */
+const DLGS = document.getElementsByTagName('dialog');
+function dlgOpenFirst() { for (const d of DLGS) if (d.open) return d; return null; }
+const dlgOpenAny = () => !!dlgOpenFirst();
+function dlgOpenModal() { for (const d of DLGS) if (d.open) { try { if (d.matches(':modal')) return true; } catch (e) { return true; } } return false; }
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 const idb = (() => {
   let dbp = null;
   const open = () => dbp || (dbp = new Promise((res, rej) => {
-    try { const r = indexedDB.open('commonplace', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }
+    try {
+      const r = indexedDB.open('commonplace', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onerror = () => rej(r.error);
+      // 3.0: if the browser's storage for the site is cleared (or Erase everything runs in another tab), let go of the old
+      // database at once so it can go, and start a fresh one at the next write, pictures and all
+      r.onsuccess = () => { const db = r.result; const drop = () => { try { db.close(); } catch (e) {} dbp = null; if (typeof ASSET_SEEN !== 'undefined') ASSET_SEEN = null; if (typeof DOC_SEEN !== 'undefined') DOC_SEEN.clear(); }; db.onversionchange = drop; db.onclose = drop; res(db); };
+    }
     catch (e) { rej(e); }
   }));
   return {
@@ -321,20 +353,73 @@ const idb = (() => {
 })();
 const PREFS_KEY = 'commonplace.prefs';
 const POPOUT = (() => { const m = /[#&]popout=(notes|sources|desk|doc)(?:&dv=([a-z]+))?(?:&doc=([\w-]+))?/.exec(location.hash); return m ? { view: m[1], dv: m[2] || '', doc: m[3] || '' } : null; })();
-let PREFS = { remindMins: 15, sessionGoal: 0, typewriter: true, dimOthers: true, uncitedMin: 40, spellcheck: true };
+const PREFS_DEF = { remindMins: 15, sessionGoal: 0, typewriter: true, dimOthers: true, uncitedMin: 40, spellcheck: true }; // what a setting is when nothing's been chosen
+let PREFS = Object.assign({}, PREFS_DEF);
 try { Object.assign(PREFS, JSON.parse(lsGet(PREFS_KEY) || '{}')); } catch (e) {}
 const savePrefs = () => (POPOUT ? false : lsSet(PREFS_KEY, JSON.stringify(PREFS)));
 let autosaveOk = true, dirtySince = null, snoozeUntil = 0, lastFileName = '';
-function sessionRecord() {
-  return JSON.stringify({ project: P, curDocId, dirtyFile, dirtySince, lastFileSave: lastFileSave ? lastFileSave.toISOString() : null, lastFileName, stamp: Date.now() });
+function sessionRecord(assetsApart = false) {
+  const project = assetsApart ? Object.assign({}, P, { assets: undefined, docs: P.docs.map(d => Object.assign({}, d, { html: undefined })) }) : P;
+  return JSON.stringify({ project, assetsIn: assetsApart ? ASSET_KEY : undefined, htmlIn: assetsApart ? DOC_KEY : undefined, curDocId, dirtyFile, dirtySince, lastFileSave: lastFileSave ? lastFileSave.toISOString() : null, lastFileName, stamp: Date.now(), by: APP_VERSION });
+}
+/* 3.0: an unlocked project's pictures are kept beside the working copy, under a key of their own, and written only
+   when they change. They're most of a picture-heavy book's size, and writing them again at every pause in typing
+   held the page up. A locked project's working copy stays one sealed record, pictures and all. */
+const ASSET_KEY = STORE_KEY + ':assets'; // the list of pictures kept, each under ASSET_KEY + ':' + its id
+let ASSET_SEEN = null;
+const assetSig = a => { const d = (a && a.data) || ''; return d.length + ':' + fnv(d.slice(0, 64) + d.slice(-64)); };
+async function persistAssets() { // each picture written once, when it's new or changed; one gone from the project is removed
+  if (!ASSET_SEEN) { try { ASSET_SEEN = JSON.parse((await idb.get(ASSET_KEY)) || 'null'); } catch (e) {} if (!ASSET_SEEN || typeof ASSET_SEEN !== 'object' || Array.isArray(ASSET_SEEN)) ASSET_SEEN = {}; }
+  const now = {}; let changed = false;
+  for (const [id, a] of Object.entries(P.assets || {})) { const sig = assetSig(a); now[id] = sig; if (ASSET_SEEN[id] !== sig) { await idb.set(ASSET_KEY + ':' + id, JSON.stringify(a)); changed = true; } }
+  for (const id of Object.keys(ASSET_SEEN)) if (!(id in now)) { await idb.set(ASSET_KEY + ':' + id, ''); changed = true; }
+  if (changed) { await idb.set(ASSET_KEY, JSON.stringify(now)); ASSET_SEEN = now; }
+}
+/* 3.0: each chapter's words likewise, under DOC_KEY + ':' + its id, written when they change: at a pause in typing,
+   only the chapter you're in is written, not the whole book again. Words of a chapter no longer in the project go
+   once the record that leaves it out is written. */
+const DOC_KEY = STORE_KEY + ':doc';
+const DOC_SEEN = new Map();
+async function persistDocs() { for (const d of P.docs) { const h = d.html || ''; if (DOC_SEEN.get(d.id) !== h) { await idb.set(DOC_KEY + ':' + d.id, h); DOC_SEEN.set(d.id, h); } } }
+async function tidyDocs() { const ids = new Set(P.docs.map(d => d.id)); for (const id of [...DOC_SEEN.keys()]) if (!ids.has(id)) { DOC_SEEN.delete(id); try { await idb.set(DOC_KEY + ':' + id, ''); } catch (e) {} } }
+/* a locked project's working copy is one sealed record: anything kept apart while it was unlocked is removed, so no
+   plain copy of its words or pictures stays in this browser */
+let apartDropped = false;
+async function dropApart() {
+  if (apartDropped && !DOC_SEEN.size) return;
+  try {
+    for (const id of [...DOC_SEEN.keys()]) await idb.set(DOC_KEY + ':' + id, '');
+    for (const d of P.docs) await idb.set(DOC_KEY + ':' + d.id, '');
+    const idx = JSON.parse((await idb.get(ASSET_KEY)) || '{}') || {};
+    for (const id of Object.keys(idx)) await idb.set(ASSET_KEY + ':' + id, '');
+    await idb.set(ASSET_KEY, '{}');
+  } catch (e) { console.warn('drop', e); }
+  DOC_SEEN.clear(); ASSET_SEEN = null; apartDropped = true;
+}
+async function loadAssets() {
+  const idx = JSON.parse((await idb.get(ASSET_KEY)) || '{}'), out = {};
+  for (const id of Object.keys(idx || {})) { try { const v = await idb.get(ASSET_KEY + ':' + id); if (v) out[id] = JSON.parse(v); } catch (e) {} }
+  return out;
+}
+/* 3.0: when this browser can't keep the working copy (its space is full, or the project is too big to write in one
+   piece), say so once, calmly, with a way to save: nothing typed is lost while the tab is open, and Save keeps it */
+let keptWarned = false;
+function keptNote() {
+  if (keptWarned) return; keptWarned = true;
+  toast('This browser has no room left to keep your work as you type. Nothing is lost while this tab is open: choose Save to keep it in your project file.', { label: 'Save now', fn: () => saveProject() });
 }
 async function persistLocal() {
   if (!P || POPOUT) return;
   syncEditor();
-  let rec = sessionRecord();
-  if (LOCK) rec = await sealText(rec, { stamp: Date.now() });
-  try { await idb.set(STORE_KEY, rec); autosaveOk = true; lsSet(STORE_KEY, 'idb'); }
-  catch (e) { autosaveOk = lsSet(STORE_KEY, rec); }
+  let rec = null;
+  if (!LOCK) { apartDropped = false; try { await persistAssets(); await persistDocs(); rec = sessionRecord(true); } catch (e) { rec = null; DOC_SEEN.clear(); } }
+  try { if (!rec) rec = LOCK ? await sealText(sessionRecord(), { stamp: Date.now() }) : sessionRecord(); }
+  catch (e) { console.warn('working copy', e); autosaveOk = false; updateSaveState(); keptNote(); return; } // too big to write as one piece: the file is still the copy that counts
+  try { await idb.set(STORE_KEY, rec); autosaveOk = true; lsSet(STORE_KEY, 'idb'); if (rec.includes('"htmlIn"')) tidyDocs(); else if (LOCK) await dropApart(); }
+  catch (e) { let full = rec; try { if (rec.includes('"assetsIn"')) full = sessionRecord(); } catch (e2) {} autosaveOk = lsSet(STORE_KEY, full); }
+  if (!autosaveOk) keptNote(); else keptWarned = false;
+  if (dirtyFile && typeof bkMaybe === 'function') bkMaybe();
+  if (typeof prjIndex === 'function') prjIndex();
   updateSaveState();
   if (PREFS.fileAutosave && dirtyFile) fileAutosave();
 }
@@ -342,11 +427,15 @@ const autosave = debounce(persistLocal, 700);
 async function loadLocal() {
   let a = null, b = null;
   try { const v = await idb.get(STORE_KEY); if (v) a = JSON.parse(v); } catch (e) {}
+  if (a && a.assetsIn === ASSET_KEY && a.project && !isLocked(a)) { try { a.project.assets = await loadAssets(); } catch (e) { a.project.assets = {}; } }
+  if (a && a.htmlIn === DOC_KEY && a.project && Array.isArray(a.project.docs) && !isLocked(a)) for (const d of a.project.docs) { try { d.html = (await idb.get(DOC_KEY + ':' + d.id)) || ''; DOC_SEEN.set(d.id, d.html); } catch (e) { d.html = ''; } }
   try { const v = lsGet(STORE_KEY); if (v && v !== 'idb') b = JSON.parse(v); } catch (e) {}
+  // a plain copy beside a locked one is what 2.x left as the page closed: never prefer it, and don't keep it
+  if (a && b && isLocked(a) && !isLocked(b)) { lsSet(STORE_KEY, 'idb'); return a; }
   if (a && b) return (b.stamp || 0) > (a.stamp || 0) ? b : a;
   return a || b;
 }
-function markDirty() { if (POPOUT) { if (P) P.modified = nowISO(); popPush(); return; } if (typeof requestPersist === 'function') requestPersist(); if (!dirtyFile || !dirtySince) { dirtyFile = true; dirtySince = dirtySince || Date.now(); } P.modified = nowISO(); updateSaveState(); autosave(); popSync(); if (SPLIT.on && SPLIT.view === 'doc') splitDocRefresh(); }
+function markDirty() { if (POPOUT) { if (P) P.modified = nowISO(); popPush(); return; } if (typeof requestPersist === 'function') requestPersist(); if (typeof storageWatch === 'function') storageWatch(); if (!dirtyFile || !dirtySince) { dirtyFile = true; dirtySince = dirtySince || Date.now(); } P.modified = nowISO(); updateSaveState(); autosave(); popSync(); if (SPLIT.on && SPLIT.view === 'doc') splitDocRefresh(); }
 function updateSaveState() {
   const el = $('#saveState');
   if (dirtyFile) { el.textContent = autosaveOk ? 'Unsaved changes · kept in browser' : 'Unsaved changes'; el.dataset.s = 'Unsaved'; el.classList.add('dirty'); }
@@ -401,47 +490,93 @@ function pageCSP(html) {
 /* Every request Anabasis makes to the internet goes through here, so "Work offline" in Settings stops them all.
    (The page's own policy already limits where they can go: DOI, Crossref, DataCite, Open Library, Wikipedia,
    the Wayback Machine, and GitHub.) */
-function netFetch(url, opt) {
+/* Every lookup goes through here. 3.0: one that gets no answer gives up after 20 seconds with a plain message, rather
+   than leaving a dialog waiting on a connection that dropped (the stress test pulls the network mid-lookup). */
+const NET_WAIT = 20000;
+function netFetch(url, opt = {}) {
   if (PREFS.offline) return Promise.reject(new Error('Anabasis is set to work offline (Settings), so it didn’t go online.'));
-  return fetch(url, opt);
+  const c = new AbortController(), t = setTimeout(() => c.abort(), opt.wait || NET_WAIT);
+  let host = ''; try { host = new URL(url).hostname; } catch (e) {}
+  return fetch(url, Object.assign({}, opt, { signal: c.signal })).then(r => {
+    // the body is read later by the caller: keep the clock running until it's read, then stop it
+    const read = k => () => r[k].call(r).finally(() => clearTimeout(t));
+    return new Proxy(r, { get: (o, k) => (k === 'json' || k === 'text' || k === 'arrayBuffer' || k === 'blob') ? read(k) : (typeof o[k] === 'function' ? o[k].bind(o) : o[k]) });
+  }, e => {
+    clearTimeout(t);
+    if (c.signal.aborted) { const x = new Error(`No answer from ${host || 'the server'} after ${Math.round((opt.wait || NET_WAIT) / 1000)} seconds. Check your connection and try again.`); x.timeout = true; throw x; }
+    throw new Error(`Couldn’t reach ${host || 'the server'}. Check your connection and try again.`); // not the browser's own wording ("Failed to fetch")
+  });
+}
+// 3.0: a locked project's content leaving it unsealed (a Word file, a PDF, a web page, a copy for someone) is asked about
+// once a session: the lock protects the project and its copies in this browser, not files you make from it
+let LOCK_OUT_OK = false;
+const sealedOut = (name, text, type) => type === 'application/x-anabasis' || / - recovery key\.txt$/.test(name) || (typeof text === 'string' && /^\s*\{[\s\S]{0,400}?"encrypted"\s*:\s*1\b/.test(text.slice(0, 500)));
+async function lockOutOk(what) {
+  if (!LOCK || LOCK_OUT_OK) return true;
+  const ok = await ask('This won’t be locked', `“${P.title || 'This project'}” is locked, but ${what} isn’t: anyone who has it can read it. Go ahead? You won’t be asked again until you close Anabasis or lock it again.`, 'Go ahead');
+  if (ok) LOCK_OUT_OK = true; return ok;
 }
 function download(name, text, type) {
+  if (LOCK && !LOCK_OUT_OK && !sealedOut(name, text, type)) { lockOutOk(`the file “${name}”`).then(ok => { if (ok) download(name, text, type); }); return; }
   if (type === 'text/html' && typeof text === 'string') text = pageCSP(text);
   const blob = text instanceof Blob ? text : new Blob([text], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
-function projectJSON() { syncEditor(); qmFlush(); return JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO() }), null, 2); }
+/* the project as an object, its pictures attached rather than written out as text: a picture-heavy book's pictures
+   make a JSON string too long for a browser to hold (over half a gigabyte) */
+function projectBareJSON() { syncEditor(); qmFlush(); return JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), docs: P.docs.map(qmLean), assets: undefined })); }
+function projectObj() { const o = JSON.parse(projectBareJSON()); o.assets = P.assets || {}; return o; }
+function projectJSON() { syncEditor(); qmFlush(); return JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), docs: P.docs.map(qmLean) }), null, 2); }
+// 3.0, lighter: a ledger's copy of the text as of its last snapshot is a cache; files leave it out, and it's rebuilt from the chain
+function qmLean(d) { if (!d.ledger) return d; const L = Object.assign({}, d.ledger); delete L.last; delete L.text; return Object.assign({}, d, { ledger: L }); }
 async function saveProject(saveAs = false) {
-  let text; try { text = await projectFileText(); } catch (e) { toast(e.message); return; }
-  const types = [{ description: 'Anabasis project', accept: { 'application/json': ['.json'] } }];
   if (!fileHandle && pendingHandle && !saveAs) { try { if (!pendingHandle.requestPermission || (await pendingHandle.requestPermission({ mode: 'readwrite' })) === 'granted') fileHandle = pendingHandle; } catch (e) {} }
   if (window.showSaveFilePicker && (saveAs || !fileHandle)) {
-    try { fileHandle = await window.showSaveFilePicker({ suggestedName: fileSafe(P.title) + '.json', types }); }
+    try { fileHandle = await window.showSaveFilePicker({ suggestedName: fileSafe(P.title) + '.anabasis', types: PKG_TYPES }); }
     catch (e) { if (e.name === 'AbortError') return; fileHandle = null; }
   }
+  let text; try { text = await projectFileData(fileHandle ? fileHandle.name : '.anabasis'); } catch (e) { toast(e.message); return; }
+  const bkExt = /\.json$/i.test(fileHandle ? fileHandle.name : '') ? '.json' : '.anabasis'; setTimeout(() => bkToFolder(text, bkExt), 0);
   if (fileHandle) {
-    try { const w = await fileHandle.createWritable(); await w.write(text); await w.close(); await verifyWritten(fileHandle, text); pendingHandle = null; autoFailed = false; afterSave(fileHandle.name, 'Saved to ' + fileHandle.name + (LOCK ? ' (locked)' : '') + (PREFS.fileAutosave ? '. Autosave is on.' : '')); return; }
+    try { const w = await fileHandle.createWritable(); await w.write(text); await w.close(); await verifyWritten(fileHandle, text); await syncNote(fileHandle); pendingHandle = null; autoFailed = false; afterSave(fileHandle.name, 'Saved to ' + fileHandle.name + (LOCK ? ' (locked)' : '') + (PREFS.fileAutosave ? '. Autosave is on.' : '')); return; }
     catch (e) { console.warn(e); if (e.verify) toast(e.message); fileHandle = null; }
   }
-  const name = fileSafe(P.title) + '.json';
-  download(name, text, 'application/json');
+  const name = fileSafe(P.title) + '.anabasis';
+  download(name, text, 'application/x-anabasis');
   afterSave(name, 'Project downloaded as ' + name);
 }
-function afterSave(name, msg) { setTimeout(() => ghAfterSave(false), 50); rememberRecent(fileHandle, name); dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = name; persistLocal(); updateSaveState(); toast(msg); }
+/* 3.0: pictures past what a phone or tablet can hold. Tested: 500 MB of pictures opens and saves on a computer; a
+   tablet's browser runs short of memory past about 150 MB. Said once a session, when it's opened or saved. */
+const PICS_TABLET_MB = 150;
+let picsWarned = false;
+function picturesNote() {
+  if (picsWarned || !P || !P.assets) return;
+  let n = 0; for (const a of Object.values(P.assets)) n += ((a && a.data) || '').length * 0.75;
+  if (n / 1e6 < PICS_TABLET_MB) return;
+  picsWarned = true;
+  toast(`This project’s pictures take ${Math.round(n / 1e6)} MB. It works on a computer, but a phone or tablet may run out of memory opening it. Smaller copies of the biggest pictures help.`, { label: 'OK', fn() {} });
+}
+function afterSave(name, msg) { setTimeout(picturesNote, 1500); setTimeout(() => ghAfterSave(false), 50); setTimeout(() => prjIndex(true), 80); rememberRecent(fileHandle, name); dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = name; persistLocal(); updateSaveState(); toast(msg); }
 async function openProject() {
   if (dirtyFile && !(await ask('Open another project?', 'Your current project has changes that aren’t saved to a file. They stay in this browser’s autosave only until the new project replaces them.', 'Open anyway'))) return;
+  if (dirtyFile) await bkTake('before'); // so the unsaved work can still be found under Checkpoints → Automatic backups
   if (window.showOpenFilePicker) {
     try {
-      const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/json': ['.json'] } }] });
-      const f = await h.getFile(); loadProjectText(await f.text(), h, f.name); return;
+      const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'], 'application/json': ['.json'] } }] });
+      const f = await h.getFile(); loadProjectFile(f, h); return;
     } catch (e) { if (e.name === 'AbortError') return; }
   }
   $('#fileOpen').click();
 }
 async function verifyWritten(h, text) { // read the file back; a mismatch means the disk copy can't be trusted
-  try { const back = await (await h.getFile()).text(); if (back === text) return; } catch (e) { return; } // browsers that can't read back: trust the write
+  try {
+    const f = await h.getFile();
+    // a big package is compared by size and its first and last 8 MB, rather than read back whole beside the copy in hand
+    const part = async (b, big) => sha256Hex(await (big ? new Blob([b.slice(0, 8e6), b.slice(-8e6)]) : b).arrayBuffer());
+    if (typeof text === 'string' ? (await f.text()) === text : f.size === text.size && (await part(f, f.size > 64e6)) === (await part(text, text.size > 64e6))) return;
+  } catch (e) { return; } // browsers that can't read back: trust the write
   const err = new Error('The saved file didn’t match what Anabasis wrote, so a copy was downloaded instead. Keep that copy.'); err.verify = true; throw err;
 }
 function repairJSON(text) { // fix the damage that's common in files that were cut off, hand-edited or synced badly
@@ -450,9 +585,9 @@ function repairJSON(text) { // fix the damage that's common in files that were c
   for (const c of tries) { try { return JSON.parse(c); } catch (e) {} }
   return null;
 }
-async function loadProjectText(text, handle = null, name = '') {
+async function loadProjectText(text, handle = null, name = '', assets = null, opts = {}) { // opts.restore: a backup chosen to go back to
   let data, newLock = null, repaired = false;
-  try { data = JSON.parse(text); } catch (e) {
+  try { data = JSON.parse(text); if (assets && data && typeof data === 'object') data.assets = assets; } catch (e) {
     data = repairJSON(text);
     if (data) { repaired = true; handle = null; }
     else {
@@ -469,23 +604,24 @@ async function loadProjectText(text, handle = null, name = '') {
   if (isLocked(data)) {
     const r = await unlockLoop(data, `Unlock “${(name || 'project').replace(/\.json$/i, '')}”`, 'This project file is locked with a password.', false);
     if (!r) return;
-    try { data = JSON.parse(r.text); newLock = r.lock; } catch (e) { toast('That file couldn’t be read.'); return; }
+    try { data = JSON.parse(r.text); newLock = r.lock; UNSEALED = r.crdt ? { crdt: r.crdt, o: r.o } : null; } catch (e) { toast('That file couldn’t be read.'); return; }
   }
   if (!data || (!Array.isArray(data.docs) && !Array.isArray(data.notes) && !Array.isArray(data.sources))) { toast('That doesn’t look like an Anabasis project.'); return; }
   let useLocal = false;
   const local = await loadLocal();
-  if (local && local.project && data.id && local.project.id === data.id && local.dirtyFile && (local.project.modified || '') > (data.modified || '')) {
+  if (!opts.restore && local && local.project && data.id && local.project.id === data.id && local.dirtyFile && (local.project.modified || '') > (data.modified || '')) {
     const when = new Date(local.project.modified).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     useLocal = await ask('This browser has newer work', `You have unsaved edits to “${local.project.title}” from ${when} in this browser, newer than the file you opened. Keep working from the newer browser copy? (Choose Cancel to use the file as saved.)`, 'Use newer copy');
   }
   let np; try { np = normalize(useLocal ? local.project : data); } catch (e) { console.error(e); toast('That project couldn’t be opened: ' + e.message); return; }
   P = np;
-  LOCK = newLock; document.body.classList.toggle('locked', !!LOCK); pendingHandle = null; autoFailed = false; ghUnsealToken();
+  LOCK = newLock; LOCK_OUT_OK = false; document.body.classList.toggle('locked', !!LOCK); pendingHandle = null; autoFailed = false; ghUnsealToken(); setTimeout(lockAfterOpen, 0);
   fileHandle = handle; lastFileName = name || (handle && handle.name) || ''; lastFileSave = null;
   dirtyFile = useLocal; dirtySince = useLocal ? (local.dirtySince || Date.now()) : null;
   srcVersion++;
   if (!P.docs.length) P.docs.push(newDoc());
   closePanel();
+  refsHold = true; setTimeout(() => { refsHold = false; }, 0); // a long book opens first; its citations are formatted a moment later
   openDoc((useLocal && P.docs.some(d => d.id === local.curDocId)) ? local.curDocId : P.docs[0].id, true);
   renderAll(); if (P.docs.some(d => hasMath(d.html))) mathLoad();
   persistLocal();
@@ -562,12 +698,17 @@ function previewBib(style, id) {
 }
 
 /* ---------------- markers ---------------- */
-function citeHTML(items, note = '') {
-  return `<span class="cite" contenteditable="false" data-items="${esc(JSON.stringify(items))}"${note && note.trim() ? ` data-cnote="${esc(note.trim())}"` : ''}>[cite]</span>`;
+function citeHTML(items, note = '', pos = '') {
+  return `<span class="cite" contenteditable="false" data-items="${esc(JSON.stringify(items))}"${note && note.trim() ? ` data-cnote="${esc(note.trim())}"${pos === 'before' ? ' data-cnpos="before"' : ''}` : ''}>[cite]</span>`;
 }
 /* Your own words after a citation, in the same note: "Xenophon, Anabasis, IV.7. Dakyns places it farther east." */
-function withCommentary(html, note) {
+function withCommentary(html, note, pos = 'after') {
   note = String(note || '').trim(); if (!note) return html;
+  if (pos === 'before') { // "On the route, see Xenophon, Anabasis, IV.7." or "Dakyns disagrees. Xenophon, Anabasis, IV.7."
+    if (!htmlToText(html || '').trim()) return inlineMd(note);
+    const sep = /[.!?:;,]["”’)\]]*$/.test(note) || /\b(see|see also|cf\.?|compare|in|on|from|following|quoted in|cited in)$/i.test(note) ? ' ' : '. ';
+    return inlineMd(note) + sep + (html || '');
+  }
   const t = htmlToText(html || '').trim(), sep = !t ? '' : /[.!?:;]["”’)\]]*$/.test(t) ? ' ' : '. ';
   return (html || '') + sep + inlineMd(note);
 }
@@ -582,8 +723,8 @@ function inlineMd(s) { return sanitize(marked.parseInline(String(s || ''))); }
    reused until its citations, its style or any source changes (moving between chapters, exporting). */
 const REFS_CACHE = new Map();
 function computeRefs(doc, markers) {
-  const key = [doc.id, doc.style, docLang(doc), doc.layout.bib, !!doc.layout.bibSplit, srcVersion, P.sources.length,
-    markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
+  const key = [doc.id, doc.style, docLang(doc), doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', srcVersion, P.sources.length,
+    markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || '') + (m.dataset.cnpos === 'before' ? '«' : ''))).join('§')].join('|');
   const hit = REFS_CACHE.get(key);
   if (hit) { REFS_CACHE.delete(key); REFS_CACHE.set(key, hit); return Object.assign({}, hit, { disp: hit.disp.map((d, i) => Object.assign({}, d, { m: markers[i] })) }); }
   const out = computeRefsNow(doc, markers);
@@ -593,7 +734,9 @@ function computeRefs(doc, markers) {
 }
 function computeRefsNow(doc, markers) {
   if (STYLES[doc.style].custom) return computeOsint(doc, markers);
-  const style = doc.style, isNote = STYLES[style].note, eng = getEngine(style, engines, docCslLang(doc));
+  // 3.0: the citation engine is built only when something needs formatting (it costs a large fraction of a second
+  // the first time, which a document without citations shouldn't pay at startup)
+  const style = doc.style, isNote = STYLES[style].note; let eng = null; const E = () => eng || (eng = getEngine(style, engines, docCslLang(doc)));
   let n = 0; const citations = [], byId = new Map(), notes = [], disp = [];
   markers.forEach((m, i) => {
     if (m.classList.contains('fn')) { n++; disp.push({ m, type: 'fn', n }); notes.push({ n, html: inlineMd(m.dataset.text) }); return; }
@@ -605,23 +748,42 @@ function computeRefsNow(doc, markers) {
     }
     const ni = isNote ? ++n : 0, cid = 'c' + i, cnote = (m.dataset.cnote || '').trim();
     citations.push({ citationID: cid, citationItems: items.map(cleanCiteItem), properties: { noteIndex: ni } });
-    const d = { m, type: 'cite', n: ni, cid, html: '', cnote }; disp.push(d); byId.set(cid, d);
+    const d = { m, type: 'cite', n: ni, cid, html: '', cnote, cnpos: m.dataset.cnpos === 'before' ? 'before' : 'after' }; disp.push(d); byId.set(cid, d);
     if (isNote) notes.push({ n: ni, cid });
     else if (cnote) { d.nref = ++n; notes.push({ n: d.nref, html: inlineMd(cnote) }); }
   });
-  try { eng.rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d) d.html = html; }); }
-  catch (e) { console.error('citeproc', e); }
-  notes.forEach(x => { if (x.cid) { const d = byId.get(x.cid); x.html = withCommentary(d.html, d.cnote); } });
+  const needBib = doc.layout.bib !== 'none' && (citations.length > 0 || (doc.layout.bib === 'all' && P.sources.length > 0));
+  if (citations.length || needBib) {
+    try { E().rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d) d.html = html; }); }
+    catch (e) { console.error('citeproc', e); }
+  }
+  notes.forEach(x => { if (x.cid) { const d = byId.get(x.cid); x.html = withCommentary(d.html, d.cnote, d.cnpos); } });
   let bib = null;
-  if (doc.layout.bib !== 'none') {
+  if (needBib) {
     try {
-      eng.updateUncitedItems(doc.layout.bib === 'all' ? P.sources.map(s => s.id) : []);
-      const b = eng.makeBibliography();
-      if (b && b[1].length) bib = { entries: doc.layout.bibSplit ? splitBib(b) : b[1], hanging: !!b[0].hangingindent };
+      E().updateUncitedItems(doc.layout.bib === 'all' ? P.sources.map(s => s.id) : []);
+      const b = E().makeBibliography();
+      if (b && b[1].length) { if (doc.layout.bibAnnot) b[1] = annotateBib(b); bib = { entries: doc.layout.bibSplit ? splitBib(b) : b[1], hanging: !!b[0].hangingindent }; }
     } catch (e) { console.error('bibliography', e); }
   }
-  return { isNote, disp, notes: notes.sort((a, b) => a.n - b.n), bib, heading: STYLES[style].bib };
+  return { isNote, disp, notes: notes.sort((a, b) => a.n - b.n), bib, heading: bib && doc.layout.bibAnnot ? 'Annotated ' + STYLES[style].bib : STYLES[style].bib };
 }
+/* An annotated bibliography in place of the plain one (Page setup): each entry is followed by the source's
+   annotation, or its summary notes. The annotation travels with its entry (grouping keeps them together); exports
+   split it off with bibParts() and set it as its own indented paragraph. */
+function annSig() { // changes whenever an annotation or summary note does, so an annotated bibliography stays current
+  let h = 5381; const add = t => { for (let i = 0; i < t.length; i++) h = (h * 33 + t.charCodeAt(i)) | 0; };
+  P.sources.forEach(s => add(s.id + (s.annotation || ''))); P.notes.forEach(n => { if (n.kind === 'summary' && n.sourceId) add(n.sourceId + n.body); });
+  return 'a' + h;
+}
+function sourceAnnotation(s) { return (s.annotation || P.notes.filter(n => n.sourceId === s.id && n.kind === 'summary').map(n => plainMd(n.body)).join(' ')).replace(/\s+/g, ' ').trim(); }
+function annotateBib(b) {
+  const ids = (b[0].entry_ids || []).map(x => Array.isArray(x) ? x[0] : x);
+  if (ids.length !== b[1].length) return b[1];
+  return b[1].map((e, i) => { const s = P.sources.find(x => x.id === ids[i]), t = s ? sourceAnnotation(s) : ''; return t ? e + `<div class="csl-entry bib-annot">${esc(t)}</div>` : e; });
+}
+const BIB_ANNOT = '<div class="csl-entry bib-annot">';
+function bibParts(h) { const i = h.indexOf(BIB_ANNOT); return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i)]; }
 /* Bibliography in groups by source type (Primary sources, Secondary sources…), when Page setup asks for it. */
 function splitBib(b) {
   const ids = (b[0].entry_ids || []).map(x => Array.isArray(x) ? x[0] : x), byId = new Map(P.sources.map(s => [s.id, s.stype || '']));
@@ -781,7 +943,7 @@ function curDoc() { return P.docs.find(d => d.id === curDocId); }
    It shows a process; it can't prove who wrote a document, and the report says so.
    Everything in a ledger is treated as hostile when it is read back (qmClean).
    ================================================================ */
-const QM_KINDS = { start: 1, snap: 1, paste: 1, pause: 1, resume: 1, anchor: 1 };
+const QM_KINDS = { start: 1, snap: 1, edit: 1, paste: 1, pause: 1, resume: 1, anchor: 1, compact: 1 }; // edit and compact: 3.0
 const QM_SRC = { outside: 1, note: 1, quote: 1, moved: 1 };
 const QM_MAX_EVENTS = 200000, QM_MAX_CHARS = 40e6, QM_SNAP_MS = 120e3, QM_GAP_MS = 5 * 60e3, QM_X_MAX = 20000;
 const QM_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/, QM_B64 = /^[A-Za-z0-9+/=]{0,44}$/, QM_ID = /^[\w-]{1,80}$/;
@@ -805,7 +967,10 @@ function qmDiff(a, b) {
   return { a: i, r: a.length - i - j, s: b.slice(i, b.length - j) };
 }
 const qmApply = (paras, d) => paras.slice(0, d.a).concat(d.s, paras.slice(d.a + d.r));
-function qmReplay(L, upto = Infinity) { let p = []; for (let i = 0; i < L.events.length && i <= upto; i++) { const e = L.events[i]; if (e.k === 'snap') p = qmApply(p, e.d); } return p; }
+// 3.0, lighter: a change inside one paragraph is kept as just that change (where, how much went, what came), not the whole paragraph
+const qmEdit = (paras, d) => { const p = paras.slice(), t = p[d.a] || ''; p[d.a] = t.slice(0, d.o) + d.s + t.slice(d.o + d.x); return p; };
+const QM_TEXT = { snap: qmApply, edit: qmEdit }; // the entries that change the text
+function qmReplay(L, upto = Infinity) { let p = []; for (let i = 0; i < L.events.length && i <= upto; i++) { const e = L.events[i]; if (Object.hasOwn(QM_TEXT, e.k)) p = QM_TEXT[e.k](p, e.d); } return p; }
 const qmQuick = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(36) + '.' + s.length; }
 const QM_OK = new WeakSet();
 function qmPrev(L) { // the text as of the last snapshot: a cache beside the chain (checked once, rebuilt from the chain if it doesn't match)
@@ -823,6 +988,12 @@ function qmSnap(d, flags) {
   if (!qmOn(d)) return false;
   const L = d.ledger, prev = qmPrev(L), now = qmParasOf(d), df = qmDiff(prev, now);
   if (!df.r && !df.s.length) return false;
+  if (df.r === 1 && df.s.length === 1 && !(flags && flags.pre)) { // one paragraph changed: keep the change inside it
+    const was = prev[df.a], is = df.s[0]; let i = 0; const n = Math.min(was.length, is.length); while (i < n && was[i] === is[i]) i++;
+    let j = 0; while (j < n - i && was[was.length - 1 - j] === is[is.length - 1 - j]) j++;
+    const e = { a: df.a, o: i, x: was.length - i - j, s: is.slice(i, is.length - j), w: qmWords(now) };
+    if (e.s.length + 40 < is.length) { qmAppend(d, 'edit', Object.assign(e, flags && flags.out ? { out: 1 } : {})); L.last = now; L.text = qmQuick(now.join('\n')); qmLastSnap = Date.now(); return true; }
+  }
   qmAppend(d, 'snap', Object.assign({ a: df.a, r: df.r, s: df.s, w: qmWords(now) }, flags || {}));
   L.last = now; L.text = qmQuick(now.join('\n')); qmLastSnap = Date.now();
   return true;
@@ -844,7 +1015,7 @@ function qmSource(norm) {
   if (norm.length >= 12) {
     const n = P.notes.find(n => n.body && qmNorm(n.body).includes(norm));
     if (n) return { src: n.kind === 'quote' && n.sourceId ? 'quote' : 'note', ref: QM_ID.test(n.id) ? n.id : undefined };
-    const d = curDoc(), last = d && d.ledger ? (d.ledger.last || []).join(' ') : '';
+    const d = curDoc(), last = d && d.ledger ? qmPrev(d.ledger).join(' ') : '';
     if (last.includes(norm) || qmProjectText().includes(norm)) return { src: 'moved' };
   }
   return { src: 'outside' };
@@ -870,6 +1041,8 @@ function qmValid(e) {
       let n = 0; for (const t of d.s) { if (typeof t !== 'string') return 0; n += t.length; } return n + 1;
     }
     case 'paste': return only('src', 'via', 'w', 'x', 'ref') && QM_SRC[d.src] && (d.via === 'paste' || d.via === 'insert') && qmInt(d.w) && typeof d.x === 'string' && d.x.length <= QM_X_MAX && (!('ref' in d) || QM_ID.test(d.ref)) ? d.x.length + 1 : 0;
+    case 'edit': return only('a', 'o', 'x', 's', 'w', 'out') && qmInt(d.a) && qmInt(d.o) && qmInt(d.x) && qmInt(d.w) && typeof d.s === 'string' && (!('out' in d) || d.out === 1) ? d.s.length + 1 : 0;
+    case 'compact': return only('before', 'after', 'ledger', 'bytes', 'clients') && /^[0-9a-f]{64}$/.test(d.before) && d.before === d.after && QM_B64.test(d.ledger) && Array.isArray(d.bytes) && d.bytes.length === 2 && d.bytes.every(qmInt) && qmInt(d.clients) ? 1 : 0;
     case 'pause': case 'resume': return only() ? 1 : 0;
     case 'anchor': return only('sha', 'at') && /^[0-9a-f]{7,64}$/.test(d.sha) && QM_ISO.test(d.at) ? 1 : 0;
   }
@@ -900,15 +1073,15 @@ function qmVerify(d) {
 }
 /* what it adds up to */
 function qmSummary(d) {
-  const L = d.ledger, E = L.events, times = E.filter(e => e.k === 'snap' || e.k === 'paste').map(e => Date.parse(e.t));
+  const L = d.ledger, E = L.events, times = E.filter(e => QM_TEXT[e.k] || e.k === 'paste').map(e => Date.parse(e.t));
   const sessions = []; let cur = null;
   times.forEach(t => { if (cur && t - cur.end <= QM_GAP_MS) cur.end = t; else sessions.push(cur = { start: t, end: t }); });
   const ms = sessions.reduce((n, s) => n + (s.end - s.start) + QM_SNAP_MS, 0);
   const by = { outside: 0, note: 0, quote: 0, moved: 0 }; let pastes = { outside: 0, note: 0, quote: 0, moved: 0 };
   E.filter(e => e.k === 'paste').forEach(e => { by[e.d.src] += e.d.w; pastes[e.d.src]++; });
-  const snaps = E.filter(e => e.k === 'snap'), pre = snaps.length && snaps[0].d.pre ? snaps[0].d.w : 0;
-  const out = snaps.filter(e => e.d.out).length, anchors = E.filter(e => e.k === 'anchor');
-  return { sessions, ms, by, pastes, pre, out, anchors, words: snaps.length ? snaps[snaps.length - 1].d.w : 0, first: E.length ? E[0].t : '', last: E.length ? E[E.length - 1].t : '', series: snaps.map(e => [Date.parse(e.t), e.d.w]) };
+  const snaps = E.filter(e => QM_TEXT[e.k]), pre = snaps.length && snaps[0].d.pre ? snaps[0].d.w : 0;
+  const out = snaps.filter(e => e.d.out).length, anchors = E.filter(e => e.k === 'anchor'), compacts = E.filter(e => e.k === 'compact');
+  return { sessions, ms, by, pastes, pre, out, anchors, compacts, words: snaps.length ? snaps[snaps.length - 1].d.w : 0, first: E.length ? E[0].t : '', last: E.length ? E[E.length - 1].t : '', series: snaps.map(e => [Date.parse(e.t), e.d.w]) };
 }
 const qmDay = iso => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 const qmDur = ms => { const m = Math.round(ms / 60e3); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -994,9 +1167,9 @@ function qmReportScript() {
   } else if (out) out.textContent = 'This browser can’t run the check here.';
   var view = document.getElementById('rp-view'); if (!view) return;
   var frames = [], paras = [], marks = [], keys = {};
-  function step(p, d) { return p.slice(0, d.a).concat(d.s, p.slice(d.a + d.r)); }
+  function step(p, d) { if (typeof d.s === 'string') { var q = p.slice(), t = q[d.a] || ''; q[d.a] = t.slice(0, d.o) + d.s + t.slice(d.o + d.x); return q; } return p.slice(0, d.a).concat(d.s, p.slice(d.a + d.r)); }
   E.forEach(function (e) {
-    if (e.k === 'snap') { var d = e.d; paras = step(paras, d); if (frames.length % 40 === 0) keys[frames.length] = paras; frames.push({ t: e.t, d: d, a: d.a, n: d.s.length, w: d.w, out: !!d.out, pre: !!d.pre }); }
+    if (e.k === 'snap' || e.k === 'edit') { var d = e.d; paras = step(paras, d); if (frames.length % 40 === 0) keys[frames.length] = paras; frames.push({ t: e.t, d: d, a: d.a, n: typeof d.s === 'string' ? 1 : d.s.length, w: d.w, out: !!d.out, pre: !!d.pre }); }
     else if (e.k === 'paste' && e.d.w >= 30 && e.d.src === 'outside') marks.push({ i: frames.length, kind: 'outside' });
   });
   frames.forEach(function (f, i) { if (f.out) marks.push({ i: i, kind: 'out' }); });
@@ -1056,6 +1229,7 @@ function qmReportHTML(d, opt) {
     chart = `<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Words in the document over time, from ${esc(qmDay(s.first))} to ${esc(qmDay(s.last))}"><line x1="36" y1="${H - 22}" x2="${W - 12}" y2="${H - 22}" class="ax"/><text x="32" y="${Number(Y(ymax)) + 4}" class="lb" text-anchor="end">${ymax.toLocaleString()}</text><text x="32" y="${H - 18}" class="lb" text-anchor="end">0</text><text x="36" y="${H - 4}" class="lb">${esc(qmDay(s.first))}</text><text x="${W - 12}" y="${H - 4}" class="lb" text-anchor="end">${esc(qmDay(s.last))}</text><polyline points="${s.series.map(p => X(p[0]) + ',' + Y(p[1])).join(' ')}" class="ln"/></svg><figcaption>Words in the document over time</figcaption></figure>`;
   }
   const anchors = s.anchors.length ? `Backed up to GitHub ${s.anchors.length} time${s.anchors.length === 1 ? '' : 's'}, from ${esc(qmDay(s.anchors[0].d.at))} to ${esc(qmDay(s.anchors[s.anchors.length - 1].d.at))} (commits ${s.anchors.slice(-5).map(a => esc(a.d.sha.slice(0, 7))).join(', ')}${s.anchors.length > 5 ? ', …' : ''}). Each backup holds the ledger as it was then, so anyone with access to that repository can compare.` : 'Not backed up to GitHub, so nothing outside this computer shows when the ledger existed.';
+  const compacted = s.compacts.length ? ` Edit history compacted ${s.compacts.length === 1 ? 'once' : s.compacts.length + ' times'} (${s.compacts.map(c => esc(qmDay(c.t))).join(', ')}): text verified unchanged; ledger intact.` : '';
   const chain = v.ok ? (v.bound ? `Intact: none of its ${v.n.toLocaleString()} entries has been changed since it was recorded.` : 'Its entries link up, but it was started in another document or project.') : `Changed after it was recorded, at entry ${v.at + 1} (${esc(qmDay(v.t))}).`;
   const data = opt.replay ? JSON.stringify({ doc: d.id, project: P.id, events: L.events }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') : '';
   const css = `body{font:16px/1.55 Georgia,"Times New Roman",serif;color:#1c1f24;background:#fbfaf7;margin:0}main{max-width:760px;margin:0 auto;padding:40px 22px 60px}
@@ -1080,7 +1254,7 @@ button,select{font:inherit;font-size:14px;padding:5px 12px;border:1px solid #b9b
 <p class="small">A sentence is marked when its words still match what was pasted. Pasted text that was then rewritten shows as written here. Text moved within the writer’s own project isn’t marked.</p>
 <div class="text">${textHTML || '<p class="small">The document is empty.</p>'}</div>
 ${opt.replay ? `<h2>The replay</h2><div class="rp"><div class="rp-bar"><button id="rp-play" type="button">Play</button><input id="rp-range" type="range" min="0" max="0" value="0" aria-label="Moment in the writing"><label>Speed <select id="rp-speed"><option value="1">1 step a second</option><option value="4" selected>4 a second</option><option value="12">12 a second</option></select></label></div><div id="rp-marks" aria-hidden="true"></div><p id="rp-when" class="small" aria-live="polite"></p><div id="rp-view"></div></div><p class="small">Each step is a snapshot the Quartermaster took while the document was being written, about every two minutes of writing. Yellow marks what changed; red marks changes made while the ledger was paused or wasn’t open; marks above the scrubber show large pastes from outside.</p>` : ''}
-<h2>Is the ledger intact?</h2><p class="${v.ok && v.bound ? 'ok' : 'bad'}">${chain}</p>${opt.replay ? '<p id="qm-live" class="small">Checking in this browser…</p>' : ''}<p class="small">${anchors}</p>
+<h2>Is the ledger intact?</h2><p class="${v.ok && v.bound ? 'ok' : 'bad'}">${chain}${v.ok ? compacted : ''}</p>${opt.replay ? '<p id="qm-live" class="small">Checking in this browser…</p>' : ''}<p class="small">${anchors}</p>
 <p class="small">Each entry carries a fingerprint (SHA-256) of the entry before it, so changing, removing or reordering an entry later breaks the chain. That shows the ledger hasn’t been edited, not that it is genuine: a whole ledger can be made up from scratch, which the backup dates make harder.</p>
 <footer>Made by the Quartermaster in Anabasis ${esc(APP_VERSION)}. This page loads nothing from the internet and sends nothing anywhere.</footer></main>
 ${opt.replay ? `<script type="application/json" id="qm-data">${data}<\/script><script>(${qmReportScript.toString()})()<\/script>` : ''}</body></html>`;
@@ -1090,17 +1264,69 @@ function syncEditor() {
   const h = stripCp(editor.innerHTML);
   if (h !== d.html) { d.html = h; d.modified = nowISO(); }
 }
-var refsLater = false;
+var refsLater = false, refsHold = false; // refsHold: a project is being opened, so its citations wait for the browser to be idle too
+/* Citations and sentence punctuation (3.0). Author-date styles put the citation inside the sentence, before its
+   closing punctuation: "…for decades (Mumford, 2013)." Note styles, and footnotes in any style, put the number
+   after it: "…for decades.¹" So a citation typed on the wrong side of a period, or a document switched between the two
+   kinds of style, comes out right. It runs when citations are laid out (inserted, changed, a new style) and on
+   every export, never while you type. A period that ends an abbreviation ("Smith et al. (2020) show") stays, and a
+   quoted question keeps its mark ("Why?" (Smith, 2020)). */
+const CP_PUNCT = /([.,;:?!])(["”’]*)(\s*)$/;
+function citePunct(root, noteStyle) {
+  let moved = 0; const seen = new Set();
+  $$('.cite,.fn', root).forEach(m => {
+    if (seen.has(m) || m.closest('.cite,.fn') !== m) return;
+    const run = [m]; let x = m.nextSibling; // markers side by side (only spaces between) move as one
+    while (x) { if (x.nodeType === 3 && !x.data.trim()) { x = x.nextSibling; continue; } if (x.nodeType === 1 && x.matches('.cite,.fn')) { run.push(x); x = x.nextSibling; continue; } break; }
+    run.forEach(r => seen.add(r));
+    const first = run[0], last = run[run.length - 1], prev = first.previousSibling, next = last.nextSibling;
+    const note = noteStyle || run.every(r => r.classList.contains('fn'));
+    let after = next && next.nodeType === 3 ? next.data : '';
+    if (!note) {
+      if (!prev || prev.nodeType !== 3) return;
+      // typed inside the quotation ("…war (Smith, 2020).”): the quotation closes first, then the citation
+      const q = /^([.,;:?!]*)(["”’]+)/.exec(after);
+      if (q && !/["“‘]\s*$/.test(prev.data) && /[“"‘]/.test(prev.data)) { next.data = q[1] + after.slice(q[0].length); prev.data = prev.data.replace(/\s+$/, '') + q[2]; after = next.data; moved++; }
+      const mm = CP_PUNCT.exec(prev.data); if (!mm) return;
+      const p = mm[1];
+      if (/^\s*[.,;:?!]/.test(after)) return;          // it already has punctuation after it
+      if (p !== ',' && p !== ';' && p !== ':' && /^\s*[a-z0-9]/.test(after)) return; // the sentence runs on after a period: an abbreviation like "et al."
+      if (mm[2] && p !== '.' && p !== ',') return;    // a quoted question or exclamation keeps its mark: “Why now?” (Smith, 2020)
+      prev.data = prev.data.slice(0, mm.index) + mm[2];
+      if (next && next.nodeType === 3) next.data = p + next.data; else last.after(document.createTextNode(p));
+      moved++;
+    } else {
+      // the number goes after the punctuation and after the closing quote: “…the long war.”¹
+      if (!next || next.nodeType !== 3) return;
+      const mm = /^([.,;:?!]*)(["”’]*)([.,;:?!]*)/.exec(after); if (!mm[0]) return;
+      if (!mm[2] && prev && prev.nodeType === 3 && /[.,;:?!]["”’]*\s*$/.test(prev.data)) return;
+      const inside = mm[1] + mm[3].replace(/[;:]/g, ''), outside = mm[3].replace(/[^;:]/g, ''); // periods and commas go inside the quote (US style); colons and semicolons outside
+      const tail = mm[2] ? inside + mm[2] + outside : mm[1] + mm[3];
+      next.data = after.slice(mm[0].length);
+      if (prev && prev.nodeType === 3) prev.data = prev.data.replace(/\s+$/, '').replace(/(["”’]*)$/, qq => (qq && /^[.,]/.test(tail) && !mm[2] ? tail + qq : qq + tail));
+      else first.before(document.createTextNode(tail));
+      moved++;
+    }
+  });
+  return moved;
+}
+let lastPunctSig = '';
 function renderRefs(force = false) {
   const doc = curDoc(); if (!doc) return;
   /* Speed: at startup the saved page already shows its citations, so building the citation engine
      waits until the window has painted. */
-  if (!appReady) {
-    if (!refsLater) { refsLater = true; requestAnimationFrame(() => setTimeout(() => { refsLater = false; lastSig = ''; renderRefs(true); }, 30)); }
+  if (!appReady || refsHold) {
+    // 3.0: and not until the app is ready and the browser is idle: on an older computer, building it takes a second or
+    // more, which shouldn't hold up the rest of starting (the page shows its citations as last formatted until then)
+    if (!refsLater) { refsLater = true; const go = () => { if (!appReady) { later(); return; } refsLater = false; lastSig = ''; renderRefs(true); };
+      const later = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 2500 }) : setTimeout(go, 400)); requestAnimationFrame(() => setTimeout(later, 30)); }
     return;
   }
   const markers = $$('.cite,.fn', editor);
-  const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
+  const sig0 = [doc.style, markers.length].join('|');
+  if (force || sig0 !== lastPunctSig) { lastPunctSig = sig0; const sel = getSelection(), at = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    if (citePunct(editor, !!STYLES[doc.style].note)) { if (at && editor.contains(at.startContainer)) { try { const nd = at.startContainer, o = at.startOffset; if (nd.nodeType === 3 && o === 0 && /^[.,;:?!]/.test(nd.data) && nd.previousSibling && nd.previousSibling.matches && nd.previousSibling.matches('.cite,.fn')) { const r = document.createRange(); r.setStart(nd, 1); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); } } catch (e) {} } markDirty(); } }
+  const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
   if (!force && sig === lastSig) return;
   lastSig = sig;
   const out = computeRefs(doc, markers);
@@ -1111,6 +1337,8 @@ function applyLayout(el, doc) {
   const L = doc.layout;
   el.classList.toggle('f-times', L.font === 'times');
   el.classList.toggle('f-sans', L.font === 'sans');
+  el.classList.toggle('f-courier', L.font === 'courier');
+  el.classList.toggle('screenplay', doc.form === 'screenplay'); el.classList.toggle('scene-nums', doc.form === 'screenplay' && !!doc.layout.sceneNums);
   el.classList.toggle('indent', !!L.indent);
   el.classList.toggle('bib-ds', !!STYLES[doc.style].ds && L.spacing === '2');
   el.style.setProperty('--doc-size', L.size + 'pt');
@@ -1125,11 +1353,26 @@ function applyScreen(L) {
   pg.style.setProperty('--scr-scale', size / 100); pg.style.setProperty('--scr-lh', lh);
   pg.dataset.scrFont = ['sans', 'serif', 'mono'].includes(PREFS.scrFont) ? PREFS.scrFont : '';
 }
+/* paper details (3.0): what a journal or a professor asks for on the title page */
+const PAPER_FIELDS = [['affil', 'Affiliation', 400], ['orcid', 'ORCID iD', 60], ['note', 'Author note', 1500], ['funding', 'Funding', 1500], ['coi', 'Conflicts of interest', 1000], ['corr', 'Correspondence', 600], ['runhead', 'Running head', 80]];
+const paperOf = d => (d.meta && d.meta.paper) || {};
+function authorNoteHTML(doc) { // in the order APA asks for: ORCID, other notes, funding and conflicts, correspondence
+  const q = paperOf(doc), ps = [];
+  if (q.orcid) ps.push(`${esc(doc.meta.author || 'Author')}: ORCID iD ${esc(/^https?:/.test(q.orcid) ? q.orcid : 'https://orcid.org/' + q.orcid.replace(/^orcid\.org\//i, ''))}`);
+  if (q.note) ps.push(esc(q.note));
+  if (q.funding) ps.push(esc(/^(this|the|funding|support)/i.test(q.funding) ? q.funding : 'Funding: ' + q.funding));
+  if (q.coi) ps.push(esc(/^(the author|we |i |no |none)/i.test(q.coi) ? q.coi : 'Conflicts of interest: ' + q.coi));
+  if (q.corr) ps.push(esc(/^correspondence/i.test(q.corr) ? q.corr : `Correspondence concerning this ${doc.role === 'body' ? 'paper' : 'work'} should be addressed to ${q.corr}`));
+  return ps.length ? `<div class="tb-note"><p class="tb-nh">Author note</p>${ps.map(t => `<p>${t}</p>`).join('')}</div>` : '';
+}
 function titleBlockHTML(doc) {
   const m = doc.meta; if (!m.showTitleBlock) return '';
-  return `<p class="tb-title">${esc(doc.title)}</p>` + [m.subtitle, m.author, m.date].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+  const q = paperOf(doc);
+  return `<p class="tb-title">${esc(doc.title)}</p>` + [m.subtitle, m.author].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') +
+    (q.affil ? q.affil.split(/\n+/).filter(Boolean).map(x => `<p class="tb-affil">${esc(x)}</p>`).join('') : '') + (m.date ? `<p>${esc(m.date)}</p>` : '') + authorNoteHTML(doc);
 }
 function openDoc(id, skipSync = false) {
+  if (typeof WSK !== 'undefined' && WSK.doc && WSK.doc !== id) { WSK.b = WSK.k = null; WSK.doc = ''; setTimeout(wsShow, 0); } // a block belongs to its document, as in WordStar
   rcTouch('d', id);
   if (!skipSync) syncEditor();
   if (P && curDoc()) qmFlush();
@@ -1150,7 +1393,7 @@ function openDoc(id, skipSync = false) {
   $('#titleBlock').innerHTML = titleBlockHTML(d);
   applyLayout($('#page'), d);
   editor.spellcheck = PREFS.spellcheck !== false;
-  lastSig = ''; renderRefs(true); updateWordCount();
+  lastSig = ''; renderRefs(true); updateWordCount(); if (typeof spShow === 'function') spShow();
   renderDocList(); renderOutline(); updateTargets();
   if (!$('#findBar').classList.contains('hidden')) runFind();
   $('#scroller').scrollTop = 0; tipCheck();
@@ -1414,7 +1657,9 @@ function openCite(marker = null) {
   citeTarget = marker;
   cluster = marker ? markerItems(marker).filter(it => P.sources.some(s => s.id === it.id)) : [];
   $('#citeNote').value = marker ? (marker.dataset.cnote || '') : '';
-  $('#citeNoteHint').textContent = STYLES[curDoc().style].note ? 'it follows the citation in the same note.' : 'this style cites in parentheses, so your note becomes a numbered footnote.';
+  $('#citeNotePos').value = marker ? (marker.dataset.cnpos === 'before' ? 'before' : 'after') : (PREFS.cnPos === 'before' ? 'before' : 'after');
+  $('#citeNotePos').classList.toggle('hidden', !STYLES[curDoc().style].note && curDoc().style !== 'osint');
+  $('#citeNoteHint').textContent = STYLES[curDoc().style].note || curDoc().style === 'osint' ? 'it goes in the same note as the citation.' : 'this style cites in parentheses, so your note becomes a numbered footnote.';
   $('#citeDlgTitle').textContent = marker ? 'Edit citation' : 'Insert citation';
   $('#citeOk').textContent = marker ? 'Update' : 'Insert';
   $('#citeRemove').classList.toggle('hidden', !marker);
@@ -1473,7 +1718,7 @@ const updateCitePreview = debounce(() => {
   if (!cluster.length) { $('#citePreview').innerHTML = '<span class="muted">Choose a source above.</span>'; return; }
   const h = previewCluster(doc.style, cluster), cn = $('#citeNote').value.trim();
   $('#citePreview').innerHTML = STYLES[doc.style].note
-    ? '<span class="muted small">First note looks like:</span><br>' + (withCommentary(h, cn) || '<span class="muted">—</span>')
+    ? '<span class="muted small">First note looks like:</span><br>' + (withCommentary(h, cn, $('#citeNotePos').value) || '<span class="muted">—</span>')
     : (h || '<span class="muted">—</span>') + (cn ? `<sup>1</sup><div class="small" style="margin-top:6px"><span class="muted">Footnote:</span> 1. ${inlineMd(cn)}</div>` : '');
 }, 120);
 $('#citeLookupBtn').addEventListener('click', async () => {
@@ -1491,11 +1736,13 @@ $('#citeOk').addEventListener('click', () => {
   const items = cluster.map(c => { const o = { id: c.id }; ['locator', 'label', 'prefix', 'suffix'].forEach(k => { if (c[k]) o[k] = c[k]; }); if (c['suppress-author']) o['suppress-author'] = true; if (!o.locator) delete o.label; return o; });
   const cn = $('#citeNote').value.trim();
   $('#citeDlg').close();
-  if (citeTarget) { citeTarget.dataset.items = JSON.stringify(items); if (cn) citeTarget.dataset.cnote = cn; else delete citeTarget.dataset.cnote; syncEditor(); renderRefs(true); markDirty(); refreshChecks(); }
-  else insertHTMLAtCursor(citeHTML(items, cn));
+  const pos = $('#citeNotePos').value === 'before' ? 'before' : '';
+  if (citeTarget) { citeTarget.dataset.items = JSON.stringify(items); if (cn) citeTarget.dataset.cnote = cn; else delete citeTarget.dataset.cnote; if (cn && pos) citeTarget.dataset.cnpos = 'before'; else delete citeTarget.dataset.cnpos; syncEditor(); renderRefs(true); markDirty(); refreshChecks(); }
+  else insertHTMLAtCursor(citeHTML(items, cn, pos));
 });
 $('#btnCite').addEventListener('click', () => openCite());
 $('#citeNote').addEventListener('input', () => updateCitePreview());
+$('#citeNotePos').addEventListener('change', () => { PREFS.cnPos = $('#citeNotePos').value; savePrefs(); updateCitePreview(); });
 
 /* ---------------- footnotes ---------------- */
 let fnTarget = null;
@@ -1527,14 +1774,32 @@ function relTime(iso) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 /* ---------- binder: documents grouped into parts, in manual order ---------- */
-const docWords = d => { if (d.id === curDocId) return wordsIn(editor); const t = document.createElement('template'); t.innerHTML = d.html || ''; const box = document.createElement('div'); box.append(t.content); return wordsIn(box); };
+const DOC_WORDS = new Map(); // a chapter's count is kept until its words change: the list redraws often, and a long book has many chapters
+/* Document HTML read for its text or structure: parsed into a document with no window, where nothing loads or runs.
+   Never box.innerHTML = html on an element of this page (its images would start loading). */
+const INERT = document.implementation.createHTMLDocument('');
+function inertBox(html) { const box = INERT.createElement('div'); box.innerHTML = html || ''; return box; }
+const docWords = d => {
+  if (d.id === curDocId) return wordsIn(editor);
+  const h = d.html || '', c = DOC_WORDS.get(d.id); if (c && c.h === h) return c.n;
+  const t = document.createElement('template'); t.innerHTML = h; const box = document.createElement('div'); box.append(t.content);
+  const n = wordsIn(box); DOC_WORDS.set(d.id, { h, n }); return n;
+};
 function docsInPart(pid) { return P.docs.filter(d => (d.partId || '') === pid).sort((a, b) => a.order - b.order); }
 function binderOrder() { return ['', ...P.parts.map(x => x.id)].flatMap(docsInPart); }
 function renumber(pid) { docsInPart(pid).forEach((d, i) => d.order = i); }
+/* while a long book opens, chapters not yet counted show “…” and the list is drawn again once the browser is idle */
+let dwLater = false;
+function docWordsSoon(d) {
+  if (!refsHold || d.id === curDocId) return docWords(d);
+  const c = DOC_WORDS.get(d.id); if (c && c.h === (d.html || '')) return c.n;
+  if (!dwLater) { dwLater = true; setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(() => { dwLater = false; renderDocList(); }, { timeout: 3000 }) : (dwLater = false, renderDocList())), 60); }
+  return null;
+}
 function docLi(d, inPart) {
-  const w = docWords(d), tgt = d.target ? ` · ${Math.min(100, Math.round(w / d.target * 100))}% of ${d.target.toLocaleString()}` : '';
+  const w = docWordsSoon(d), tgt = d.target && w != null ? ` · ${Math.min(100, Math.round(w / d.target * 100))}% of ${d.target.toLocaleString()}` : '';
   return `<li data-id="${d.id}" draggable="true" class="doc ${inPart ? 'in-part' : ''} ${d.id === curDocId ? 'on' : ''}"><span class="act"><button data-a="up" title="Move up">↑</button><button data-a="down" title="Move down">↓</button><button data-a="move" title="Move to a part">⇥</button><button data-a="dup" title="Duplicate">⧉</button><button data-a="del" title="Delete" class="danger">✕</button></span>
-    <div class="t">${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role === 'front' ? 'front' : 'back'}</span>` : ''}${esc(d.title || 'Untitled')}</div><div class="meta">${d.status ? `<span class="st st-${d.status}">${esc(d.status)}</span>` : ''}${dueLabel(d)}<span>${w.toLocaleString()} words${tgt}</span><span>${relTime(d.modified)}</span></div></li>`;
+    <div class="t">${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role === 'front' ? 'front' : 'back'}</span>` : ''}${esc(d.title || 'Untitled')}</div><div class="meta">${d.status ? `<span class="st st-${d.status}">${esc(d.status)}</span>` : ''}${dueLabel(d)}<span>${w == null ? '…' : w.toLocaleString()} words${tgt}</span><span>${relTime(d.modified)}</span></div></li>`;
 }
 function renderDocList() {
   const q = $('#qDocs').value.toLowerCase().trim();
@@ -1543,9 +1808,9 @@ function renderDocList() {
   P.parts.forEach((pt, i) => {
     const docs = docsInPart(pt.id), shown = docs.filter(match);
     if (q && !shown.length) return;
-    const w = docs.reduce((n, d) => n + docWords(d), 0);
+    const ws = docs.map(docWordsSoon), w = ws.includes(null) ? null : ws.reduce((n, x) => n + x, 0);
     h += `<li class="part ${pt.collapsed && !q ? 'collapsed' : ''}" data-part="${pt.id}"><span class="act"><button data-pa="up" ${i ? '' : 'disabled'} title="Move part up">↑</button><button data-pa="down" ${i < P.parts.length - 1 ? '' : 'disabled'} title="Move part down">↓</button><button data-pa="ren" title="Rename">✎</button><button data-pa="del" class="danger" title="Remove part (keeps its documents)">✕</button></span>
-      <div class="t"><span class="caret">▾</span>${esc(pt.name)}</div><div class="meta"><span>${docs.length} doc${docs.length === 1 ? '' : 's'} · ${w.toLocaleString()} words</span></div></li>`;
+      <div class="t"><span class="caret">▾</span>${esc(pt.name)}</div><div class="meta"><span>${docs.length} doc${docs.length === 1 ? '' : 's'} · ${w == null ? '…' : w.toLocaleString()} words</span></div></li>`;
     if (!pt.collapsed || q) h += shown.map(d => docLi(d, true)).join('') || `<li class="part-empty" data-part-drop="${pt.id}">Drag documents here</li>`;
   });
   $('#docList').innerHTML = h || '<div class="empty">No documents match.</div>';
@@ -1624,7 +1889,7 @@ $('#docList').addEventListener('drop', e => {
 function addDoc(d) {
   syncEditor();
   const cur = curDoc();
-  if (cur) { d.style = d.style === DEFAULT_STYLE ? cur.style : d.style; d.layout = Object.assign({}, cur.layout); d.meta.author = d.meta.author || cur.meta.author; d.partId = cur.partId || ''; d.order = cur.order + 0.5; }
+  if (cur) { d.style = d.style === DEFAULT_STYLE ? cur.style : d.style; if (d.form !== 'screenplay') d.layout = Object.assign({}, cur.layout); /* a screenplay keeps its own page */ d.meta.author = d.meta.author || cur.meta.author; d.partId = cur.partId || ''; d.order = cur.order + 0.5; }
   else d.order = 1e6;
   P.docs.push(d); renumber(d.partId || ''); openDoc(d.id); markDirty();
 }
@@ -1639,16 +1904,28 @@ $('#btnNewPart').addEventListener('click', async () => {
 $('#btnPageSetup').addEventListener('click', () => {
   const d = curDoc(), m = d.meta, L = d.layout;
   $('#suTitleBlock').checked = m.showTitleBlock; $('#suAuthor').value = m.author; $('#suDate').value = m.date; $('#suSubtitle').value = m.subtitle;
-  $('#suFont').value = L.font; $('#suSize').value = L.size; $('#suSpacing').value = L.spacing; $('#suPaper').value = L.paper; $('#suBib').value = L.bib; $('#suBibSplit').checked = !!L.bibSplit;
+  $('#suFont').value = L.font; $('#suSize').value = L.size; $('#suSpacing').value = L.spacing; $('#suPaper').value = L.paper; $('#suBib').value = L.bib; $('#suBibSplit').checked = !!L.bibSplit; $('#suBibAnnot').checked = !!L.bibAnnot;
   $('#suLang').innerHTML = langOptions(d.lang || 'en-US');
   $('#suIndent').checked = !!L.indent; $('#suPageNums').checked = !!L.pageNums; $('#suTarget').value = d.target || ''; $('#suRole').value = d.role || 'body'; $('#suPdfNotes').value = L.pdfNotes || 'foot'; $('#suIndex').checked = !!L.index; $('#suParaNums').checked = !!L.paraNums; $('#suLineNums').checked = !!L.lineNums; $('#suMargin').value = L.marginalia || 'word'; $('#suScript').checked = !!(L.script && L.script.on); $('#suWpm').value = (L.script && L.script.wpm) || 150;
   $('#setupDlg').showModal();
 });
 $('#suCancel').addEventListener('click', () => $('#setupDlg').close());
+function openPaper() {
+  const d = curDoc(), q = paperOf(d);
+  $('#paperFields').innerHTML = PAPER_FIELDS.map(([k, l, max]) => `<label for="pp-${k}">${esc(l)}</label>${max > 100 || k === 'affil' ? `<textarea id="pp-${k}" rows="${k === 'affil' ? 2 : 2}" maxlength="${max}">${esc(q[k] || '')}</textarea>` : `<input id="pp-${k}" maxlength="${max}" value="${esc(q[k] || '')}">`}`).join('');
+  $('#paperDlg').showModal();
+}
+$('#suPaperBtn').addEventListener('click', openPaper);
+$('#paperCancel').addEventListener('click', () => $('#paperDlg').close());
+$('#paperOk').addEventListener('click', () => {
+  const d = curDoc(), q = Object.fromEntries(PAPER_FIELDS.map(([k, , max]) => [k, $('#pp-' + k).value.trim().slice(0, max)]));
+  if (Object.values(q).some(Boolean)) { d.meta.paper = q; d.meta.showTitleBlock = true; $('#suTitleBlock').checked = true; } else delete d.meta.paper;
+  $('#paperDlg').close(); $('#titleBlock').innerHTML = titleBlockHTML(d); markDirty(); toast('Paper details saved. They show in the title block and every export.');
+});
 $('#suOk').addEventListener('click', () => {
   const d = curDoc();
   Object.assign(d.meta, { showTitleBlock: $('#suTitleBlock').checked, author: $('#suAuthor').value.trim(), date: $('#suDate').value.trim(), subtitle: $('#suSubtitle').value.trim() });
-  Object.assign(d.layout, { font: $('#suFont').value, size: $('#suSize').value, spacing: $('#suSpacing').value, paper: $('#suPaper').value, bib: $('#suBib').value, bibSplit: $('#suBibSplit').checked, indent: $('#suIndent').checked, pageNums: $('#suPageNums').checked });
+  Object.assign(d.layout, { font: $('#suFont').value, size: $('#suSize').value, spacing: $('#suSpacing').value, paper: $('#suPaper').value, bib: $('#suBib').value, bibSplit: $('#suBibSplit').checked, bibAnnot: $('#suBibAnnot').checked, indent: $('#suIndent').checked, pageNums: $('#suPageNums').checked });
   d.target = Math.max(0, parseInt($('#suTarget').value, 10) || 0); d.role = $('#suRole').value; d.layout.pdfNotes = $('#suPdfNotes').value; d.layout.index = $('#suIndex').checked; d.layout.paraNums = $('#suParaNums').checked; d.layout.lineNums = $('#suLineNums').checked; d.layout.marginalia = $('#suMargin').value; d.layout.script = { on: $('#suScript').checked, wpm: Math.max(60, Math.min(260, parseInt($('#suWpm').value, 10) || 150)) }; setTimeout(updateScript, 0);
   { const v = $('#suLang').value; if ((d.lang || 'en-US') !== v) { d.lang = v === 'en-US' ? '' : v; lastSig = ''; } }
   $('#setupDlg').close(); updateTargets(); renderDocList();
@@ -1767,8 +2044,31 @@ $('#sourceList').addEventListener('click', e => {
   if (e.target.closest('button')?.dataset.a === 'cite') { insertHTMLAtCursor(citeHTML([{ id: li.dataset.id }])); toast('Citation inserted. Click it to add a page number.'); return; }
   openSource(li.dataset.id);
 });
+// 3.0: citation data from anywhere (a file, a library, a lookup) made safe to keep: names are lists of names, dates are
+// dates, everything else is text or a number, nothing reaches an object's prototype, and nothing is enormous
+const CSL_BAD_KEY = /^(__proto__|constructor|prototype)$/;
+function cslTidy(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return { type: 'book' };
+  const o = {}, str = v => (typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : '').slice(0, 20000);
+  const name = n => { if (typeof n === 'string') return splitName(n); if (!n || typeof n !== 'object') return null; const r = {}; ['family', 'given', 'literal', 'suffix', 'dropping-particle', 'non-dropping-particle'].forEach(k => { const v = str(n[k]).slice(0, 300); if (v) r[k] = v; }); return r.family || r.literal || r.given ? r : null; };
+  const date = d => { if (typeof d === 'string' || typeof d === 'number') return parseDate(String(d)) || { literal: str(d) }; if (!d || typeof d !== 'object') return null; const r = {};
+    if (Array.isArray(d['date-parts'])) { const dp = d['date-parts'].filter(Array.isArray).slice(0, 2).map(x => x.slice(0, 3).map(v => (typeof v === 'number' ? v : parseInt(v, 10))).filter(v => isFinite(v))).filter(x => x.length); if (dp.length) r['date-parts'] = dp; }
+    ['literal', 'raw', 'season'].forEach(k => { const v = str(d[k]).slice(0, 200); if (v) r[k] = v; }); if (d.circa) r.circa = true; return Object.keys(r).length ? r : null; };
+  for (const k of Object.keys(c).slice(0, 200)) {
+    if (CSL_BAD_KEY.test(k) || k.length > 60) continue;
+    let v = c[k];
+    if (NAME_KEYS.includes(k)) { const L = (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+and\s+|;\s*/) : []).slice(0, 500).map(name).filter(Boolean); if (L.length) o[k] = L; continue; }
+    if (/^(issued|accessed|submitted|event-date|original-date|available-date)$/.test(k)) { const d = date(v); if (d) o[k] = d; continue; }
+    if (Array.isArray(v)) v = v.find(x => typeof x === 'string' || typeof x === 'number');
+    if (v && typeof v === 'object') continue;
+    if (typeof v === 'boolean') { o[k] = v; continue; }
+    const t = str(v); if (t) o[k] = t;
+  }
+  if (typeof o.type !== 'string' || !o.type) o.type = 'book';
+  return o;
+}
 function addSource(csl) {
-  const s = { id: uid('s'), csl: csl || { type: 'book', title: '' }, created: nowISO(), modified: nowISO() };
+  const s = { id: uid('s'), csl: csl ? cslTidy(csl) : { type: 'book', title: '' }, created: nowISO(), modified: nowISO() };
   P.sources.push(s); srcVersion++; renderSourceList(); markDirty(); return s;
 }
 $('#btnNewSource').addEventListener('click', () => { const s = addSource({ type: 'book', title: '' }); openSource(s.id, true); });
@@ -1885,8 +2185,8 @@ async function citoid(q) {
   const url = 'https://en.wikipedia.org/api/rest_v1/data/citation/mediawiki/' + encodeURIComponent(q);
   let r = null;
   try { r = await netFetch(url, { headers: { 'Api-User-Agent': 'Anabasis/1.0 (open-source writing and research tool)' } }); }
-  catch (e) { try { r = await netFetch(url); } catch (e2) { r = null; } }
-  if (!r || !r.ok) throw new Error('Citation service unavailable');
+  catch (e) { if (!e.timeout) { try { r = await netFetch(url); } catch (e2) { r = null; } } } // a second try without the header, unless the first got no answer at all
+  if (!r || !r.ok) throw new Error('Wikipedia’s citation service couldn’t be reached, or doesn’t know this page. Check your connection, or enter the source by hand.');
   const j = await r.json();
   return citoidToCsl(Array.isArray(j) ? j[0] : j);
 }
@@ -1908,7 +2208,7 @@ function renderSourcePanel(s) {
   setTimeout(() => { if (osOpen !== null && $('#osintBox')) $('#osintBox').open = osOpen; });
   const c = s.csl, type = c.type || 'book';
   const people = [];
-  NAME_KEYS.forEach(role => (c[role] || []).forEach(n => people.push({ role, ...n })));
+  NAME_KEYS.forEach(role => (Array.isArray(c[role]) ? c[role] : []).forEach(n => { if (n && typeof n === 'object') people.push({ role, ...n }); }));
   if (!people.length) people.push({ role: 'author', family: '', given: '' });
   const fieldsHTML = FIELDS.filter(f => fieldOn(f, type)).map(f => {
     const v = f.date ? fmtDate(c[f.k]) : (c[f.k] ?? '');
@@ -1931,6 +2231,9 @@ function renderSourcePanel(s) {
     ${osintSectionHTML(s)}
     <details><summary>Advanced: raw CSL-JSON (any CSL variable)</summary><textarea class="raw" id="rawCsl">${esc(JSON.stringify(c, null, 2))}</textarea><button id="applyRaw" style="margin-top:6px">Apply JSON</button></details>
     <div class="tip">Enter titles exactly as they should print. For an organization as author (RAND Corporation, U.S. Army), tick “Org”.</div>`;
+  // 3.0: values set on the fields themselves, so a title or DOI with tag-like text in it ("Why <script> tags matter") shows as typed
+  $$('#panelBody input[data-f]').forEach(inp => { const f = FIELDS.find(x => x.k === inp.dataset.f); if (!f) return; const v = String(f.date ? fmtDate(c[f.k]) : (c[f.k] ?? '')); if (inp.value !== v) inp.value = v; });
+  $$('#panelBody .prow').forEach((row, k) => { const p = people[k]; if (p) $$('input[data-p]', row).forEach(inp => { const v = String(p[inp.dataset.p] || ''); if (inp.value !== v) inp.value = v; }); });
   updateSourcePreview(s);
   updateOsintPreview(s);
 }
@@ -2038,7 +2341,7 @@ $('#panelFoot').addEventListener('click', async e => {
     if (a === 'photos') { openPhotos(s.id); return; }
     if (a === 'copycite') { openCopyCite(s.id); return; }
     if (a === 'precis') { openPrecis(s.id); return; }
-    if (a === 'savelib') { libAdd([s]).then(r => toast(r.added ? 'Saved to your library, with its notes. Add it to any project from Sources → My library.' : 'Updated in your library.')).catch(() => toast('This browser couldn’t save to the library.')); return; }
+    if (a === 'savelib') { libAdd([s]).then(r => r.cancelled || toast(r.added ? 'Saved to your library, with its notes. Add it to any project from Sources → My library.' : 'Updated in your library.')).catch(() => toast('This browser couldn’t save to the library.')); return; }
     if (a === 'cite') { insertHTMLAtCursor(citeHTML([{ id: s.id }])); toast('Citation inserted. Click it to add a page number.'); }
     if (a === 'note') { const n = newNote(); n.sourceId = s.id; n.kind = 'quote'; P.notes.unshift(n); renderNoteList(); openNote(n.id); switchTab('notes'); markDirty(); }
     if (a === 'del') {
@@ -2061,11 +2364,11 @@ $('#fileCsl').addEventListener('change', async e => {
     let j = JSON.parse(raw);
     if (j && !Array.isArray(j) && (j.app === 'OSINT Citation Generator' || (Array.isArray(j.sources) && j.sources.some(x => x && x.fields)))) { importOsintList(j); return; }
     if (!Array.isArray(j)) j = j.items || [j];
-    let n = 0; j.forEach(it => { if (it && typeof it === 'object') { P.sources.push({ id: uid('s'), csl: cleanCslImport(it), created: nowISO(), modified: nowISO() }); n++; } });
+    let n = 0; j.forEach(it => { if (it && typeof it === 'object' && !Array.isArray(it)) { P.sources.push({ id: uid('s'), csl: cleanCslImport(it), created: nowISO(), modified: nowISO() }); n++; } });
     srcVersion++; renderSourceList(); markDirty(); toast(`Imported ${n} source${n === 1 ? '' : 's'}`); switchTab('sources');
   } catch (err) { toast('Couldn’t read that file as CSL-JSON.'); }
 });
-function cleanCslImport(it) { const o = JSON.parse(JSON.stringify(it)); delete o.id; delete o['citation-key']; return o; }
+function cleanCslImport(it) { const o = cslTidy(it); delete o.id; delete o['citation-key']; return o; }
 
 /* ---------------- OSINT Style Guide (v1.5) ----------------
    Footnotes are built by the OSINT Citation Generator's own formatter (OSINT.build / OSINT.shortForms),
@@ -2154,7 +2457,7 @@ function computeOsint(doc, markers) {
     if (m.classList.contains('fn')) { disp.push({ m, type: 'fn', n }); notes.push({ n, html: inlineMd(m.dataset.text) }); return; }
     const items = markerItems(m).filter(it => P.sources.some(s => s.id === it.id));
     if (!items.length) { disp.push({ m, type: 'missing', n }); notes.push({ n, html: '<span class="refs-missing">[source deleted. Click the marker to fix it.]</span>' }); return; }
-    const html = withCommentary(osintCluster(items, seen), m.dataset.cnote);
+    const html = withCommentary(osintCluster(items, seen), m.dataset.cnote, m.dataset.cnpos);
     disp.push({ m, type: 'cite', n, html }); notes.push({ n, html });
   });
   return { isNote: true, disp, notes, bib: null, heading: '' };
@@ -2281,7 +2584,14 @@ function exportOsintList() {
 /* ---------------- notes ---------------- */
 const KINDS = [['quote', 'Quote'], ['paraphrase', 'Paraphrase'], ['summary', 'Summary'], ['idea', 'Idea'], ['translation', 'Translation']];
 /* Source types: set on a source, inherited by its notes; a note can override. */
-const noteSType = n => { if (!n) return ''; if (n.stype === 'none') return ''; if (n.stype) return n.stype; const s = n.sourceId && P.sources.find(x => x.id === n.sourceId); return (s && s.stype) || ''; };
+/* sources by id, for lists that look up a source per note: rebuilt whenever the project changes, so a long notes
+   list (ten thousand notes, five thousand sources) doesn't search every source for every note */
+let SRC_IX = { arr: null, at: '', n: -1, m: null };
+function srcById(id) {
+  if (SRC_IX.arr !== P.sources || SRC_IX.n !== P.sources.length || SRC_IX.at !== P.modified) SRC_IX = { arr: P.sources, at: P.modified, n: P.sources.length, m: new Map(P.sources.map(s => [s.id, s])) };
+  const s = SRC_IX.m.get(id); return s && s.id === id ? s : P.sources.find(x => x.id === id);
+}
+const noteSType = n => { if (!n) return ''; if (n.stype === 'none') return ''; if (n.stype) return n.stype; const s = n.sourceId && srcById(n.sourceId); return (s && s.stype) || ''; };
 const stBadge = (t, inh) => t ? `<span class="stype st-${t}" title="${ST_NAME[t]} source${inh ? ' (from its source)' : ''}">${ST_NAME[t]}</span>` : '';
 let noteSTFilter = '', srcSTFilter = '';
 function stChips(cur, counts) { return ST.filter(([k]) => counts[k]).map(([k, l]) => `<span class="chip stc st-${k} ${cur === k ? 'on' : ''}" data-st="${k}" role="button" tabindex="0" aria-pressed="${cur === k}">${l} <span class="muted">${counts[k]}</span></span>`).join(''); }
@@ -2305,7 +2615,7 @@ function renderNoteList() {
   const list = [...P.notes].sort((a, b) => (b.pinned - a.pinned) || b.modified.localeCompare(a.modified))
     .filter(n => (!noteTagFilter || n.tags.includes(noteTagFilter)) && (!noteSTFilter || noteSType(n) === noteSTFilter) && (!q || (n.title + ' ' + n.body + ' ' + n.tags.join(' ')).toLowerCase().includes(q)));
   $('#noteList').innerHTML = list.length ? list.map(n => {
-    const s = n.sourceId && P.sources.find(x => x.id === n.sourceId), l = s ? sourceLabel(s) : null;
+    const s = n.sourceId && srcById(n.sourceId), l = s ? sourceLabel(s) : null;
     return `<li data-id="${n.id}" draggable="true" class="note-li ${n.color ? 'c-' + n.color : ''} ${panelState?.kind === 'note' && panelState.id === n.id ? 'on' : ''}"><span class="act"><button data-a="ins" title="Insert into document at cursor">Insert</button></span>
       <div class="t">${n.pinned ? '<span class="pin-dot" title="Pinned">●</span>' : ''}<span class="kind">${esc(n.kind)}</span> ${esc(n.title || firstLine(n.body) || 'Untitled note')}</div>
       <div class="s">${esc(n.body.replace(/[#*_>`]/g, '').slice(0, 160))}</div>
@@ -2446,7 +2756,7 @@ function renderCompile() {
   const vis = cmVisible();
   $('#cmList').innerHTML = vis.length ? vis.map((o, i) => {
     const n = P.notes.find(x => x.id === o.id);
-    return `<li data-id="${o.id}"><input type="checkbox" ${o.on ? 'checked' : ''}><span><span class="kind">${esc(n.kind)}</span> ${esc(n.title || firstLine(n.body) || 'Untitled')} <span class="muted small">${n.tags.map(t => '#' + esc(t)).join(' ')}</span></span>
+    return `<li data-id="${o.id}"><input type="checkbox" ${o.on ? 'checked' : ''} aria-label="Include “${esc((n.title || firstLine(n.body) || 'Untitled').slice(0, 80))}”"><span><span class="kind">${esc(n.kind)}</span> ${esc(n.title || firstLine(n.body) || 'Untitled')} <span class="muted small">${n.tags.map(t => '#' + esc(t)).join(' ')}</span></span>
       <button class="ghost" data-a="up" ${i ? '' : 'disabled'} title="Move up">↑</button><button class="ghost" data-a="down" ${i < vis.length - 1 ? '' : 'disabled'} title="Move down">↓</button></li>`;
   }).join('') : '<li class="muted">No notes match these filters.</li>';
   $('#cmCount').textContent = vis.filter(o => o.on).length + ' selected';
@@ -2494,9 +2804,11 @@ function buildExport(doc, mode = 'html', opt = {}) {
   if (doc.id === curDocId) syncEditor();
   const tmp = document.createElement('div'); tmp.innerHTML = stripCp(doc.html); if (typeof v212Export === 'function') v212Export(tmp);
   $$('.flag', tmp).forEach(f => { const m = document.createElement('mark'); m.textContent = `[${(FLAG_KINDS[f.dataset.kind] || FLAG_KINDS.tk).label}${f.dataset.note ? ': ' + f.dataset.note : ''}]`; f.replaceWith(m); });
+  citePunct(tmp, !!STYLES[doc.style].note);
+  if (doc.form === 'screenplay') { spExportPrep(tmp); if (doc.layout.sceneNums) $$('p.sp-scene', tmp).forEach((p, i) => { p.insertBefore(document.createTextNode(`${i + 1}.  `), p.firstChild); p.append(`  ${i + 1}.`); }); }
   $$('.qlink', tmp).forEach(q => q.replaceWith(...q.childNodes));
   $$('[data-qn]', tmp).forEach(q => q.removeAttribute('data-qn'));
-  const figs = prepExportFigures(tmp); prepExportNavs(tmp); prepExportParaNums(tmp, mode, doc); prepExportXrefs(tmp, mode, doc); prepExportMath(tmp, opt.texMath ? 'substack' : mode); fillAbbreviations(tmp);
+  tmp.setAttribute('data-docid', doc.id); const figs = prepExportFigures(tmp); prepExportNavs(tmp); prepExportParaNums(tmp, mode, doc); prepExportXrefs(tmp, mode, doc); prepExportMath(tmp, opt.texMath ? 'substack' : mode); fillAbbreviations(tmp);
   const mgWant = doc.layout.marginalia || 'word';
   const mg = mgWant === 'page' && mode !== 'substack' ? collectMarginalia(tmp, mode) : [];
   if (mode !== 'docx' || mgWant !== 'word') $$('.cmt', tmp).forEach(c => c.replaceWith(...c.childNodes));
@@ -2543,6 +2855,7 @@ function exportStandaloneHTML(doc) {
   return `<!DOCTYPE html><html lang="${esc(docLang(doc))}"${langOf(docLang(doc)).rtl ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(doc.title)}</title><style>${css}</style></head><body><article class="${cs.cls}" style="${cs.style}">${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${refsHTML(x.out, true)}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
 }
 function exportPDF(doc = curDoc()) {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a PDF').then(ok => { if (ok) exportPDF(doc); }); return; }
   if (!doc) return;
   if (mathPending(doc)) { mathLoad().then(() => exportPDF(doc)); return; }
   if (doc.layout.pdfNotes !== 'end') { exportPagedPDF(doc); return; }
@@ -2554,10 +2867,12 @@ function exportPDF(doc = curDoc()) {
   window.addEventListener('afterprint', done);
   try { window.print(); } catch (e) { toast('Printing isn’t available here. Open the file directly in your browser.'); done(); }
 }
+let EXPORT_NO_PICS = false; // the package's readable copies name each picture rather than carry it (it's in the database already)
 function exportMarkdown(doc) {
   const x = buildExport(doc, 'md');
   const td = addMathRules(addTableRules(new TurndownService({ headingStyle: 'atx', emDelimiter: '*', bulletListMarker: '-' })));
-  let md = `# ${doc.title}\n\n` + [doc.meta.subtitle, doc.meta.author, doc.meta.date].filter(Boolean).map(s => `*${s}*`).join('  \n') + '\n\n';
+  let md = `# ${doc.title}\n\n` + [doc.meta.subtitle, doc.meta.author, paperOf(doc).affil, doc.meta.date].filter(Boolean).map(s => `*${s.replace(/\n+/g, '; ')}*`).join('  \n') + '\n\n';
+  if (doc.meta.showTitleBlock) { const an = authorNoteHTML(doc); if (an) { const t = document.createElement('div'); t.innerHTML = an; md += '**Author note.** ' + $$('p', t).slice(1).map(p => p.textContent).join(' ') + '\n\n'; } }
   if (absOn(doc)) { const a = doc.meta.abstract; md += `**Abstract.** ${a.text.trim()}\n\n` + (a.keywords.length ? `*Keywords:* ${a.keywords.join('; ')}\n\n` : ''); }
   md += td.turndown(x.body).replace(/@@FN(\d+)@@/g, '[^$1]').replace(/@@PN(\d+)@@/g, '[$1]');
   if (x.out.notes.length) md += '\n\n' + x.out.notes.map(n => `[^${n.n}]: ${td.turndown(n.html).replace(/\n+/g, ' ')}`).join('\n');
@@ -2587,7 +2902,7 @@ $('#btnExport').addEventListener('click', e => { e.stopPropagation(); $('#export
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) $('#exportMenu').classList.remove('open'); });
 $('#exportMenu').addEventListener('click', e => {
   const x = e.target.closest('button')?.dataset.x; if (!x) return;
-  $('#exportMenu').classList.remove('open');
+  $('#exportMenu').classList.remove('open'); if (/^[a-z0-9-]{1,24}$/.test(x)) useBump('x:' + x);
   const doc = curDoc();
   if (doc && /^(pdf|html|epub|md|substack|copy|pandoc|latex)$/.test(x) && doc.id === curDocId && sgAll().length) setTimeout(() => toast(`This export shows the ${sgAll().length} suggestion${sgAll().length === 1 ? '' : 's'} as if accepted. Word exports keep them as tracked changes.`), 900);
   if (x === 'pdf') exportPDF();
@@ -2609,6 +2924,7 @@ $('#exportMenu').addEventListener('click', e => {
   if (x === 'lock') openLockSettings();
   if (x === 'github') openGitHub();
   if (x === 'saveas') saveProject(true);
+  if (x === 'mergecopy') openMergeCopy();
   if (x === 'notesmd') download(fileSafe(P.title) + ' - notes.md', notesMarkdown(), 'text/markdown');
   if (x === 'epub') exportEpub(doc);
   if (x === 'annot') annotatedBibliography();
@@ -2617,6 +2933,7 @@ $('#exportMenu').addEventListener('click', e => {
   if (x === 'book') openBook();
   if (x === 'subpkg') openSubPackage();
   if (x === 'rvimport') openReviewImport();
+  if (x === 'qprint') openQuickPrint();
   if (x === 'osintlist') download(fileSafe(P.title) + ' - OSINT sources.json', exportOsintList(), 'application/json');
   if (x === 'csl') download(fileSafe(P.title) + ' - sources.json', toCSLJSON(), 'application/json');
   if (x === 'refs') openRefExport();
@@ -2665,7 +2982,8 @@ if (PREFS.sideHidden) document.body.classList.add('side-hidden');
 $('#btnSave').addEventListener('click', () => saveProject(false));
 $('#btnOpen').addEventListener('click', openProject);
 $('#btnNewProj').addEventListener('click', () => openNewProject());
-$('#fileOpen').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadProjectText(await f.text(), null, f.name); });
+$('#fileOpen').accept = pickAccept($('#fileOpen').accept);
+$('#fileOpen').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadProjectFile(f); });
 function fillHelpTips() { const h = $('#helpTips'); if (h && !h.childElementCount) h.innerHTML = Object.values(TIPS).map(t => `<details><summary>${esc(t.label)}</summary><ul>${t.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join(''); }
 $('#btnHelp').addEventListener('click', () => { fillHelpTips(); $('#helpDlg').showModal(); });
 $('#helpClose').addEventListener('click', () => $('#helpDlg').close());
@@ -2674,8 +2992,8 @@ $('#btnTheme').addEventListener('click', () => setTheme(document.documentElement
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(e.shiftKey); }
-  if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPDF(); }
-  const k = e.key.toLowerCase(), dlgOpen = !!document.querySelector('dialog[open]');
+  if (mod && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPDF(); }
+  const k = e.key.toLowerCase(), dlgOpen = dlgOpenAny();
   if (mod && !e.shiftKey && !e.altKey && k === 'k') { e.preventDefault(); if (!dlgOpen) openPalette(); }
   if (mod && !e.shiftKey && !e.altKey && k === 'f') { e.preventDefault(); if (!dlgOpen) openFind(); }
   if (mod && e.shiftKey && k === 'f') { e.preventDefault(); if (!dlgOpen) toggleFocus(); }
@@ -2689,7 +3007,9 @@ document.addEventListener('keydown', e => {
   if ((mod && e.altKey && e.code === 'KeyE') || (e.altKey && !mod && e.code === 'Equal' && document.activeElement === editor)) { e.preventDefault(); if (!dlgOpen) openEq(); }
   if (e.key === 'Escape') { closePop(); if (!dlgOpen && !$('#findBar').classList.contains('hidden')) closeFind(); else if (!dlgOpen && document.body.classList.contains('focus')) toggleFocus(false); }
 });
-window.addEventListener('beforeunload', e => { if (dirtyFile) { syncEditor(); lsSet(STORE_KEY, sessionRecord()); e.preventDefault(); e.returnValue = ''; } });
+// a last copy as the page closes: written at once, so plainly; for a locked project there's no time to encrypt it, so it's
+// left to the sealed copy written a moment after each change (3.0: earlier versions wrote this one in plain text)
+window.addEventListener('beforeunload', e => { if (dirtyFile) { syncEditor(); if (LOCK) persistLocal(); else lsSet(STORE_KEY, sessionRecord()); e.preventDefault(); e.returnValue = ''; } });
 
 function renderAll() { try { padSync(); trashCount(); slushCount(); } catch (e) { /* set up below */ } $('#projTitle').value = P.title; renderDocList(); renderNoteList(); renderSourceList(); if (typeof renderResearch === 'function') renderResearch(); if (!POPOUT && POPS.size) popSync(); setTimeout(qmAsideToast, 1800); }
 
@@ -2736,7 +3056,21 @@ editor.addEventListener('click', e => { const f = e.target.closest('.flag'); if 
 function blockSnippet(el, n = 70) { const t = (el.textContent || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; }
 /* one word count everywhere: citations, footnote markers, flags and display equations don't count, an inline equation counts as one word,
    and paragraphs, headings and list items are kept apart so the last word of one and the first of the next aren't run together */
+/* 3.0: the open chapter's count is worked out once per change, not once per caller (the word count, the chapter list
+   and the writing record each asked, cloning a long chapter three times at every pause). A MutationObserver notes
+   any change to the page's text; its pending records are taken at once, so a count asked for in the same moment as
+   a change still sees it. */
+let ED_GEN = 0, ED_WC = { gen: -1, n: 0 }, ED_MO = null;
 function wordsIn(el) {
+  if (el === editor) {
+    if (!ED_MO) { ED_MO = new MutationObserver(() => { ED_GEN++; }); ED_MO.observe(editor, { childList: true, characterData: true, subtree: true, attributes: true }); ED_GEN++; }
+    if (ED_MO.takeRecords().length) ED_GEN++;
+    if (ED_WC.gen === ED_GEN) return ED_WC.n;
+    const n = wordsInNow(el); ED_WC = { gen: ED_GEN, n }; return n;
+  }
+  return wordsInNow(el);
+}
+function wordsInNow(el) {
   const c = el.cloneNode(true); $$('.cite,.fn,.flag,del.sg,p.eq,nav', c).forEach(m => m.remove()); $$('span.math', c).forEach(m => { m.textContent = 'x'; });
   $$('p,h1,h2,h3,h4,h5,h6,li,blockquote,figcaption,td,th,pre,div,dt,dd', c).forEach(b => b.append(' ')); $$('br', c).forEach(b => b.replaceWith(' '));
   return wc(c.textContent || '');
@@ -2865,15 +3199,15 @@ const COMMANDS = [
   ['Compile notes into a draft…', () => $('#btnCompile').click()], ['Export Word (.docx)', () => exportDocx(curDoc())], ['Export PDF', () => exportPDF()],
   ['Save project', () => saveProject(false)], ['Page setup', () => $('#btnPageSetup').click()], ['Settings', () => openSettings()],
   ['Notes board (cards, piles, canvas)', () => openBoard()], ['Web clipper (bookmarklet)', () => openClipper()], ['Add source from a URL, DOI or ISBN', () => { switchTab('sources'); document.body.classList.add('side-open'); $('#quickId').focus(); }],
-  ['Import a Word document (.docx)', () => $('#fileDocx').click()], ['Versions: save or compare', () => openVersions()], ['Export ePub (e-book)', () => exportEpub(curDoc())],
+  ['Import a Word document (.docx)', () => $('#fileDocx').click()], ['Versions: save or compare', () => openDrafts()], ['Export ePub (e-book)', () => exportEpub(curDoc())],
   ['Names & spellings', () => openNames()], ['Source audit', () => openAudit('all')], ['Permissions log: credits and rights for figures, tables and quotations', () => openPerms()], ['Check links: web sources against the Wayback Machine', () => openLinks()], ['Writing record & chapter status', () => openRecord()], ['Revision lens', () => toggleLens()],
   ['Add a comment on the selection', () => addComment()], ['Templates: front & back matter', () => openTemplates()], ['Chronology from dated notes', () => chronologyDoc()],
   ['Annotated bibliography', () => annotatedBibliography()], ['Literature grid: sources against your questions and themes', () => openDesk('lit')], ['Draft a literature review from the literature grid', () => lgReview()], ['Codes: the codebook and every coded passage', () => openDesk('codes')], ['Code the selected passage', () => openCodePick()], ['Check sources for retractions and corrections (Crossref)', () => openRetractions()], ['Find duplicate sources', () => openDups()], ['Research guide: stages, checklists, methods, glossary', () => openGuide()], ['Checklist: before you submit', () => openGuide('checks')], ['Glossary of research terms', () => openGuide('terms')], ['Reading list: sources to read', () => { srcSTFilter = 'rd:toread'; switchTab('sources'); renderSourceList(); }], ['Archive photos: box and folder, transcription, notes', () => openPhotos()], ['Interview transcript → quote notes', () => openTranscript()], ['Timeline of dated notes', () => { PREFS.boardGroup = 'timeline'; savePrefs(); openBoard(); }],
   ['Read a PDF or ePub beside the draft', () => $('#btnReader').click()], ['Reading list: what you’re reading, with how far you’ve got', () => { showReader(true); if (!R.doc) rdEmpty(); rdSideOpen(true, 'lib'); }], ['Mark an index entry', () => openIndexMark()], ['Index terms & preview', () => openIndexManager()], ['Start fresh (blank project or erase everything)', () => openFresh()],
-  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
+  ['Project home: progress, pace, loose ends', () => openHome()], ['Calendar: what you wrote each day, what’s due, archive visits and interviews', () => openCalendar()], ['Add to the calendar…', () => openEvent('', todayKey())], ['Export the calendar (.ics)', () => calIcs()], ['Scratch pad (⌘/Ctrl Alt N)', () => padOpen(true)], ['Note trash: restore deleted notes', () => openTrash()], ['New note from a template…', () => openNoteTpls()], ['Recent documents, notes and sources (⌘/Ctrl E)', () => openSwitcher()], ['Special characters: accents, Greek, Cyrillic, transliteration marks (⌘/Ctrl Alt O)', () => openChars()], ['Transliterate…: Russian, Ukrainian, Greek, Arabic and more', () => openTranslit()], ['Language of this passage…', () => openLangMark()], ['Translation journal: glossary, decisions, a note on translation', () => { openJournal('trans'); }], ['Translate: original and translation side by side, a segment at a time', () => openDesk('translate')], ['Search inside sources: the text of your PDFs, photo transcriptions and transcripts', () => openFtx()], ['My library: sources shared by all your projects', () => openLibrary()], ['Submissions: pitches, editors, dates, fees and follow-ups', () => openSubs()], ['Send for review: a file a colleague comments on and suggests changes in, in any browser', () => openReviewSend()], ['Import a review: their comments and suggested changes into the draft', () => openReviewImport()], ['Read the text of a scanned PDF (OCR), in the reader', () => { if (!R.doc) { showReader(true); toast('Open the scanned PDF, then choose Read text.'); } else ocrPdf(); }], ['Add a pitch or submission', () => { openSubs(); $('#subAdd').click(); }], ['Save all of this project’s sources to my library', () => libAdd(P.sources).then(r => r.cancelled || toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`))], ['Chart from data (insert a figure)', () => { saveSelectionNow(); specTarget = null; openChart(); }], ['Map (insert a figure)', () => { saveSelectionNow(); specTarget = null; openMap(); }], ['Timeline figure from dated notes', () => { saveSelectionNow(); specTarget = null; openTimelineFig(); }], ['Relationship map: who’s connected to whom', () => { saveSelectionNow(); openRel(); }], ['Acronyms & abbreviations…', () => openAcronyms()], ['Insert list of abbreviations here', () => insertBlocksAtCursor(abbrPlaceholder())], ['Estimative language check on / off', () => { estOn = !(estOn ?? estDefaultOn()); runEstimative(); switchTab('outline'); }], ['Teleprompter (script mode)', () => openPrompter()], ['Back up to GitHub…', () => openGitHub()], ['Open a project from a GitHub backup (another device)…', () => openFromGitHub()], ['Save a draft of this document', () => openSaveDraft()], ['Drafts: compare versions side by side', () => openDrafts()], ['Insert: figure, chart, map, table, equation, cross-reference…', () => openInsertMenu(true)], ['Insert figure (image)', () => $('#fileFigure').click()], ['Insert table', () => $('#btnTable').click()], ['Ask Socrates: questions to start from', () => openSocrates()], ['The Oracle: talk your research through', () => openOracle()], ['Consult the Oracle on the selected passage', () => oracleConsult()], ['Send a copy for review or co-writing…', () => openSendCopy()], ['Take changes back from a collaborator’s copy…', () => openTakeBack()], ['Merge another copy of this project: edits from another device or a co-author…', () => openMergeCopy()], ['Compact merge records: start them again from the text as it is now…', () => openCompact()], ...(IS_ALPHA ? [['About this alpha: what to try', () => openAlpha()], ['Report a problem with the alpha…', () => { $('#fbKind').value = 'bug'; openFeedback(); }]] : []), ['Insert or edit an equation (TeX)', () => openEq()], ['Cross-reference: Figure 3, Table 2, Equation (4), a heading or chapter', () => openXref()], ['Turn TeX in $…$ and $$…$$ into equations (this document)', () => texTextToMath()], ['Insert list of figures & tables here', () => { insertBlocksAtCursor(lofPlaceholder()); }], ['Margin note at the cursor', () => addComment()], ['Show / hide margin notes', () => $('#btnMargin').click()], ['Substack: copy or download this document for a post', () => openSubstack()], ['Lock project with a password', () => openLockSettings()], ['Import Markdown notes (Notecards, Obsidian)', () => openMdImport()], ['New project… (book, article, series, white paper, brief, script)', () => openNewProject()],
   ['Find and replace in all documents', () => openFindAll()], ['Proofread: misspellings, mixed-up words, a and an, spacing (F7)', () => openProofread()], ['Abstract and keywords for this document', () => openAbstract()], ['House style rules', () => openHouse()], ['Project checkpoints: save, compare, restore', () => openCheckpoints()], ['Promo kit: social thread, subtitle, quote card', () => openPromo()], ['Quote card from the selection', () => openPromo('card')], ['Close to your notes: wording repeated without quotation marks', () => { PREFS.pxOn = true; savePrefs(); switchTab('outline'); renderCloseToNotes(); $('#pxList').scrollIntoView({ block: 'center' }); }], ['Corroboration check', () => { PREFS.corrOn = true; savePrefs(); switchTab('outline'); renderCorroboration(); }], ['Accessibility check', () => { switchTab('outline'); renderA11y(); $('#a11yList').scrollIntoView({ block: 'center' }); }],
   ['Take the tour', () => startTour()], ['Plan: outline your piece before drafting', () => openPlan()], ['Freewrite sprint', () => openFreewrite()], ['Reverse outline (every paragraph)', () => { switchTab('outline'); document.body.classList.add('side-open'); $('#olParas').checked = true; renderOutline(); }],
-  ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
+  ['Show outline & checklist', () => { switchTab('outline'); document.body.classList.add('side-open'); }], ['Help', () => { fillHelpTips(); $('#helpDlg').showModal(); }], ['Send feedback…', () => openFeedback()], ['About this copy: is it official? Check a copy against the releases', () => openCopyInfo()], ['Share a usage summary (counts only, shown before sending)…', () => openUsage()], ['What’s new', () => showWhatsNew('')], ['Check for a newer version', () => updCheck(true)], ['Switch light / dark theme', () => $('#btnTheme').click()],
 ];
 let palItems = [], palIdx = 0;
 function snippetAround(text, q, n = 60) {
@@ -2885,7 +3219,7 @@ function renderPalette() {
   const q = $('#palQ').value.trim(), ql = q.toLowerCase();
   palItems = [];
   const cmd = COMMANDS.filter(([l]) => !ql || l.toLowerCase().includes(ql)).slice(0, ql ? 6 : 8);
-  cmd.forEach(([l, fn]) => palItems.push({ kind: 'Command', html: esc(l), run: fn }));
+  cmd.forEach(([l, fn]) => palItems.push({ kind: 'Command', html: esc(l), run: fn, label: l }));
   if (ql) {
     syncEditor();
     binderOrder().forEach(d => {
@@ -2906,7 +3240,7 @@ function renderPalette() {
   $('#palList').innerHTML = palItems.length ? palItems.map((it, i) => `<li data-i="${i}" class="${i === 0 ? 'on' : ''}"><span class="pk">${it.kind}</span><div>${it.html}</div></li>`).join('') : '<li class="muted">Nothing found.</li>';
 }
 function openPalette() { $('#palQ').value = ''; renderPalette(); $('#palDlg').showModal(); setTimeout(() => $('#palQ').focus(), 20); }
-function runPal(i) { const it = palItems[i]; if (!it) return; $('#palDlg').close(); setTimeout(() => it.run(), 10); }
+function runPal(i) { const it = palItems[i]; if (!it) return; useBump(it.kind === 'Command' ? 'c:' + String(it.label).slice(0, 80) : 's:' + it.kind.toLowerCase()); $('#palDlg').close(); setTimeout(() => it.run(), 10); }
 $('#palQ').addEventListener('input', renderPalette);
 $('#palQ').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -2977,30 +3311,173 @@ function focusTrack() {
   if (wv.tw && sel.isCollapsed) {
     const r = sel.getRangeAt(0).cloneRange(); let rect = r.getBoundingClientRect();
     if (!rect.height && blk && blk.nodeType === 1) rect = blk.getBoundingClientRect();
-    const sc = $('#scroller'), sr = sc.getBoundingClientRect();
-    const target = sr.top + sr.height * 0.42;
+    const sc = $('#scroller'), sr = sc.getBoundingClientRect(), vv = window.visualViewport;
+    const seen = vv ? Math.max(80, Math.min(sr.bottom, vv.offsetTop + vv.height) - sr.top) : sr.height; // above the on-screen keyboard, when it's up
+    const target = sr.top + seen * 0.42;
     if (rect.height && Math.abs(rect.top - target) > 24) { const d = rect.top - target; if (Math.abs(d) > sr.height * 0.6 || matchMedia('(prefers-reduced-motion: reduce)').matches) sc.scrollTop += d; else sc.scrollBy({ top: d, behavior: 'smooth' }); }
   }
 }
 document.addEventListener('selectionchange', debounce(focusTrack, 30));
+/* 3.0: the on-screen keyboard on a phone or tablet covers the bottom of the page without making it shorter (Safari),
+   so how much it covers goes in --kb: messages and bars sit above it, and the page can scroll its last lines into view. */
+function kbTrack() {
+  const vv = window.visualViewport; if (!vv) return;
+  const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)), up = kb > 80;
+  document.documentElement.style.setProperty('--kb', (up ? kb : 0) + 'px'); document.body.classList.toggle('kb-up', up);
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', kbTrack); visualViewport.addEventListener('scroll', kbTrack); }
 
 /* ---------- settings ---------- */
 function openSettings() {
   $('#stRemind').value = String(PREFS.remindMins); $('#stGoal').value = PREFS.sessionGoal || '';
-  $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the .json file a few seconds after you stop typing, once you’ve saved it there.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
-  $('#stOrcManner').value = orcManner(); installRender();
+  $('#stWsKeys').checked = !!PREFS.wsKeys; $('#stDaily').value = PREFS.dailyGoal || ''; $('#stName').value = PREFS.myName || ''; $('#stType').value = !PREFS.typewriter ? 'off' : PREFS.twAlways ? 'always' : 'focus'; $('#stDim').value = !PREFS.dimOthers ? 'off' : PREFS.dimAlways ? 'always' : 'focus'; $('#stFocusMarks').checked = PREFS.focusMarks !== false; $('#stUncited').value = PREFS.uncitedMin; $('#stHome').checked = PREFS.startHome !== false; $('#stScrSize').value = String(PREFS.scrSize || 100); $('#stScrFont').value = PREFS.scrFont || ''; $('#stScrLh').value = PREFS.scrLh || ''; $('#stUpd').checked = !!PREFS.updCheck; $('#stOffline').checked = !!PREFS.offline; $('#stUpdRow').classList.toggle('hidden', IS_HOSTED); $('#stTips').checked = !PREFS.tipsOff; $('#stAuto').checked = !!PREFS.fileAutosave; $('#stAuto').disabled = !canFileAutosave(); $('#stAutoNote').textContent = canFileAutosave() ? 'Writes to the project file a few seconds after you stop typing, once you’ve saved it there. Keep it in a folder Drive, iCloud or OneDrive syncs, and what you write on another device merges in by itself.' : 'This browser can’t write to files directly (Chrome and Edge can). You’ll get save reminders instead.'; $('#stSpell').checked = !!PREFS.spellcheck;
+  $('#stOrcManner').value = orcManner(); installRender(); holdRender();
   $('#settingsDlg').showModal(); renderStorageStatus();
 }
 $('#btnSettings').addEventListener('click', openSettings);
 $('#stCancel').addEventListener('click', () => $('#settingsDlg').close());
 $('#stOk').addEventListener('click', () => {
   PREFS.remindMins = +$('#stRemind').value; PREFS.sessionGoal = Math.max(0, parseInt($('#stGoal').value, 10) || 0);
+  PREFS.wsKeys = $('#stWsKeys').checked;
   PREFS.dailyGoal = Math.max(0, parseInt($('#stDaily').value, 10) || 0); PREFS.startHome = $('#stHome').checked; PREFS.scrSize = +$('#stScrSize').value; PREFS.scrFont = $('#stScrFont').value; PREFS.scrLh = $('#stScrLh').value; const updWas = PREFS.updCheck; PREFS.updCheck = $('#stUpd').checked; PREFS.offline = $('#stOffline').checked; applyScreen(); if (PREFS.updCheck && !updWas) { PREFS.updAt = 0; setTimeout(updMaybe, 300); } PREFS.tipsOff = !$('#stTips').checked; tipCheck(); const wasAuto = !!PREFS.fileAutosave; PREFS.fileAutosave = $('#stAuto').checked && canFileAutosave(); if (PREFS.fileAutosave && !wasAuto) { if (fileHandle) fileAutosave(); else restoreAutosaveHandle(); } PREFS.myName = $('#stName').value.trim(); PREFS.typewriter = $('#stType').value !== 'off'; PREFS.twAlways = $('#stType').value === 'always'; PREFS.dimOthers = $('#stDim').value !== 'off'; PREFS.dimAlways = $('#stDim').value === 'always'; PREFS.focusMarks = $('#stFocusMarks').checked; PREFS.uncitedMin = Math.max(5, parseInt($('#stUncited').value, 10) || 40); PREFS.spellcheck = $('#stSpell').checked;
   if ($('#stOrcManner').value !== orcManner()) { PREFS.orcManner = $('#stOrcManner').value; ORS = null; ORC.rot = {}; }
   savePrefs(); $('#settingsDlg').close(); applyWritingView(); sgRefresh();
   editor.spellcheck = PREFS.spellcheck; snoozeUntil = 0; checkReminder(); renderOutline(); updateTargets();
 });
 $('#remindSave').addEventListener('click', () => saveProject(false));
+
+/* ---------- Your settings: save them to a file, bring them into another browser, reset one area (3.0) ----------
+   Settings are grouped in areas. Only the settings listed here travel or reset: counts of what you've used, where
+   panels were left, one-time notices and anything tied to one project stay where they are. The GitHub token never
+   leaves this browser. A settings file from elsewhere is read as untrusted: only listed settings, of the right
+   kind and size, and theme colors only as #RRGGBB. */
+const ST_AREAS = [
+  { k: 'writing', name: 'Writing', note: 'your name, word goals, the save reminder, the page on screen, typewriter scrolling and dimming, spellcheck, freewriting, manuscript format',
+    keys: ['myName', 'remindMins', 'sessionGoal', 'dailyGoal', 'uncitedMin', 'scrSize', 'scrFont', 'scrLh', 'typewriter', 'twAlways', 'dimOthers', 'dimAlways', 'focusMarks', 'spellcheck', 'marksOff', 'showMargin', 'tipsOff', 'fwMins', 'fwStrict', 'corrOn', 'corrMin', 'msf', 'wsKeys'] },
+  { k: 'look', name: 'Look and layout', note: 'theme and your own colors, the toolbar, Project home’s cards, the sidebar, side-by-side panes and workspaces',
+    keys: ['tbHidden', 'homeCards', 'sideHidden', 'splitW', 'splitSide', 'splitView', 'ws', 'lastLight'], store: ['theme', 'palette', 'custom'] },
+  { k: 'reading', name: 'Reading and the prompter', note: 'the PDF and ePub reader, reading aloud, the teleprompter',
+    keys: ['readerZoom', 'readerWidth', 'rdTheme', 'rdSpread', 'rdSide', 'rdColor', 'epubFont', 'epubSize', 'ttsRate', 'ttsVoice', 'ttsCites', 'tpSize', 'tpMirror', 'tpCues'] },
+  { k: 'saving', name: 'Starting and saving', note: 'opening to Project home, autosave to the file, automatic backups, update checks, working offline, the idle lock',
+    keys: ['startHome', 'fileAutosave', 'autoBackup', 'updCheck', 'offline', 'idleLock'] },
+  { k: 'tools', name: 'Research tools', note: 'your note templates, the Oracle’s manner, special characters, transliteration, the review message, board and plan views, currency',
+    keys: ['noteTpls', 'orcManner', 'orcPace', 'chSet', 'tlSys', 'tlForm', 'rvMsg', 'ncTag', 'boardGroup', 'deskView', 'planView', 'gdMethod', 'currency', 'codeLang'] },
+  { k: 'github', name: 'GitHub backup', note: 'the repository, branch, folder and automatic backups; never the token', keys: ['gh'] },
+];
+const ST_STORE = { theme: () => THEME_KEY, palette: () => PAL_KEY, custom: () => PAL_CUSTOM_KEY };
+const stClone = v => JSON.parse(JSON.stringify(v));
+function stSize(v) { try { return JSON.stringify(v).length; } catch (e) { return Infinity; } }
+// a value from a file: plain JSON of modest size, no keys that could reach an object's prototype
+function stPlain(v, depth = 0) {
+  if (v === null || typeof v === 'boolean') return true;
+  if (typeof v === 'number') return Number.isFinite(v);
+  if (typeof v === 'string') return v.length <= 20000;
+  if (depth > 4) return false;
+  if (Array.isArray(v)) return v.length <= 400 && v.every(x => stPlain(x, depth + 1));
+  if (typeof v === 'object') { const ks = Object.keys(v); return ks.length <= 200 && ks.every(k => k.length <= 80 && !/^(__proto__|constructor|prototype)$/.test(k) && stPlain(v[k], depth + 1)); }
+  return false;
+}
+const ST_CHECK = { // settings with a shape of their own
+  noteTpls: v => Array.isArray(v) && v.length <= 100 ? v.filter(t => t && typeof t === 'object' && /^[\w-]{1,60}$/.test(String(t.id || ''))).map(t => ({ id: String(t.id), name: String(t.name || '').slice(0, 120), hint: String(t.hint || '').slice(0, 300), title: String(t.title || '').slice(0, 300),
+    kind: /^[a-z]{1,24}$/.test(String(t.kind || '')) ? t.kind : 'idea', tags: Array.isArray(t.tags) ? t.tags.filter(x => typeof x === 'string').slice(0, 30).map(x => x.slice(0, 60)) : [], body: String(t.body || '').slice(0, 20000) })) : undefined,
+  tbHidden: v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && /^[\w-]{1,40}$/.test(x)).slice(0, 200) : undefined,
+  gh: v => v && typeof v === 'object' ? { repo: /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(String(v.repo || '')) ? v.repo : '', branch: /^[\w./-]{1,100}$/.test(String(v.branch || '')) ? v.branch : 'main',
+    folder: /^[\w ./-]{0,120}$/.test(String(v.folder || '')) && !/\.\./.test(String(v.folder || '')) ? String(v.folder || '') : 'anabasis', auto: v.auto === true } : undefined,
+  theme: v => v === 'dark' || v === 'light' ? v : undefined,
+  palette: v => typeof v === 'string' && Object.prototype.hasOwnProperty.call(PALETTES, v) ? v : undefined,
+  custom: v => { if (!v || typeof v !== 'object') return undefined; const o = { base: v.base === 'dark' ? 'dark' : 'light' }; for (const k of ['bg', 'page', 'ink', 'accent']) { if (!HEX.test(String(v[k] || ''))) return undefined; o[k] = v[k]; } return o; },
+};
+function stRead(k, raw) { // one setting from a file, checked; undefined means it's left out
+  if (!stPlain(raw)) return undefined;
+  if (ST_CHECK[k]) return ST_CHECK[k](raw);
+  const cur = PREFS[k];
+  if (cur !== undefined && cur !== null && raw !== null && typeof raw !== typeof cur) return undefined; // a number stays a number
+  return stSize(raw) <= 50000 ? stClone(raw) : undefined;
+}
+function stStoreGet(x) { const v = lsGet(ST_STORE[x]()); if (v == null) return undefined; if (x === 'custom') { try { return JSON.parse(v); } catch (e) { return undefined; } } return v; }
+function settingsExport(areas = ST_AREAS.map(a => a.k)) {
+  const out = { app: 'Anabasis', kind: 'settings', v: 1, version: APP_VERSION, exported: nowISO(), areas: {} };
+  for (const a of ST_AREAS.filter(a => areas.includes(a.k))) {
+    const o = {};
+    a.keys.forEach(k => { if (PREFS[k] !== undefined) o[k] = k === 'gh' ? ST_CHECK.gh(PREFS.gh) : stClone(PREFS[k]); });
+    (a.store || []).forEach(x => { const v = stStoreGet(x); if (v !== undefined) o['@' + x] = v; });
+    out.areas[a.k] = o;
+  }
+  return out;
+}
+function settingsParse(text) { // → { areas: { k: { pref: value, '@theme': … } }, version } or throws
+  if (typeof text !== 'string' || text.length > 2e6) throw new Error('That file is too large to be a settings file.');
+  let d; try { d = JSON.parse(text); } catch (e) { throw new Error('That file isn’t a settings file: it isn’t JSON.'); }
+  if (!d || d.app !== 'Anabasis' || d.kind !== 'settings' || !d.areas || typeof d.areas !== 'object') throw new Error('That isn’t an Anabasis settings file. Settings files are made with Export settings, in Settings.');
+  const areas = {};
+  for (const a of ST_AREAS) {
+    const src = d.areas[a.k]; if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    const o = {};
+    a.keys.forEach(k => { if (Object.prototype.hasOwnProperty.call(src, k)) { const v = stRead(k, src[k]); if (v !== undefined) o[k] = v; } });
+    (a.store || []).forEach(x => { if (Object.prototype.hasOwnProperty.call(src, '@' + x)) { const v = stPlain(src['@' + x]) ? ST_CHECK[x](src['@' + x]) : undefined; if (v !== undefined) o['@' + x] = v; } });
+    if (Object.keys(o).length) areas[a.k] = o;
+  }
+  if (!Object.keys(areas).length) throw new Error('That settings file has nothing Anabasis can use.');
+  return { areas, version: typeof d.version === 'string' ? d.version.slice(0, 30) : '' };
+}
+function settingsApply(parsed, which) {
+  for (const k of which) {
+    const o = parsed.areas[k]; if (!o) continue;
+    for (const [key, v] of Object.entries(o)) {
+      if (key[0] === '@') { const x = key.slice(1); lsSet(ST_STORE[x](), x === 'custom' ? JSON.stringify(v) : v); }
+      else if (key === 'gh') { const g = ghCfg(); Object.assign(g, v); } // the token, “remember” and each project's file path stay as they are
+      else PREFS[key] = v;
+    }
+  }
+  savePrefs();
+}
+function settingsReset(which) {
+  for (const a of ST_AREAS.filter(a => which.includes(a.k))) {
+    a.keys.forEach(k => { if (k === 'gh') { const g = ghCfg(); Object.assign(g, { repo: '', branch: 'main', folder: 'anabasis', auto: false }); } else if (k in PREFS_DEF) PREFS[k] = PREFS_DEF[k]; else delete PREFS[k]; });
+    (a.store || []).forEach(x => { try { localStorage.removeItem(ST_STORE[x]()); } catch (e) {} });
+  }
+  savePrefs();
+}
+function settingsLive() { // put imported or reset settings in force in the open page (no restart, so a locked project stays open)
+  applyPalette(); applyScreen(); applyWritingView(); editor.spellcheck = PREFS.spellcheck !== false;
+  if (innerWidth > 860) document.body.classList.toggle('side-hidden', !!PREFS.sideHidden);
+  try { TB_PB.layout(); } catch (e) {}
+  ORS = null; ORC.rot = {}; snoozeUntil = 0;
+  sgRefresh(); checkReminder(); renderOutline(); updateTargets();
+  if (homeOn) renderHome();
+}
+let STX = null; // the open import or reset: { mode, parsed }
+function stxOpen(mode, parsed) {
+  STX = { mode, parsed };
+  const list = ST_AREAS.filter(a => mode === 'reset' || (parsed && parsed.areas[a.k]));
+  $('#stxTitle').textContent = mode === 'reset' ? 'Reset settings' : 'Import settings';
+  $('#stxMsg').textContent = mode === 'reset' ? 'Put the areas you choose back as they were when you first opened Anabasis. Your projects aren’t touched.'
+    : `This file has settings for the areas below${parsed.version ? `, from Anabasis ${parsed.version}` : ''}. The ones you choose replace this browser’s. Your projects aren’t touched.`;
+  $('#stxList').innerHTML = list.map(a => `<label class="stx-row"><input type="checkbox" data-stx="${a.k}" ${mode === 'reset' ? '' : 'checked'}><span><b>${esc(a.name)}</b><span class="small muted">${esc(a.note)}</span></span></label>`).join('');
+  $('#stxOk').textContent = mode === 'reset' ? 'Reset' : 'Import'; $('#stxOk').classList.toggle('danger', mode === 'reset');
+  $('#stxNote').textContent = 'They take effect at once. Side-by-side panes and workspaces follow the next time you open them.';
+  stxSync(); $('#stxDlg').showModal();
+}
+const stxSync = () => { $('#stxOk').disabled = !$$('#stxList input:checked').length; };
+$('#stxList').addEventListener('change', stxSync);
+$('#stxCancel').addEventListener('click', () => { $('#stxDlg').close(); STX = null; });
+$('#stxOk').addEventListener('click', async () => {
+  const which = $$('#stxList input:checked').map(i => i.dataset.stx); if (!which.length || !STX) return;
+  const { mode, parsed } = STX; STX = null; $('#stxDlg').close(); $('#settingsDlg').close();
+  const names = which.map(k => ST_AREAS.find(a => a.k === k).name).join(', ');
+  if (mode === 'reset') settingsReset(which); else settingsApply(parsed, which);
+  settingsLive(); toast(mode === 'reset' ? `Reset: ${names}.` : `Settings imported: ${names}.`);
+});
+$('#stExport').addEventListener('click', () => {
+  download('Anabasis settings ' + todayKey() + '.json', JSON.stringify(settingsExport(), null, 2), 'application/json');
+  toast('Settings saved to a file. Open it with Import settings in another browser. It doesn’t include your GitHub token or any project.');
+});
+$('#stImport').addEventListener('click', async () => {
+  const f = await pickFile('.json,application/json'); if (!f) return;
+  if (f.size > 2e6) { toast('That file is too large to be a settings file.'); return; }
+  try { stxOpen('import', settingsParse(await f.text())); } catch (e) { toast(e.message); }
+});
+$('#stReset').addEventListener('click', () => stxOpen('reset'));
 $('#remindLater').addEventListener('click', () => { snoozeUntil = Date.now() + Math.max(5, PREFS.remindMins) * 60000; checkReminder(); });
 
 /* ---------- manuscript compile ---------- */
@@ -3017,7 +3494,7 @@ let msOff = new Set();
 function msDocs() { const sc = $('#msScope').value; return sc === '__all' ? binderOrder() : docsInPart(sc); }
 function renderMsList() {
   const docs = msDocs();
-  $('#msList').innerHTML = docs.map(d => { const pt = P.parts.find(x => x.id === d.partId); return `<li data-id="${d.id}"><input type="checkbox" ${msOff.has(d.id) ? '' : 'checked'}><span>${pt ? `<span class="muted small">${esc(pt.name)} › </span>` : ''}${esc(d.title || 'Untitled')}</span><span class="muted small">${docWords(d).toLocaleString()}</span></li>`; }).join('') || '<li class="muted">No documents.</li>';
+  $('#msList').innerHTML = docs.map(d => { const pt = P.parts.find(x => x.id === d.partId); return `<li data-id="${d.id}"><input type="checkbox" ${msOff.has(d.id) ? '' : 'checked'} aria-label="Include “${esc(d.title || 'Untitled')}”"><span>${pt ? `<span class="muted small">${esc(pt.name)} › </span>` : ''}${esc(d.title || 'Untitled')}</span><span class="muted small">${docWords(d).toLocaleString()}</span></li>`; }).join('') || '<li class="muted">No documents.</li>';
   const on = docs.filter(d => !msOff.has(d.id));
   $('#msCount').textContent = `${on.length} document${on.length === 1 ? '' : 's'} · ${on.reduce((n, d) => n + docWords(d), 0).toLocaleString()} words`;
 }
@@ -3076,7 +3553,7 @@ async function exportDocx(doc, opt = {}) {
   const ms = opt.ms || null; // manuscript format: Times 12, double-spaced, running head, title page; margin notes left out
   if (ms) doc = Object.assign({}, doc, { layout: Object.assign({}, doc.layout, { font: 'times', size: '12', spacing: '2', indent: true, pageNums: false, marginalia: 'none' }) });
   const D = docx, x = buildExport(doc, 'docx'), L = doc.layout;
-  const font = { book: 'Palatino Linotype', times: 'Times New Roman', sans: 'Arial' }[L.font] || 'Times New Roman';
+  const font = { book: 'Palatino Linotype', times: 'Times New Roman', sans: 'Arial', courier: 'Courier New' }[L.font] || 'Times New Roman';
   const size = Math.round(parseFloat(L.size) * 2), line = Math.round(parseFloat(L.spacing) * 240);
   const isNote = x.out.isNote;
   const cmtIds = {}, cmtList = [];
@@ -3090,7 +3567,9 @@ async function exportDocx(doc, opt = {}) {
   if (ms) children.push(...msTitlePage(doc, ms, { font, size, W: ctxBody.textW }));
   else if (x.title) {
     const tb = document.createElement('div'); tb.innerHTML = x.title; const ab = tb.querySelector('.abstract'); if (ab) ab.remove();
+    const an = tb.querySelector('.tb-note'); if (an) an.remove();
     $$('p', tb).forEach((p, i) => children.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { after: i ? 0 : 120, line: 276 }, children: [new D.TextRun({ text: p.textContent, bold: i === 0, size: i === 0 ? size + 8 : size, font })] })));
+    if (an) $$('p', an).forEach((p, i) => children.push(new D.Paragraph({ alignment: i ? D.AlignmentType.LEFT : D.AlignmentType.CENTER, indent: i ? { firstLine: 720 } : undefined, spacing: { before: i ? 0 : 360, after: 0, line: 276 }, children: [new D.TextRun({ text: p.textContent, bold: !i, font, size })] })));
     children.push(new D.Paragraph({ spacing: { after: 240 }, children: [] }));
     if (ab) {
       const ind = { left: 720, right: 720 }, t = ab.querySelector('.ab-t'), k = ab.querySelector('.ab-kw');
@@ -3104,8 +3583,10 @@ async function exportDocx(doc, opt = {}) {
     children.push(new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, alignment: D.AlignmentType.CENTER, pageBreakBefore: true, children: [new D.TextRun({ text: x.out.heading, font, bold: true, color: '000000', size })] }));
     const ds = !!STYLES[doc.style].ds && L.spacing === '2';
     x.out.bib.entries.forEach(h => {
-      const p = htmlToDocx(h.replace(/<\/?div[^>]*>/g, ''), { font, size, line: ds ? 480 : 240, footnotes: {} }, { inlineOnly: true, spacingAfter: ds ? 0 : 240, hanging: x.out.bib.hanging });
+      const [main, ann] = bibParts(h);
+      const p = htmlToDocx(main.replace(/<\/?div[^>]*>/g, ''), { font, size, line: ds ? 480 : 240, footnotes: {} }, { inlineOnly: true, spacingAfter: ds || ann ? 0 : 240, hanging: x.out.bib.hanging });
       children.push(...p);
+      if (ann) children.push(new D.Paragraph({ indent: { left: 720 }, spacing: { before: ds ? 0 : 60, after: ds ? 0 : 240, line: ds ? 480 : 240 }, children: [new D.TextRun({ text: htmlToText(ann), font, size })] }));
     });
   }
   if (x.mg && x.mg.length) {
@@ -3126,7 +3607,8 @@ async function exportDocx(doc, opt = {}) {
   const page = L.paper === 'A4' ? { width: 11906, height: 16838 } : { width: 12240, height: 15840 };
   const footers = L.pageNums ? { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [new D.TextRun({ children: [D.PageNumber.CURRENT], font, size: 20 })] })] }) } : undefined;
   const hstyle = (sz, it) => ({ run: { font, size: ms ? size : sz, bold: true, italics: !!it, color: '000000' }, paragraph: { spacing: ms ? { before: 480, after: 0, line: 480 } : { before: 360, after: 160, line: 276 }, keepNext: true } });
-  const headers = ms ? { default: new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [new D.TextRun({ children: [`${ms.surname} / ${ms.short} / `, D.PageNumber.CURRENT], font, size })] })] }), first: new D.Header({ children: [new D.Paragraph({ children: [] })] }) } : undefined;
+  const rh = !ms && paperOf(doc).runhead ? paperOf(doc).runhead : '';
+  const headers = rh ? { default: new D.Header({ children: [new D.Paragraph({ children: [new D.TextRun({ text: rh.toUpperCase(), font, size })] })] }) } : ms ? { default: new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [new D.TextRun({ children: [`${ms.surname} / ${ms.short} / `, D.PageNumber.CURRENT], font, size })] })] }), first: new D.Header({ children: [new D.Paragraph({ children: [] })] }) } : undefined;
   const bullets = ['•', '◦', '▪'];
   const wdoc = new D.Document({
     creator: doc.meta.author || 'Anabasis', title: doc.title, ...(x.index || (x.mg && x.mg.length) || /<nav class="toc/.test(x.body) ? { features: { updateFields: true } } : {}),
@@ -3261,6 +3743,7 @@ function htmlToDocx(html, ctx, opt = {}) {
     if (tag === 'UL' || tag === 'OL') { list(el, 0); prevHeading = false; return; }
     if (tag === 'FIGURE') { out.push(...figureToDocx(el, ctx, runs, trimRuns)); prevHeading = true; return; }
     if (tag === 'P' && el.classList.contains('eq') && el.hasAttribute('data-tex')) { out.push(eqToDocx(el, ctx)); prevHeading = true; return; }
+    if (tag === 'P' && /(^|\s)sp-/.test(el.className)) { const k = spKind(el); out.push(para(el, SP_DOCX[k](el.previousElementSibling ? spKind(el.previousElementSibling) : ''))); prevHeading = true; return; }
     if (tag === 'TABLE') { out.push(tableToDocx(el, ctx, runs, trimRuns)); prevHeading = true; return; }
     if (tag === 'NAV' && el.classList.contains('toc')) { // Word builds the real contents, with page numbers, from the headings
       out.push(new D.Paragraph({ pageBreakBefore: true, spacing: { after: 240 }, children: [new D.TextRun({ text: 'Contents', bold: true, font: ctx.font, size: ctx.size + 4 })] }));
@@ -3440,11 +3923,17 @@ $('#bdArea').addEventListener('pointerdown', e => {
   if (area.classList.contains('timeline')) { bd = { id: card.dataset.id, card, sx: e.clientX, sy: e.clientY, started: false, pid: e.pointerId, noDrag: true, multi: e.shiftKey || e.metaKey || e.ctrlKey }; return; }
   bd = { id: card.dataset.id, card, sx: e.clientX, sy: e.clientY, started: false, from: card.closest('.bd-col')?.dataset.key, pid: e.pointerId,
     canvas: area.classList.contains('canvas'), x0: parseFloat(card.style.left) || 0, y0: parseFloat(card.style.top) || 0, multi: e.shiftKey || e.metaKey || e.ctrlKey };
+  if (e.pointerType === 'touch') { // a finger: hold still for a moment to pick the card up; move first, and it's a scroll
+    const b = bd; b.touch = true; b.hold = setTimeout(() => { if (bd !== b) return; b.armed = true; card.classList.add('armed'); try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} }, 320);
+  }
 });
+$('#bdArea').addEventListener('touchmove', e => { if (bd && bd.armed) e.preventDefault(); }, { passive: false }); // once a card is held, the finger moves it, not the board
+$('#bdArea').addEventListener('contextmenu', e => { if (bd && bd.touch) e.preventDefault(); });
 document.addEventListener('pointermove', e => {
   if (!bd || e.pointerId !== bd.pid) return;
   const dx = e.clientX - bd.sx, dy = e.clientY - bd.sy;
   if (!bd.started) {
+    if (bd.touch && !bd.armed) { if (Math.hypot(dx, dy) > 8) { clearTimeout(bd.hold); bd = null; } return; }
     if (bd.noDrag || Math.hypot(dx, dy) < 6) return;
     bd.started = true; document.body.classList.add('bd-dragging');
     try { bd.card.setPointerCapture(bd.pid); } catch (x) {}
@@ -3482,7 +3971,7 @@ document.addEventListener('pointermove', e => {
 }, { passive: false });
 document.addEventListener('pointerup', e => {
   if (!bd || e.pointerId !== bd.pid) return;
-  const d = bd; bd = null; document.body.classList.remove('bd-dragging');
+  const d = bd; bd = null; document.body.classList.remove('bd-dragging'); clearTimeout(d.hold); d.card.classList.remove('armed');
   $$('.bd-col.drop').forEach(c => c.classList.remove('drop')); $$('.drop-line').forEach(x => x.remove());
   if (d.ghost) d.ghost.remove();
   const n = P.notes.find(x => x.id === d.id); if (!n) return;
@@ -3497,7 +3986,7 @@ document.addEventListener('pointerup', e => {
   ids.forEach(id => dropNote(P.notes.find(x => x.id === id), d.from, d.to, d.before));
   renderBoard(); renderNoteList(); markDirty();
 });
-document.addEventListener('pointercancel', () => { if (bd) { bd.ghost && bd.ghost.remove(); bd = null; document.body.classList.remove('bd-dragging'); renderBoard(); } });
+document.addEventListener('pointercancel', () => { if (bd) { clearTimeout(bd.hold); bd.card.classList.remove('armed'); bd.ghost && bd.ghost.remove(); bd = null; document.body.classList.remove('bd-dragging'); renderBoard(); } });
 function dropNote(n, from, to, beforeId) {
   if (!n) return;
   const g = BG();
@@ -3550,7 +4039,7 @@ $('#bdSel').addEventListener('click', async e => {
 });
 $('#bdSel').insertAdjacentHTML('afterbegin', `<span id="bdSelN"></span><span class="swatches">${CARD_COLORS.map(c => `<button class="sw ${c ? 'c-' + c : 'none'}" data-b="color" data-c="${c}" title="${c || 'No color'}"></button>`).join('')}</span>`);
 document.addEventListener('keydown', e => {
-  if (!boardOn || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (!boardOn || dlgOpenFirst() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); boardNotes().forEach(n => boardSel.add(n.id)); renderBoard(); }
   if (e.key === 'Escape' && boardSel.size) { boardSel.clear(); renderBoard(); }
 });
@@ -3605,8 +4094,27 @@ function clipToCsl(c) {
   if (c.doi) o.DOI = String(c.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
   return o;
 }
+// 3.0: a clip arrives in the page's address, so any link can carry one. The bookmarklet this browser made carries this
+// browser's own key; a clip without it is shown first and added only if you say so, and nothing is looked up before then.
+function clipKey() { let k = lsGet('anabasis.clipKey'); if (!/^[0-9a-f]{32}$/.test(k || '')) { k = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('anabasis.clipKey', k); } catch (e) {} } return k; }
+function clipClean(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const str = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').trim().slice(0, n);
+  let url; try { url = new URL(str(c.url, 2000)); } catch (e) { return null; } if (!/^https?:$/.test(url.protocol)) return null;
+  const o = { url: url.href, k: str(c.k, 64) };
+  ['title', 'site', 'journal', 'type'].forEach(k => { const v = str(c[k], 500); if (v) o[k] = v; });
+  ['date', 'volume', 'issue', 'publisher', 'firstpage', 'lastpage', 'doi'].forEach(k => { const v = str(c[k], 200); if (v) o[k] = v; });
+  if (c.titleFromDoc === true) o.titleFromDoc = true;
+  o.authors = (Array.isArray(c.authors) ? c.authors : []).map(a => str(a, 120)).filter(Boolean).slice(0, 30);
+  const sel = str(c.sel, 20000); if (sel) o.sel = sel;
+  return o;
+}
 async function handleClip(c) {
-  if (!c || !c.url) return;
+  c = clipClean(c); if (!c) return;
+  if (c.k !== clipKey()) {
+    const host = new URL(c.url).hostname, what = c.sel ? `a quotation from “${c.title || host}”` : `the page “${c.title || host}”`;
+    if (!(await ask('Add this clip?', `A link asked Anabasis to add ${what} (${host}) to “${P.title || 'this project'}”. Add it only if you just clipped it yourself. (A clipper bookmark made in this browser since 3.0 doesn’t ask: Web clipper, in the Sources tab.)`, 'Add it'))) return;
+  }
   closeBoard();
   let s = P.sources.find(x => x.csl.URL && normUrlKey(x.csl.URL) === normUrlKey(c.url));
   const isNew = !s;
@@ -3631,7 +4139,7 @@ async function handleClip(c) {
 }
 /* the bookmarklet itself: runs on the page being clipped */
 function clipperSource() {
-  return `(function(){var A=${JSON.stringify(location.href.replace(/#.*$/, ''))};function M(n){return Array.prototype.slice.call(document.querySelectorAll('meta[name="'+n+'"],meta[property="'+n+'"]')).map(function(m){return m.content}).filter(Boolean)}var j={};try{var S=document.querySelectorAll('script[type="application/ld+json"]');for(var i=0;i<S.length;i++){var d=JSON.parse(S[i].textContent);d=[].concat(d['@graph']||d);for(var k=0;k<d.length;k++){var t=[].concat(d[k]['@type']).join(' ');if(/Article|Posting|Report|Book|WebPage/.test(t)&&!j['@type']){j=d[k]}}}}catch(e){}function N(v){return[].concat(v||[]).map(function(x){return typeof x=='string'?x:x&&x.name}).filter(Boolean)}var au=M('citation_author');if(!au.length)au=N(j.author);if(!au.length)au=M('author').concat(M('parsely-author'),M('sailthru.author'),M('dc.creator'),M('DC.creator'));var cn=document.querySelector('link[rel=canonical]');var tt=M('citation_title')[0]||M('og:title')[0]||j.headline||'';var c={v:1,url:(cn&&cn.href)||location.href,title:tt||document.title,titleFromDoc:!tt,site:M('og:site_name')[0]||(j.publisher&&j.publisher.name)||location.hostname.replace(/^www\\./,''),journal:M('citation_journal_title')[0]||'',authors:au,date:M('citation_publication_date')[0]||M('citation_date')[0]||M('article:published_time')[0]||j.datePublished||M('date')[0]||M('dc.date')[0]||M('DC.date.issued')[0]||'',volume:M('citation_volume')[0]||'',issue:M('citation_issue')[0]||'',firstpage:M('citation_firstpage')[0]||'',lastpage:M('citation_lastpage')[0]||'',doi:M('citation_doi')[0]||M('dc.identifier')[0]&&/^10\\./.test(M('dc.identifier')[0])&&M('dc.identifier')[0]||'',publisher:M('citation_publisher')[0]||'',type:[].concat(j['@type']||'').join(' '),sel:String(window.getSelection()).trim().slice(0,12000)};window.open(A+'#clip='+encodeURIComponent(JSON.stringify(c)),'commonplace')})()`;
+  return `(function(){var A=${JSON.stringify(location.href.replace(/#.*$/, '')).replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))};function M(n){return Array.prototype.slice.call(document.querySelectorAll('meta[name="'+n+'"],meta[property="'+n+'"]')).map(function(m){return m.content}).filter(Boolean)}var j={};try{var S=document.querySelectorAll('script[type="application/ld+json"]');for(var i=0;i<S.length;i++){var d=JSON.parse(S[i].textContent);d=[].concat(d['@graph']||d);for(var k=0;k<d.length;k++){var t=[].concat(d[k]['@type']).join(' ');if(/Article|Posting|Report|Book|WebPage/.test(t)&&!j['@type']){j=d[k]}}}}catch(e){}function N(v){return[].concat(v||[]).map(function(x){return typeof x=='string'?x:x&&x.name}).filter(Boolean)}var au=M('citation_author');if(!au.length)au=N(j.author);if(!au.length)au=M('author').concat(M('parsely-author'),M('sailthru.author'),M('dc.creator'),M('DC.creator'));var cn=document.querySelector('link[rel=canonical]');var tt=M('citation_title')[0]||M('og:title')[0]||j.headline||'';var c={v:1,k:${JSON.stringify(clipKey())},url:(cn&&cn.href)||location.href,title:tt||document.title,titleFromDoc:!tt,site:M('og:site_name')[0]||(j.publisher&&j.publisher.name)||location.hostname.replace(/^www\\./,''),journal:M('citation_journal_title')[0]||'',authors:au,date:M('citation_publication_date')[0]||M('citation_date')[0]||M('article:published_time')[0]||j.datePublished||M('date')[0]||M('dc.date')[0]||M('DC.date.issued')[0]||'',volume:M('citation_volume')[0]||'',issue:M('citation_issue')[0]||'',firstpage:M('citation_firstpage')[0]||'',lastpage:M('citation_lastpage')[0]||'',doi:M('citation_doi')[0]||M('dc.identifier')[0]&&/^10\\./.test(M('dc.identifier')[0])&&M('dc.identifier')[0]||'',publisher:M('citation_publisher')[0]||'',type:[].concat(j['@type']||'').join(' '),sel:String(window.getSelection()).trim().slice(0,12000)};window.open(A+'#clip='+encodeURIComponent(JSON.stringify(c)),'commonplace')})()`;
 }
 function openClipper() {
   const href = 'javascript:' + encodeURIComponent(clipperSource());
@@ -3648,9 +4156,9 @@ $('#btnClipper').addEventListener('click', openClipper);
 
 /* storage protection */
 async function storageStatus() {
-  const s = navigator.storage; if (!s || !s.persisted) return { supported: false };
+  const s = navigator.storage; if (!s || (!s.persisted && !s.estimate)) return { supported: false }; // some browsers give an estimate but can't say whether storage is kept
   let persisted = false, usage = 0, quota = 0;
-  try { persisted = await s.persisted(); } catch (e) {}
+  try { persisted = s.persisted ? await s.persisted() : false; } catch (e) {}
   try { const est = await s.estimate(); usage = est.usage || 0; quota = est.quota || 0; } catch (e) {}
   return { supported: true, persisted, usage, quota };
 }
@@ -3731,14 +4239,18 @@ function srcdocScripts(html, frame) {
   new MutationObserver((ms, ob) => { if (!frame.isConnected) { gone(); ob.disconnect(); } }).observe(document.body, { childList: true });
   return TT_FRAME ? TT_FRAME.createHTML(out) : out;
 }
+// 3.0: the embedded reading serif, for PDFs made in a frame of their own (they can't see the app's fonts otherwise)
+let SERIF_FACES = null;
+function serifFaces() { if (SERIF_FACES === null) { SERIF_FACES = ''; for (const st of document.querySelectorAll('style')) { const m = st.textContent.match(/@font-face\{font-family:'Charis SIL'[^}]*\}/g); if (m) { SERIF_FACES = m.join('\n'); break; } } } return SERIF_FACES; }
 function exportPagedPDF(doc, opt = {}) {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a PDF').then(ok => { if (ok) exportPagedPDF(doc, opt); }); return; }
   if (mathPending(doc)) { mathLoad().then(() => exportPagedPDF(doc, opt)); return; }
   const x = buildExport(doc, 'paged'), cs = docClassAndStyle(doc);
   const lib = document.getElementById('lib-paged').textContent;
   const bib = refsHTML(Object.assign({}, x.out, { notes: [] }), true);
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileSafe(doc.title))}</title><style>${$('#docCss').textContent}\n${pagedCSS(doc)}${opt.review ? '\n' + reviewCSS() : doc.layout.lineNums ? '\n.pagedjs_page{position:relative}.cp-ln{position:absolute;width:30px;text-align:right;font:7.5pt/12px Helvetica,Arial,sans-serif;color:#888;user-select:none}' : ''}</style>
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileSafe(doc.title))}</title><style>${serifFaces()}\n${$('#docCss').textContent}\n${pagedCSS(doc)}${opt.review ? '\n' + reviewCSS() : doc.layout.lineNums ? '\n.pagedjs_page{position:relative}.cp-ln{position:absolute;width:30px;text-align:right;font:7.5pt/12px Helvetica,Arial,sans-serif;color:#888;user-select:none}' : ''}</style>
 <script>${IX_PAGES_JS}${opt.review || doc.layout.lineNums ? LINE_NUMS_JS : ''}window.PagedConfig={auto:true,after:function(){try{cpIndexPages()}catch(e){}${opt.review || doc.layout.lineNums ? 'try{cpLineNums()}catch(e){}' : ''}parent.postMessage({cpPaged:1},'*')}};<\/script><script>${lib}<\/script></head>
-<body><article class="${cs.cls}" style="${cs.style}"><p class="rh">${esc(doc.title)}</p>${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${bib}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
+<body><article class="${cs.cls}" style="${cs.style}"><p class="rh">${esc(paperOf(doc).runhead || doc.title)}</p>${x.title ? `<header class="title-block">${x.title}</header>` : ''}${x.body}${bib}${x.index || ''}${x.marginalia || ''}</article></body></html>`;
   $$('iframe.paged-print').forEach(f => f.remove());
   const f = document.createElement('iframe'); f.className = 'paged-print';
   f.style.cssText = 'position:fixed;left:-10000px;top:0;width:8.5in;height:11in;border:0';
@@ -3765,7 +4277,7 @@ async function importDocx(file) {
   let mk = { comments: {}, changes: 0 };
   try { mk = await docxMarkChanges(await file.arrayBuffer()); r = await mammoth.convertToHtml({ arrayBuffer: mk.buf }); }
   catch (e) { toast('Couldn’t read that Word file: ' + e.message); return; }
-  const tmp = document.createElement('div'); tmp.innerHTML = r.value;
+  const tmp = new DOMParser().parseFromString('<body>' + r.value + '</body>', 'text/html').body; // 3.0: a Word file's HTML is read in an inert document until it's cleaned
   const notes = {};
   $$('li[id^="footnote-"],li[id^="endnote-"]', tmp).forEach(li => {
     $$('a[href^="#footnote-ref-"],a[href^="#endnote-ref-"]', li).forEach(a => a.remove());
@@ -4257,7 +4769,7 @@ function parseBibTeX(text) {
 function importBibRis(text, name) {
   const items = /^\s*TY  - /m.test(text) ? parseRIS(text) : parseBibTeX(text);
   if (!items.length) { toast('No references found in that file.'); return; }
-  items.forEach(o => P.sources.push({ id: uid('s'), csl: o, created: nowISO(), modified: nowISO() }));
+  items.forEach(o => P.sources.push({ id: uid('s'), csl: cslTidy(o), created: nowISO(), modified: nowISO() }));
   srcVersion++; renderSourceList(); markDirty(); switchTab('sources');
   toast(`Imported ${items.length} reference${items.length > 1 ? 's' : ''} from ${name}. Check titles and names; database exports vary.`);
 }
@@ -4736,7 +5248,7 @@ function dateKey(s) {
   const bce = /\b(BCE?|B\.C\.)\b/i.test(s);
   const d = parseDate(s.replace(/^(c\.|ca\.|circa|about)\s*/i, '').replace(/\s*[–—-]\s*\d{3,4}.*$/, '').replace(/\s*\b(BCE?|CE|AD|B\.C\.|A\.D\.)\b\.?/gi, ''));
   let p = d && d['date-parts'] ? d['date-parts'][0] : null;
-  if (!p) { const y = s.match(/\d{3,4}/); if (!y) return null; p = [+y[0]]; }
+  if (!p) { const y = s.match(/\b(BCE?|CE|AD|B\.C\.|A\.D\.)/i.test(s) ? /\d{1,4}/ : /\d{3,4}/); if (!y) return null; p = [+y[0]]; } // 3.0: "50 BCE", "14 AD": short years when the era is written
   const y = bce ? -p[0] : p[0];
   return y * 10000 + (p[1] || 0) * 100 + (p[2] || 0);
 }
@@ -4849,23 +5361,72 @@ $('#lensBar').addEventListener('click', e => { if (e.target.closest('#lensClose'
 editor.addEventListener('input', runLensSoon);
 
 /* ---------- book furniture: templates & annotated bibliography ---------- */
+/* the parts library: [key, title, role, html, group, how]. how = 'doc' starts a new document with its manuscript role,
+   'here' puts a section into the document you're in, at the cursor */
+const TPL_GROUPS = [['front', 'Front matter', 'Before the chapters'], ['inside', 'Inside a chapter', 'At the cursor'], ['body', 'Chapters', 'A new chapter'], ['back', 'Back matter', 'After the chapters'], ['paper', 'For papers', 'Sections for an article, thesis or conference paper'], ['report', 'For reports and white papers', 'Sections for a report, brief or white paper'], ['script', 'For video and podcast scripts', 'Formats to start from, at the cursor']];
+const sec = (h, p) => `<h2>${h}</h2><p>${p}</p>`;
 const TEMPLATES = [
+  ['half-title', 'Half title', 'front', '<p class="half-title" style="text-align: center;">{{TITLE}}</p>'],
+  ['copyright', 'Copyright page', 'front', '<div class="copyright-page"><p>Copyright © {{YEAR}} {{AUTHOR}}. All rights reserved.</p><p>No part of this book may be reproduced in any form without written permission from the publisher, except for brief quotations in reviews and scholarly works.</p><p>Publisher name and city</p><p>ISBN 978-0-00-000000-0 (paperback)<br>ISBN 978-0-00-000000-0 (ebook)</p><p>Library of Congress Cataloging-in-Publication Data is available.</p><p>Cover and maps: credits. Permissions for quoted material appear in Permissions and Credits.</p><p>First edition, {{YEAR}}</p><p>10 9 8 7 6 5 4 3 2 1</p></div>'],
   ['dedication', 'Dedication', 'front', '<p style="text-align: center;"><i>For …</i></p>'],
   ['epigraph', 'Epigraph', 'front', '<blockquote><p>Quotation.</p><p style="text-align: right;">— Author, <i>Work</i></p></blockquote>'],
+  ['foreword', 'Foreword', 'front', '<p>Written by someone other than the author: why this book matters, and why this author should write it.</p><p style="text-align: right;">— Name, place, date</p>'],
+  ['preface', 'Preface', 'front', '<p>Why you wrote this book, and how it came to be.</p>'],
+  ['usage-note', 'A Note on Usage', 'front', '<p>How this book handles words that vary: names and their spellings, capitalization, terms used in a particular sense, abbreviations, dates and units.</p>'],
+  ['authors-note', 'Author’s Note', 'front', '<p>What the reader should know before starting: how you worked, what is reconstructed, which names are changed, and why.</p>'],
+  ['translation-note', 'A Note on Translation and Transliteration', 'front', '<p>Which translations are yours, which system you used to transliterate names (and where you kept familiar spellings instead), and how dates and units are given.</p>'],
+  ['dramatis', 'Dramatis Personae', 'front', '<p>The people who appear most often in these pages, with who they were at the time.</p><table><tbody><tr><th>Name</th><th>Who they were</th></tr><tr><td>Name</td><td>Role, and the years that matter</td></tr><tr><td>Name</td><td>Role, and the years that matter</td></tr></tbody></table>'],
   ['abbreviations', 'List of Abbreviations', 'front', '<nav class="abbr" contenteditable="false"><p>List of abbreviations — filled in when you export.</p></nav>'],
   ['lof', 'List of Figures and Tables', 'front', '<nav class="lof" contenteditable="false"><p>List of figures and tables — filled in when you export.</p></nav>'],
-  ['preface', 'Preface', 'front', '<p>Why you wrote this book, and how it came to be.</p>'],
+  ['maps', 'Maps', 'front', '<p>Put your maps here, one to a page, each with a caption and a source (Insert → Map draws one from your places).</p>'],
+  ['prologue', 'Prologue', 'body', '<p>A scene or moment from later in the story, to open the book.</p>'],
   ['introduction', 'Introduction', 'body', '<p>The question, the stakes, and the road map.</p>'],
   ['chapter', 'Chapter', 'body', '<p><br></p>'],
+  ['interlude', 'Interlude', 'body', '<p>A short piece between parts: a document, a scene or a pause in the argument.</p>'],
   ['conclusion', 'Conclusion', 'body', '<p>What it all adds up to.</p>'],
+  ['epilogue', 'Epilogue', 'body', '<p>What happened afterward, to the people and the places.</p>'],
+  ['sidebar', 'Sidebar', 'body', '<blockquote class="box"><p><b>Sidebar title</b></p><p>Background the reader may want but the argument doesn’t need: a term, a person, a technology.</p></blockquote><p><br></p>', 'inside', 'here'],
+  ['case-study', 'Case study', 'body', '<blockquote class="box"><p><b>Case study: name</b></p><p><b>What happened.</b> …</p><p><b>Why it matters here.</b> …</p></blockquote><p><br></p>', 'inside', 'here'],
+  ['takeaways', 'Key points', 'body', '<blockquote class="box"><p><b>Key points</b></p><ul><li>…</li><li>…</li><li>…</li></ul></blockquote><p><br></p>', 'inside', 'here'],
+  ['pull-quote', 'Pull quote', 'body', '<blockquote class="pull"><p>A line from this chapter worth repeating in large type.</p></blockquote><p><br></p>', 'inside', 'here'],
+  ['section-break', 'Section break', 'body', '<p class="sec-break" style="text-align: center;">*&nbsp;&nbsp;&nbsp;*&nbsp;&nbsp;&nbsp;*</p><p><br></p>', 'inside', 'here'],
+  ['chapter-epigraph', 'Chapter epigraph', 'body', '<blockquote class="ch-epigraph"><p>Quotation.</p><p style="text-align: right;">— Author, <i>Work</i></p></blockquote><p><br></p>', 'inside', 'here'],
+  ['afterword', 'Afterword', 'back', '<p>Looking back on the book: what has changed since, or what you would add.</p>'],
   ['acknowledgments', 'Acknowledgments', 'back', '<p>Thank the people, institutions and archives that made the book possible.</p>'],
+  ['appendix', 'Appendix', 'back', '<p>Material the argument rests on but a reader shouldn’t have to wade through: documents, data, a fuller account of method.</p>'],
+  ['method-note', 'Notes on Method', 'back', '<p>How you did the research: the archives and interviews, what you could and couldn’t verify, and how you handled conflicting accounts.</p>'],
   ['sources-note', 'A Note on Sources', 'back', '<p>Describe the sources you relied on, how you weighed them, and any limits, such as gaps, translation, or access.</p>'],
+  ['further-reading', 'Further Reading', 'back', '<p>A short, annotated list for readers who want to go further: a sentence on what each offers.</p>'],
   ['glossary', 'Glossary', 'back', '<p><b>Term</b> — Definition.</p>'],
+  ['credits', 'Permissions and Credits', 'back', '<p>Credits for photographs, maps and quoted material, and the permissions you obtained.</p>'],
   ['about', 'About the Author', 'back', '<p>Name is …</p>'],
+  ['colophon', 'Colophon', 'back', '<p style="text-align: center;">This book is set in … . It was written, cited and typeset in Anabasis.</p>'],
+  ['imrad', 'Introduction, Method, Results, Discussion', 'body', sec('Introduction', 'The problem, what is known, the gap, and your question or hypothesis.') + sec('Method', 'Participants or materials, procedure, and analysis, in enough detail to repeat.') + sec('Results', 'What you found, without interpreting it yet.') + sec('Discussion', 'What the results mean, how they fit what is known, limitations, and what next.'), 'paper', 'here'],
+  ['lit-review-sec', 'Literature review', 'body', sec('Literature Review', 'What the field has found, grouped by theme or debate, and the gap your work fills.'), 'paper', 'here'],
+  ['limitations', 'Limitations', 'body', sec('Limitations', 'What this study can’t show, and why: sample, sources, method, time.'), 'paper', 'here'],
+  ['data-availability', 'Data availability statement', 'body', sec('Data Availability', 'Where the data and materials can be found (a repository and identifier), or why they can’t be shared.'), 'paper', 'here'],
+  ['ethics', 'Ethics statement', 'body', sec('Ethics', 'Approval from an ethics board (name and number), and how consent was obtained.'), 'paper', 'here'],
+  ['contributions', 'Author contributions', 'body', sec('Author Contributions', 'Who did what: conceptualization, research, analysis, writing, review and editing.'), 'paper', 'here'],
+  ['interview-rundown', 'Interview rundown', 'body', '<h2>Interview rundown</h2><p><b>Guest:</b> name, who they are, and why them.</p><p><b>Length:</b> 30 minutes. <b>Recorded:</b> date, place or link.</p><h3>Open (2 min)</h3><p><b>HOST:</b> Who we’re talking to and why it matters now.</p><h3>Questions</h3><ol><li>The question that gets the story started.</li><li>The one the audience most wants answered.</li><li>The hard one, with the evidence you’ll put to them.</li></ol><h3>Close (1 min)</h3><p><b>HOST:</b> Thanks, where to find them, what’s next.</p><p><b>SOT:</b> Clips to pull afterward, with times.</p>', 'script', 'here'],
+  ['short-script', 'Short video (60 seconds)', 'body', '<p><b>HOOK:</b> One sentence that makes someone stop scrolling (0–3 s).</p><p><b>ON SCREEN:</b> The words on screen with it.</p><p><b>VO:</b> The setup: what happened, in two sentences.</p><p><b>B-ROLL:</b> What we see.</p><p><b>VO:</b> Why it matters: the one fact to remember.</p><p><b>GFX:</b> A map, chart or number.</p><p><b>VO:</b> The payoff, and what to watch next.</p><p><b>ON SCREEN:</b> Source and handle.</p>', 'script', 'here'],
+  ['bluf', 'Bottom line up front', 'body', sec('Bottom Line Up Front', 'The conclusion and what to do about it, in two or three sentences.'), 'report', 'here'],
+  ['exec-summary', 'Executive Summary', 'front', '<p>The whole report on one page: the problem, what you found, and what you recommend. Written last, read first.</p>', 'report'],
+  ['key-findings', 'Key findings', 'body', '<h2>Key Findings</h2><ol><li>The most important finding, stated plainly.</li><li>…</li><li>…</li></ol>', 'report', 'here'],
+  ['scope', 'Scope and purpose', 'body', sec('Scope and Purpose', 'What this covers and what it doesn’t, who it is for, and the question it answers.'), 'report', 'here'],
+  ['methodology', 'Methodology', 'body', sec('Methodology', 'How the evidence was gathered and weighed: sources, dates, methods, and how confident you can be.'), 'report', 'here'],
+  ['implications', 'Implications', 'body', sec('Implications', 'What the findings mean for the reader: risks, opportunities, what changes.'), 'report', 'here'],
+  ['recommendations', 'Recommendations', 'body', '<h2>Recommendations</h2><ol><li><b>Who should do what.</b> Why, and by when.</li><li>…</li></ol>', 'report', 'here'],
+  ['report-limits', 'Limitations', 'body', sec('Limitations', 'What this report can’t show, gaps in the evidence, and what would change the assessment.'), 'report', 'here'],
+  ['about-org', 'About the Organization', 'back', '<p>Who published this, what you do, how you are funded, and how to reach you.</p>', 'report'],
 ];
+const tplGroup = x => x[4] || x[2];
 function openTemplates() {
-  $('#tplList').innerHTML = TEMPLATES.map(([k, t, r]) => `<button class="tpl" data-t="${k}"><b>${t}</b><span>${r === 'front' ? 'Front matter' : r === 'back' ? 'Back matter' : 'Chapter'}</span></button>`).join('') +
-    `<button class="tpl" data-t="__chron"><b>Chronology</b><span>Built from your dated notes</span></button><button class="tpl" data-t="__annot"><b>Annotated bibliography</b><span>Sources with your annotations</span></button><button class="tpl" data-t="__litrev"><b>Literature review</b><span>Drafted from your literature grid</span></button>`;
+  const special = { body: [['__screenplay', 'Screenplay', 'Scenes, characters and dialogue']], front: [['__chron', 'Chronology', 'Built from your dated notes']], back: [['__annot', 'Annotated bibliography', 'Sources with your annotations']], paper: [['__litrev', 'Literature review', 'Drafted from your literature grid'], ['__paper', 'Title page details', 'Affiliation, author note, running head'], ['__abstract', 'Abstract and keywords', 'For this document']] };
+  $('#tplList').innerHTML = TPL_GROUPS.map(([g, h, sub]) => {
+    const items = TEMPLATES.filter(x => tplGroup(x) === g).map(([k, t, , , , how]) => `<button class="tpl" data-t="${k}"><b>${esc(t)}</b><span>${how === 'here' ? 'At the cursor' : g === 'paper' || g === 'report' ? 'A new document' : esc(sub)}</span></button>`)
+      .concat((special[g] || []).map(([k, t, d]) => `<button class="tpl" data-t="${k}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`));
+    return items.length ? `<h4 class="tpl-h">${esc(h)}</h4><div class="tpl-grid">${items.join('')}</div>` : '';
+  }).join('');
   $('#tplDlg').showModal();
 }
 $('#tplList').addEventListener('click', e => {
@@ -4873,11 +5434,17 @@ $('#tplList').addEventListener('click', e => {
   if (b.dataset.t === '__chron') { chronologyDoc(); return; }
   if (b.dataset.t === '__annot') { annotatedBibliography(); return; }
   if (b.dataset.t === '__litrev') { lgReview(); return; }
-  const [k, t, role, html] = TEMPLATES.find(x => x[0] === b.dataset.t);
+  if (b.dataset.t === '__paper') { openPaper(); return; }
+  if (b.dataset.t === '__screenplay') { const d = newScreenplay(); addDoc(d); renderDocList(); openDoc(d.id); return; }
+  if (b.dataset.t === '__abstract') { openAbstract(); return; }
+  const [k, t, role, raw, , how] = TEMPLATES.find(x => x[0] === b.dataset.t);
+  const cd = curDoc(), html = raw.replace(/\{\{TITLE\}\}/g, esc(P.title || 'Title of the Book')).replace(/\{\{YEAR\}\}/g, String(new Date().getFullYear()))
+    .replace(/\{\{AUTHOR\}\}/g, esc((cd && cd.meta && cd.meta.author) || PREFS.myName || 'Author Name'));
+  if (how === 'here') { insertBlocksAtCursor(html); toast(`${t} added at the cursor.`); return; }
   const d = newDoc(t, html); d.role = role; d.template = k; addDoc(d); d.role = role; renderDocList(); toast(`${t} added as ${role === 'body' ? 'a chapter' : role + ' matter'}. Manuscript compile puts it in the right place.`);
 });
 $('#tplClose').addEventListener('click', () => $('#tplDlg').close());
-$('#btnTemplates').addEventListener('click', openTemplates);
+$('#btnTemplates').addEventListener('click', () => { saveSelectionNow(); openTemplates(); });
 async function annotatedBibliography() {
   syncEditor();
   const cited = new Set(); P.docs.forEach(d => { for (const m of d.html.matchAll(/&quot;id&quot;:&quot;([^&]+)&quot;/g)) cited.add(m[1]); });
@@ -4906,6 +5473,15 @@ function trackWords() {
   const delta = now - base; if (!delta || delta > 250) return; // big jumps are pastes/imports, not writing
   const k = todayKey(), day = P.stats.days[k] || (P.stats.days[k] = { a: 0, n: 0 });
   if (delta > 0) day.a += delta; day.n += delta;
+  if (delta > 0) trackPattern(k, delta);
+}
+/* 3.0: when you write (words by hour) and in what sessions (ten quiet minutes end one); from here on, never back-filled */
+function trackPattern(k, delta) {
+  const now = new Date(), hrs = P.stats.hours || (P.stats.hours = {}), h = hrs[k] || (hrs[k] = Array(24).fill(0)); h[now.getHours()] += delta;
+  const S = P.stats.sess || (P.stats.sess = []), last = S[S.length - 1], min = Math.floor(now / 60000);
+  if (last && now - new Date(last.e) < 600000) { last.e = now.toISOString(); last.w += delta; if (last.lm !== min) { last.m = (last.m || 0) + 1; last.lm = min; } }
+  else { S.push({ s: now.toISOString(), e: now.toISOString(), w: delta, m: 1, lm: min }); if (S.length > 1500) S.splice(0, S.length - 1500); }
+  const keys = Object.keys(hrs); if (keys.length > 400) keys.sort().slice(0, keys.length - 400).forEach(x => delete hrs[x]);
 }
 function streak() {
   const goal = PREFS.dailyGoal || 1; let n = 0; const d = new Date();
@@ -4926,14 +5502,48 @@ function openRecord() {
   const today = days[29].a, week = days.slice(23).reduce((n, x) => n + x.a, 0), total = P.docs.reduce((n, d) => n + docWords(d), 0);
   $('#recStats').innerHTML = `<div><b>${today.toLocaleString()}</b><span>today${PREFS.dailyGoal ? ' / ' + PREFS.dailyGoal.toLocaleString() : ''}</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${week.toLocaleString()}</b><span>last 7 days</span></div><div><b>${total.toLocaleString()}</b><span>words in project</span></div>`;
   $('#recChart').innerHTML = svg;
+  $('#recPattern').innerHTML = patternsHTML();
   const ST = ['', 'idea', 'drafting', 'revising', 'final'];
-  $('#recDocs').innerHTML = binderOrder().map(d => { const w = docWords(d); return `<tr data-d="${d.id}"><td>${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role}</span>` : ''}${esc(d.title || 'Untitled')}</td>
-    <td><select data-r="status">${ST.map(s => `<option value="${s}" ${s === d.status ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></td>
-    <td><input type="date" data-r="deadline" value="${esc(d.deadline || '')}"></td><td>${w.toLocaleString()}${d.target ? ` / ${d.target.toLocaleString()}<span class="bar"><i style="width:${Math.min(100, w / d.target * 100)}%"></i></span>` : ''}</td><td>${dueLabel(d)}</td></tr>`; }).join('');
+  $('#recDocs').innerHTML = binderOrder().map(d => { const w = docWords(d); return `<tr data-d="${d.id}"><td>${d.role && d.role !== 'body' ? `<span class="role-tag">${esc(d.role)}</span>` : ''}${esc(d.title || 'Untitled')}</td>
+    <td><select data-r="status" aria-label="Status of “${esc(d.title || 'Untitled')}”">${ST.map(s => `<option value="${s}" ${s === d.status ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></td>
+    <td><input type="date" data-r="deadline" value="${esc(d.deadline || '')}" aria-label="Deadline for “${esc(d.title || 'Untitled')}”"></td><td>${w.toLocaleString()}${d.target ? ` / ${d.target.toLocaleString()}<span class="bar"><i style="width:${Math.min(100, w / d.target * 100)}%"></i></span>` : ''}</td><td>${dueLabel(d)}</td></tr>`; }).join('');
   $('#recDlg').showModal();
 }
 $('#recDocs').addEventListener('change', e => { const tr = e.target.closest('tr'); const d = P.docs.find(x => x.id === tr.dataset.d); d[e.target.dataset.r] = e.target.value; markDirty(); renderDocList(); tr.lastElementChild.innerHTML = dueLabel(d); });
 $('#recClose').addEventListener('click', () => $('#recDlg').close());
+/* writing patterns (3.0): when you write, how long you keep at it, and what that means for the deadline */
+function patternData(now = new Date()) {
+  const key = d => todayKey(d), back = n => { const d = new Date(now); d.setDate(d.getDate() - n); return d; };
+  const H = P.stats.hours || {}, hours = Array(24).fill(0); for (let i = 0; i < 30; i++) { const h = H[key(back(i))]; if (h) h.forEach((v, j) => { hours[j] += v; }); }
+  const wd = Array(7).fill(0); for (let i = 0; i < 84; i++) { const d = back(i), a = (P.stats.days[key(d)] || {}).a || 0; wd[(d.getDay() + 6) % 7] += a / 12; }
+  const since = back(30), ss = (P.stats.sess || []).filter(x => new Date(x.s) >= since && x.w > 0), mins = x => Math.max(1, Math.round((new Date(x.e) - new Date(x.s)) / 60000) + 1);
+  const med = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const active = ss.reduce((n, x) => n + (x.m || 1), 0), words = ss.reduce((n, x) => n + x.w, 0);
+  const sum = (from, to) => { let n = 0; for (let i = from; i < to; i++) n += (P.stats.days[key(back(i))] || {}).a || 0; return n; };
+  const best = Object.entries(P.stats.days).reduce((b, [k, v]) => ((v.a || 0) > b.a ? { k, a: v.a } : b), { k: '', a: 0 });
+  let win = -1, winW = 0; for (let h = 0; h < 24; h++) { const w = hours[h] + hours[(h + 1) % 24]; if (w > winW) { winW = w; win = h; } }
+  const g = P.goal || {}, total = P.docs.reduce((n, d) => n + docWords(d), 0), pace = sum(0, 14) / 14;
+  let finish = null; if (g.target > total && pace > 0) { const d = new Date(now); d.setDate(d.getDate() + Math.ceil((g.target - total) / pace)); finish = d; }
+  return { hours, wd, sessions: ss.length, medMin: med(ss.map(mins)), medWords: med(ss.map(x => x.w)), perHour: active ? Math.round(words / active * 60) : 0, longest: ss.reduce((b, x) => (mins(x) > (b ? mins(b) : 0) ? x : b), null), longestMin: ss.length ? Math.max(...ss.map(mins)) : 0,
+    week: sum(0, 7), lastWeek: sum(7, 14), best, win: winW ? win : -1, winShare: hours.reduce((a, b) => a + b, 0) ? winW / hours.reduce((a, b) => a + b, 0) : 0, pace, total, target: g.target || 0, deadline: g.deadline || '', finish };
+}
+const hourName = h => (h % 12 || 12) + (h < 12 ? ' a.m.' : ' p.m.');
+function barsSVG(vals, labels, title, hi = new Set()) {
+  const W = 600, H = 90, n = vals.length, bw = W / n, max = Math.max(...vals, 1);
+  return `<svg viewBox="0 0 ${W} ${H + 18}" class="rec-chart" role="img" aria-label="${esc(title)}">${vals.map((v, i) => { const h = Math.round(v / max * H); return `<rect x="${(i * bw + 2).toFixed(1)}" y="${H - h}" width="${(bw - 4).toFixed(1)}" height="${Math.max(h, v ? 2 : 0)}" rx="2" class="${hi.has(i) ? 'hi' : ''}"><title>${esc(labels[i])}: ${nf(v)} words</title></rect>`; }).join('')}${labels.map((l, i) => (n <= 7 || i % 3 === 0) ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${H + 14}" text-anchor="middle">${esc(n <= 7 ? l : l.replace(/ ([ap])\.m\./, '$1'))}</text>` : '').join('')}</svg>`;
+}
+function patternsHTML() {
+  const p = patternData(), hrsTotal = p.hours.reduce((a, b) => a + b, 0);
+  const lines = [];
+  if (p.win >= 0) lines.push(`You write most between ${hourName(p.win)} and ${hourName((p.win + 2) % 24)}: ${Math.round(p.winShare * 100)}% of your words in the last 30 days.`);
+  if (p.sessions) lines.push(`${p.sessions} writing session${p.sessions === 1 ? '' : 's'} in 30 days; a typical one lasts ${Math.round(p.medMin)} minute${Math.round(p.medMin) === 1 ? '' : 's'} and adds ${nf(p.medWords)} words. When you’re typing, that’s about ${nf(p.perHour)} words an hour. The longest ran ${p.longestMin} minutes.`);
+  lines.push(`This week ${nf(p.week)} words; last week ${nf(p.lastWeek)}.${p.best.a ? ` Your best day: ${nf(p.best.a)} words, ${fmtDay(new Date(p.best.k + 'T12:00'))}.` : ''}`);
+  if (p.target) lines.push(p.total >= p.target ? `You’ve passed the project’s target of ${nf(p.target)} words.` : p.finish ? `At ${nf(p.pace)} words a day (your last two weeks), you’d reach ${nf(p.target)} words around ${fmtDay(p.finish)}${p.deadline ? `; the deadline is ${fmtDay(new Date(p.deadline + 'T12:00'))}` : ''}.` : `No words in the last two weeks to measure a pace by.`);
+  const hi = new Set(p.win >= 0 ? [p.win, (p.win + 1) % 24] : []), WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return `<ul class="rec-lines">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` +
+    (hrsTotal ? `<h5>By hour of the day, last 30 days</h5>${barsSVG(p.hours, p.hours.map((_, h) => hourName(h)), 'Words by hour of the day, last 30 days', hi)}` : `<p class="small muted">The hours you write at, and your sessions, show here after a few days of writing in this version.</p>`) +
+    `<h5>By day of the week, average over 12 weeks</h5>${barsSVG(p.wd.map(Math.round), WD, 'Average words by day of the week, last 12 weeks', new Set([p.wd.indexOf(Math.max(...p.wd))].filter(i => p.wd[i] > 0)))}`;
+}
 $('#btnRecord').addEventListener('click', openRecord);
 
 /* ---------- interviews & transcripts ---------- */
@@ -5030,7 +5640,7 @@ async function openVal(val, key = lockKey()) {
   } catch (e) { return null; } // another project's key, or damaged
 }
 async function resealStored(oldKey, newKey) { // when a project is locked, its password changes, or the lock comes off
-  const keys = []; (P ? P.sources : []).forEach(s => { keys.push('pdf:' + s.id); (s.photos || []).forEach(f => keys.push('photo:' + f.id, 'phth:' + f.id)); });
+  const keys = []; (P ? P.sources : []).forEach(s => { keys.push('pdf:' + s.id, 'ftx:' + s.id); (s.photos || []).forEach(f => keys.push('photo:' + f.id, 'phth:' + f.id)); });
   for (const k of keys) {
     try {
       const raw = await idbReq('readonly', st => st.get(k)); if (raw == null) continue;
@@ -6485,6 +7095,10 @@ function renderPlan() {
   const crumbs = []; let x = plItem(root); while (x) { crumbs.unshift(x); x = plItem(x.parent); }
   $('#plCrumbs').innerHTML = `<a href="#" data-h="">Plan</a>` + crumbs.map(c => ` › <a href="#" data-h="${c.id}">${esc(c.title || 'Untitled')}</a>`).join('');
   const area = $('#plArea');
+  const hint = $('#plHint'); if (hint) { hint.dataset.outline = hint.dataset.outline || hint.textContent; hint.textContent = { map: 'Click a section to open it · drag sections between chapters, or use ↑ ↓ and Move to · drag a chapter’s title to move the chapter · a safety draft is saved first', mind: 'Enter: an idea beside · Tab: an idea from this one · Shift+Tab: out a level · Backspace on an empty idea: remove it · Make the outline turns the map into plan items', grid: 'Write what you know and what you don’t · each answer can become a note, or a research question in the plan' }[view] || hint.dataset.outline; }
+  if (view === 'map') { area.className = 'pl-area cmap'; area.innerHTML = renderManuscriptMap(); return; } // 3.0
+  if (view === 'mind') { area.className = 'pl-area mind'; renderMind(area); return; }
+  if (view === 'grid') { area.className = 'pl-area qgrid'; area.innerHTML = renderQGrid(); return; }
   if (view === 'cards') { area.className = 'pl-area cards'; area.innerHTML = renderPlanCards(root); return; }
   if (view === 'check') { area.className = 'pl-area check'; area.innerHTML = renderPlanCheck(); return; }
   area.className = 'pl-area outline';
@@ -6496,7 +7110,7 @@ function renderPlan() {
       <button class="pl-caret ghost" tabindex="-1" title="${has ? (it.collapsed ? 'Expand' : 'Collapse') : ''}">${has ? (it.collapsed ? '▸' : '▾') : '·'}</button>
       <span class="pl-type" title="${T.label}">${T.icon}</span>
       <input class="pl-title" value="${esc(it.title)}" placeholder="${T.label}…">
-      <span class="pl-meta">${plBadges(it)}</span><span class="pl-grip" title="Drag to move">⠿</span>
+      <span class="pl-meta">${plBadges(it)}</span><span class="pl-tacts" role="group" aria-label="Move this item"><button class="ghost" tabindex="-1" data-plt="out" aria-label="Out a level">⇤</button><button class="ghost" tabindex="-1" data-plt="in" aria-label="In a level">⇥</button><button class="ghost" tabindex="-1" data-plt="up" aria-label="Move up">↑</button><button class="ghost" tabindex="-1" data-plt="down" aria-label="Move down">↓</button><button class="ghost" tabindex="-1" data-plt="info" aria-label="Details">ⓘ</button></span><span class="pl-grip" title="Drag to move">⠿</span>
     </div>${it.synopsis ? `<div class="pl-syn" style="--d:${d}">${esc(it.synopsis.length > 220 ? it.synopsis.slice(0, 220) + '…' : it.synopsis)}</div>` : ''}`;
   }).join('') + '<div class="pl-end" data-end="1"></div>'
     : `<div class="empty pl-empty"><b>Plan before you draft.</b><br>Click <b>+ Item</b> or pick a template. In the outline, Enter adds a line, Tab indents, Shift+Tab outdents, Alt+↑/↓ moves an item, and ⌘/Ctrl+. folds it.<br>Mark items as claims, evidence, counterpoints or research questions, and <b>Check</b> finds the gaps in your argument.</div>`;
@@ -6537,8 +7151,10 @@ function plFocus(id, caretEnd = true) {
 function plSelect(id) {
   plSel = id; $$('#plArea .sel').forEach(r => r.classList.toggle('sel', r.dataset.id === id));
   $$('#plArea [data-id="' + id + '"]').forEach(r => r.classList.add('sel'));
-  openPlanItem(id);
+  // where the details panel would cover the outline (a phone, a tablet upright), it opens from the item's ⓘ instead, or follows along once open
+  if (!plPanelCovers() || panelState?.kind === 'plan') openPlanItem(id);
 }
+const plPanelCovers = () => matchMedia('(max-width:1100px)').matches;
 $('#plCrumbs').addEventListener('click', e => { const a = e.target.closest('[data-h]'); if (!a) return; e.preventDefault(); P.plan.hoist = a.dataset.h; renderPlan(); markDirty(); });
 $('#plArea').addEventListener('focusin', e => { const row = e.target.closest('.pl-row'); if (row && plSel !== row.dataset.id) plSelect(row.dataset.id); });
 $('#plArea').addEventListener('input', e => {
@@ -6566,16 +7182,8 @@ $('#plArea').addEventListener('keydown', e => {
     else n = plNewItem(it.parent, it.id, ['evidence', 'idea', 'claim', 'question'].includes(it.type) ? { type: it.type } : {});
     renderPlan(); markDirty(); plSelect(n.id); plFocus(n.id); return;
   }
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    if (!e.shiftKey) { const prev = sib[i - 1]; if (!prev) return; it.parent = prev.id; prev.collapsed = false; it.order = 1e6; plRenumber(prev.id); plRenumber(sib[0].parent); }
-    else { if (!it.parent || it.parent === plRoot()) return; plOutdent(it); }
-    renderPlan(); markDirty(); plFocus(it.id); return;
-  }
-  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-    e.preventDefault(); const j = e.key === 'ArrowUp' ? i - 1 : i + 1; if (j < 0 || j >= sib.length) return;
-    [sib[i], sib[j]] = [sib[j], sib[i]]; sib.forEach((x, k) => x.order = k); renderPlan(); markDirty(); plFocus(it.id); return;
-  }
+  if (e.key === 'Tab') { e.preventDefault(); plShift(it, e.shiftKey ? 'out' : 'in'); return; }
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); plShift(it, e.key === 'ArrowUp' ? 'up' : 'down'); return; }
   if (mod && e.key === '.') { e.preventDefault(); if (plKids(it.id).length) { it.collapsed = !it.collapsed; renderPlan(); markDirty(); plFocus(it.id); } return; }
   if (e.key === 'Backspace' && !e.target.value && !plKids(it.id).length) {
     e.preventDefault(); const rows = $$('#plArea .pl-row'), ri = rows.indexOf(row), prevId = rows[ri - 1]?.dataset.id;
@@ -6586,6 +7194,16 @@ $('#plArea').addEventListener('keydown', e => {
     if (nx) { e.preventDefault(); $('.pl-title', nx).focus(); }
   }
 });
+// in or out a level, up or down among its siblings: Tab, Shift+Tab and Alt+↑/↓, or the buttons on a touch screen
+function plShift(it, how, refocus = true) {
+  const sib = plKids(it.parent), i = sib.indexOf(it);
+  if (how === 'in') { const prev = sib[i - 1]; if (!prev) return; it.parent = prev.id; prev.collapsed = false; it.order = 1e6; plRenumber(prev.id); plRenumber(sib[0].parent); }
+  else if (how === 'out') { if (!it.parent || it.parent === plRoot()) return; plOutdent(it); }
+  else { const j = how === 'up' ? i - 1 : i + 1; if (j < 0 || j >= sib.length) return; [sib[i], sib[j]] = [sib[j], sib[i]]; sib.forEach((x, k) => x.order = k); }
+  renderPlan(); markDirty(); plSelect(it.id); if (refocus) plFocus(it.id);
+}
+$('#plArea').addEventListener('pointerdown', e => { if (e.target.closest('[data-plt]')) e.preventDefault(); }); // keep the keyboard up
+$('#plArea').addEventListener('click', e => { const b = e.target.closest('[data-plt]'); if (!b) return; const it = plItem(b.closest('.pl-row').dataset.id); if (it && b.dataset.plt === 'info') { openPlanItem(it.id); return; } if (it) plShift(it, b.dataset.plt, document.activeElement && document.activeElement.classList.contains('pl-title')); });
 $('#plAdd').addEventListener('click', () => {
   const sel = plItem(plSel), root = plRoot();
   const n = sel && (sel.parent === root || plDescendants(root).includes(sel)) ? plNewItem(sel.parent, sel.id) : plNewItem(root);
@@ -6642,6 +7260,272 @@ $('#plArea').addEventListener('drop', e => {
 });
 
 /* item panel */
+/* ================================================================
+   The manuscript map (3.0): every chapter in binder order as a column, every section in it as a card (a heading and
+   what follows it, to the next heading at its level or above), with its words, citations, open flags and claims.
+   Drag a card, or use its buttons, to move a section within a chapter or to another one; drag a chapter to move it in
+   the book. Before anything moves, each document it touches gets a safety draft.
+   ================================================================ */
+const CM_HEAD = /^H[12]$/;
+function cmSections(root) { // [{ head, nodes, level }] — the opening (anything before the first heading) first, if there is one
+  const out = []; let cur = null;
+  [...root.childNodes].forEach(n => {
+    if (n.nodeType === 1 && CM_HEAD.test(n.nodeName)) { cur = { head: n, nodes: [n], level: +n.nodeName[1] }; out.push(cur); }
+    else { if (!cur) { cur = { head: null, nodes: [], level: 0 }; out.push(cur); } cur.nodes.push(n); }
+  });
+  return out.filter(x => x.head || x.nodes.some(n => (n.textContent || '').trim() || (n.nodeType === 1 && n.querySelector && n.querySelector('img,table,figure'))));
+}
+function cmBox(d) { if (d.id === curDocId) syncEditor(); const t = document.createElement('template'); t.innerHTML = d.html || ''; const box = document.createElement('div'); box.append(t.content); return box; }
+function cmStats(nodes) {
+  const box = document.createElement('div'); nodes.forEach(n => box.append(n.cloneNode(true)));
+  const txt = box.textContent || '', claims = new Set($$('span.rm[data-k="cl"]', box).map(x => x.dataset.rm));
+  const first = [...box.children].find(x => !CM_HEAD.test(x.nodeName) && (x.textContent || '').trim());
+  return { words: wc(txt), cites: $$('.cite,.fn', box).length, flags: $$('.flag', box).length + (txt.match(/\bTK\b/g) || []).length, claims: claims.size,
+    subs: $$('h3', box).map(h => h.textContent.trim()).filter(Boolean).slice(0, 8), lead: first ? first.textContent.trim().replace(/\s+/g, ' ').slice(0, 160) : '' };
+}
+function renderManuscriptMap() {
+  const docs = binderOrder(); if (!docs.length) return '<div class="empty pl-empty">No documents yet.</div>';
+  const show = PREFS.cmShow || { words: 1, cites: 1, flags: 1, claims: 1 };
+  const chip = (k, n, l) => show[k] ? `<span class="cm-chip cm-${k}${n ? '' : ' zero'}" title="${l}">${n.toLocaleString()} ${l}</span>` : '';
+  const opts = docs.map(x => `<option value="${x.id}">${esc(x.title || 'Untitled')}</option>`).join('');
+  const cols = docs.map(d => {
+    const secs = cmSections(cmBox(d)), tot = secs.reduce((n, x) => n + cmStats(x.nodes).words, 0);
+    const cards = secs.map((x, i) => {
+      const st = cmStats(x.nodes), pinned = !x.head;
+      return `<article class="cm-card${pinned ? ' pinned' : ''}${x.level === 1 ? ' h1' : ''}" data-doc="${d.id}" data-s="${i}" ${pinned ? '' : 'draggable="true"'} tabindex="0" aria-label="${esc(pinned ? 'Opening of ' + (d.title || 'Untitled') : x.head.textContent.trim() || 'Untitled section')}">
+        <div class="cm-h"><b>${pinned ? '<span class="muted">Opening</span>' : esc(x.head.textContent.trim() || 'Untitled section')}</b>${pinned ? '' : `<span class="cm-acts"><button class="ghost small" data-cm="up" aria-label="Move up" title="Move up">↑</button><button class="ghost small" data-cm="down" aria-label="Move down" title="Move down">↓</button><select class="cm-to" data-cm="to" aria-label="Move to another chapter"><option value="">Move to…</option>${opts}</select></span>`}</div>
+        ${st.lead ? `<p class="cm-lead">${esc(st.lead)}${st.lead.length >= 160 ? '…' : ''}</p>` : ''}
+        ${st.subs.length ? `<ul class="cm-subs">${st.subs.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+        <div class="cm-chips">${chip('words', st.words, 'words')}${chip('cites', st.cites, st.cites === 1 ? 'citation' : 'citations')}${chip('flags', st.flags, st.flags === 1 ? 'flag' : 'flags')}${chip('claims', st.claims, st.claims === 1 ? 'claim' : 'claims')}</div>
+      </article>`;
+    }).join('');
+    return `<section class="cm-col${d.id === curDocId ? ' on' : ''}" data-doc="${d.id}"><header class="cm-ch" draggable="true" title="Drag to move this chapter"><b>${esc(d.title || 'Untitled')}</b><span class="muted small">${tot.toLocaleString()} words${d.status ? ' · ' + esc(d.status) : ''}</span></header>
+      <div class="cm-cards">${cards || '<p class="muted small cm-none">Empty.</p>'}</div><div class="cm-end" data-doc="${d.id}" data-s="${secs.length}"></div></section>`;
+  }).join('');
+  return `<div class="cm-bar small"><span class="muted">Chapters in binder order; sections begin at each top-level heading. Drag to rearrange, or use ↑ ↓ and Move to.</span><span class="spacer"></span>${['words', 'cites', 'flags', 'claims'].map(k => `<label class="inline"><input type="checkbox" data-cmshow="${k}" ${show[k] ? 'checked' : ''}> ${{ words: 'Words', cites: 'Citations', flags: 'Flags', claims: 'Claims' }[k]}</label>`).join('')}</div><div class="cm-wrap">${cols}</div>`;
+}
+// move section i of one document to position j in another (or the same), keeping margin comments with their text
+function cmMove(fromId, i, toId, j) {
+  const from = P.docs.find(d => d.id === fromId), to = P.docs.find(d => d.id === toId); if (!from || !to) return false;
+  syncEditor();
+  const fb = cmBox(from), fs = cmSections(fb), sec = fs[i]; if (!sec || !sec.head) return false;
+  const same = from === to, tb = same ? fb : cmBox(to), ts = same ? fs : cmSections(tb);
+  const pin = ts[0] && !ts[0].head ? 1 : 0; j = Math.max(pin, Math.min(j, ts.length));
+  if (same && (j === i || j === i + 1)) return false; // nowhere to go
+  snapshot(from, 'Before rearranging in the manuscript map', 'safety'); if (!same) snapshot(to, 'Before rearranging in the manuscript map', 'safety');
+  const anchor = j < ts.length ? ts[j].nodes[0] : null;
+  sec.nodes.forEach(n => n.remove());
+  sec.nodes.forEach(n => anchor ? tb.insertBefore(n, anchor) : tb.appendChild(n));
+  if (!same) { // margin comments live with their document
+    const ids = new Set(sec.nodes.flatMap(n => n.nodeType === 1 ? [...(n.matches('[data-cmt]') ? [n] : []), ...n.querySelectorAll('[data-cmt]')].map(x => x.dataset.cmt) : []));
+    const moving = (from.comments || []).filter(c => ids.has(c.id)); from.comments = (from.comments || []).filter(c => !ids.has(c.id)); to.comments = (to.comments || []).concat(moving);
+  }
+  from.html = scrubHTML(fb.innerHTML); from.modified = nowISO();
+  if (!same) { to.html = scrubHTML(tb.innerHTML); to.modified = nowISO(); }
+  if (from.id === curDocId || to.id === curDocId) { const sc = $('#plArea').scrollLeft; openDoc(curDocId, true); if (!planOn) openPlanView('map'); $('#plArea').scrollLeft = sc; } // the open chapter shows the change; the map stays
+  markDirty(); renderDocList(); renderPlan();
+  return true;
+}
+function cmMoveChapter(id, beforeId) { // the binder order: into the part of the chapter it lands before
+  const d = P.docs.find(x => x.id === id), t = beforeId ? P.docs.find(x => x.id === beforeId) : null; if (!d || d === t) return;
+  const was = d.partId || ''; d.partId = t ? (t.partId || '') : (binderOrder().slice(-1)[0]?.partId || '');
+  const list = docsInPart(d.partId).filter(x => x !== d), k = t ? list.indexOf(t) : list.length; list.splice(k < 0 ? list.length : k, 0, d); list.forEach((x, n) => x.order = n);
+  if (was !== d.partId) renumber(was);
+  markDirty(); renderDocList(); renderPlan();
+}
+{
+  let cmDrag = null;
+  const area = $('#plArea');
+  area.addEventListener('dragstart', e => {
+    if (!area.classList.contains('cmap')) return;
+    const card = e.target.closest('.cm-card[draggable]'), ch = e.target.closest('.cm-ch');
+    if (card) cmDrag = { kind: 'sec', doc: card.dataset.doc, i: +card.dataset.s };
+    else if (ch) cmDrag = { kind: 'ch', doc: ch.closest('.cm-col').dataset.doc };
+    else return;
+    e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', cmDrag.kind); } catch (x) {}
+  });
+  area.addEventListener('dragover', e => {
+    if (!cmDrag) return; e.preventDefault(); $$('.cm-drop', area).forEach(x => x.classList.remove('cm-drop'));
+    const t = cmDrag.kind === 'sec' ? e.target.closest('.cm-card, .cm-end') : e.target.closest('.cm-col'); if (t) t.classList.add('cm-drop');
+  });
+  area.addEventListener('drop', e => {
+    if (!cmDrag) return; e.preventDefault(); const g = cmDrag; cmDrag = null; $$('.cm-drop', area).forEach(x => x.classList.remove('cm-drop'));
+    if (g.kind === 'sec') { const t = e.target.closest('.cm-card, .cm-end'); if (t) cmMove(g.doc, g.i, t.dataset.doc, +t.dataset.s); }
+    else { const c = e.target.closest('.cm-col'); if (c && c.dataset.doc !== g.doc) cmMoveChapter(g.doc, c.dataset.doc); }
+  });
+  area.addEventListener('dragend', () => { cmDrag = null; $$('.cm-drop', area).forEach(x => x.classList.remove('cm-drop')); });
+  area.addEventListener('click', e => {
+    if (!area.classList.contains('cmap')) return;
+    const b = e.target.closest('button[data-cm]'), card = e.target.closest('.cm-card');
+    if (b && card) { const i = +card.dataset.s; cmMove(card.dataset.doc, i, card.dataset.doc, b.dataset.cm === 'up' ? i - 1 : i + 2); return; }
+    if (card && !e.target.closest('select,button')) { // open the chapter at the section
+      const d = card.dataset.doc, i = +card.dataset.s; closePlan(); openDoc(d); const sec = cmSections(editor)[i]; const el = sec && (sec.head || sec.nodes.find(n => n.nodeType === 1));
+      if (el) { el.scrollIntoView({ block: 'start' }); caretInto(el); }
+    }
+  });
+  area.addEventListener('change', e => {
+    const sh = e.target.closest('[data-cmshow]'); if (sh) { PREFS.cmShow = Object.assign({ words: 1, cites: 1, flags: 1, claims: 1 }, PREFS.cmShow, { [sh.dataset.cmshow]: sh.checked ? 1 : 0 }); savePrefs(); renderPlan(); return; }
+    const to = e.target.closest('select[data-cm=to]'); if (!to || !to.value) return; const card = to.closest('.cm-card'), target = P.docs.find(d => d.id === to.value);
+    cmMove(card.dataset.doc, +card.dataset.s, to.value, cmSections(cmBox(target)).length);
+  });
+  area.addEventListener('keydown', e => { const card = e.target.closest && e.target.closest('.cm-card'); if (card && e.key === 'Enter' && e.target === card) card.click(); });
+}
+
+/* ================================================================
+   From WordStar (3.0). A block: mark where it starts and where it ends, go elsewhere, then move it, copy it, delete
+   it or count it, and it stays marked while you work, as in WordStar. Place markers 0–9 to jump back to, and a jump
+   back to where you were before the last jump. All of it is in the command search; with “WordStar keys” on in
+   Settings, Ctrl+K and Ctrl+Q work as prefixes (Ctrl+K B start, K end, V move, C copy, Y delete, H hide, 0–9 set a
+   marker; Ctrl+Q 0–9 go to a marker, B and K the block's ends, P back). Nothing here is saved in the project.
+   ================================================================ */
+const WSK = { b: null, k: null, doc: '', marks: {}, back: null };
+function wsCaret() { const s = getSelection(); if (!s.rangeCount || !editor.contains(s.anchorNode)) return null; const r = s.getRangeAt(0).cloneRange(); r.collapse(true); return r; }
+function wsOffset(r) { const pre = document.createRange(); pre.selectNodeContents(editor); pre.setEnd(r.startContainer, r.startOffset); return pre.toString().length; }
+function wsAt(off) { const w = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT); let n, k = off; while ((n = w.nextNode())) { if (k <= n.data.length) { const r = document.createRange(); r.setStart(n, k); r.collapse(true); return r; } k -= n.data.length; } const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); return r; }
+const wsLive = r => r && r.startContainer.isConnected && editor.contains(r.startContainer);
+function wsBlock() { // the marked block, if both ends are set in this document and the start comes first
+  if (WSK.doc !== curDocId || !wsLive(WSK.b) || !wsLive(WSK.k) || WSK.b.compareBoundaryPoints(Range.START_TO_START, WSK.k) >= 0) return null;
+  const r = document.createRange(); r.setStart(WSK.b.startContainer, WSK.b.startOffset); r.setEnd(WSK.k.startContainer, WSK.k.startOffset); return r;
+}
+function wsShow() {
+  const r = wsBlock(), chip = $('#wsChip');
+  if (hasHL) { if (r) CSS.highlights.set('ws-block', new Highlight(r)); else CSS.highlights.delete('ws-block'); }
+  if (chip) { chip.classList.toggle('hidden', !r && !(WSK.doc === curDocId && (wsLive(WSK.b) || wsLive(WSK.k)))); chip.textContent = r ? `Block: ${wc(r.toString()).toLocaleString()} words` : wsLive(WSK.b) ? 'Block start marked' : 'Block end marked'; }
+}
+function wsMark(end) {
+  const c = wsCaret(); if (!c) { toast('Put the cursor in the document first.'); return; }
+  if (WSK.doc !== curDocId) { WSK.b = WSK.k = null; WSK.doc = curDocId; }
+  WSK[end ? 'k' : 'b'] = c; wsShow();
+  const r = wsBlock(); toast(r ? `Block marked: ${wc(r.toString()).toLocaleString()} words. Go where it should go, then Move block or Copy block.` : end ? 'Block end marked. Now mark where it starts.' : 'Block start marked. Now mark where it ends.');
+}
+function wsNeed() { const r = wsBlock(); if (!r) toast(WSK.doc === curDocId && (WSK.b || WSK.k) ? 'The block’s start has to come before its end.' : 'Mark a block first: its start, then its end.'); return r; }
+function wsHTML(r) { const box = document.createElement('div'); box.append(r.cloneContents()); return box.innerHTML; }
+function wsCopy(move) {
+  const r = wsNeed(); if (!r) return; const c = wsCaret(); if (!c) { toast('Put the cursor where the block should go.'); return; }
+  if (r.isPointInRange(c.startContainer, c.startOffset) && !(c.compareBoundaryPoints(Range.START_TO_START, r) === 0) && !(c.compareBoundaryPoints(Range.START_TO_END, r) === 0)) { toast('The cursor is inside the block. Put it where the block should go.'); return; }
+  const html = wsHTML(r), words = wc(r.toString());
+  if (move) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); } // the cursor's range moves with the text
+  const s = getSelection(); s.removeAllRanges(); s.addRange(c); savedRange = c.cloneRange();
+  insertHTMLAtCursor(html);
+  const after = wsCaret(); if (after) { WSK.k = after.cloneRange(); WSK.b = c.cloneRange(); } // the block is where it landed
+  onEdit(); wsShow(); toast(`${move ? 'Moved' : 'Copied'} the block (${words.toLocaleString()} words).`);
+}
+function wsDelete() { const r = wsNeed(); if (!r) return; const words = wc(r.toString()), s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); WSK.b = WSK.k = null; onEdit(); wsShow(); toast(`Deleted the block (${words.toLocaleString()} words). Ctrl/Cmd+Z brings it back.`); }
+function wsHide() { WSK.b = WSK.k = null; wsShow(); }
+function wsJump(docId, to) { // to a range in this document, or a text offset in any; where you were becomes the way back
+  const here = wsCaret(), back = here ? { doc: curDocId, r: here, off: wsOffset(here) } : null;
+  if (docId && docId !== curDocId) { closeAllViews(); openDoc(docId); }
+  const r = typeof to === 'number' ? wsAt(to) : to, s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange(); editor.focus({ preventScroll: true });
+  const el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement; if (el) el.scrollIntoView({ block: 'center' });
+  if (back) WSK.back = back;
+}
+function wsSetMark(n) { const c = wsCaret(); if (!c) { toast('Put the cursor in the document first.'); return; } WSK.marks[n] = { doc: curDocId, r: c, off: wsOffset(c) }; toast(`Marker ${n} set. Go to marker ${n} brings you back here.`); }
+function wsGoMark(n) { const m = WSK.marks[n]; if (!m || !P.docs.some(d => d.id === m.doc)) { toast(`Marker ${n} isn’t set.`); return; } wsJump(m.doc, m.doc === curDocId && wsLive(m.r) ? m.r : m.off); }
+function wsGoBack() { const b = WSK.back; if (!b || !P.docs.some(d => d.id === b.doc)) { toast('There’s nowhere to go back to yet.'); return; } wsJump(b.doc, b.doc === curDocId && wsLive(b.r) ? b.r : b.off); }
+function wsGoEnd(end) { const r = wsNeed(); if (!r) return; const c = r.cloneRange(); c.collapse(!end); wsJump(curDocId, c); }
+function closeAllViews() { if (planOn) closePlan(); if (boardOn) closeBoard(); if (homeOn) closeHome(); if (deskOn) closeDesk(); if (draftsOn) closeDrafts(); if (relOn) closeRel(); }
+editor.addEventListener('input', () => { if (WSK.b || WSK.k) wsShow(); });
+COMMANDS.push(['Block: mark the start here (WordStar ^KB)', () => wsMark(false)], ['Block: mark the end here (^KK)', () => wsMark(true)], ['Block: move it to the cursor (^KV)', () => wsCopy(true)],
+  ['Block: copy it to the cursor (^KC)', () => wsCopy(false)], ['Block: delete it (^KY)', () => wsDelete()], ['Block: unmark it (^KH)', () => wsHide()],
+  ['Block: go to its start (^QB)', () => wsGoEnd(false)], ['Block: go to its end (^QK)', () => wsGoEnd(true)], ['Go back to where I was before the last jump (^QP)', () => wsGoBack()],
+  ...[...'0123456789'].flatMap(n => [[`Place marker ${n} here (^K${n})`, () => wsSetMark(n)], [`Go to marker ${n} (^Q${n})`, () => wsGoMark(n)]]));
+// WordStar keys: Ctrl+K and Ctrl+Q as prefixes, on only when chosen in Settings
+let wsPrefix = '', wsPrefixT = 0;
+document.addEventListener('keydown', e => {
+  if (!PREFS.wsKeys || e.isComposing) return;
+  const inEd = editor.contains(document.activeElement) || document.activeElement === editor; if (!inEd) { wsPrefix = ''; return; }
+  const k = (e.key || '').toLowerCase();
+  if (wsPrefix) {
+    if (['control', 'shift', 'alt', 'meta'].includes(k)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); const p = wsPrefix; wsPrefix = ''; clearTimeout(wsPrefixT); $('#wsChip')?.classList.remove('ws-pending'); wsShow();
+    const K = { b: () => wsMark(false), k: () => wsMark(true), v: () => wsCopy(true), c: () => wsCopy(false), y: () => wsDelete(), h: () => wsHide(), s: () => saveProject(false), '/': () => openPalette() };
+    const Q = { b: () => wsGoEnd(false), k: () => wsGoEnd(true), p: () => wsGoBack(), f: () => openFind(), a: () => openFindAll() };
+    if (/^[0-9]$/.test(k)) (p === 'k' ? wsSetMark : wsGoMark)(k); else ((p === 'k' ? K : Q)[k] || (() => toast(`^${p.toUpperCase()}${k.toUpperCase()} isn’t one Anabasis knows.`)))();
+    return;
+  }
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (k === 'k' || k === 'q')) {
+    e.preventDefault(); e.stopImmediatePropagation(); wsPrefix = k; const chip = $('#wsChip'); if (chip) { chip.classList.remove('hidden'); chip.classList.add('ws-pending'); chip.textContent = '^' + k.toUpperCase() + '…'; }
+    clearTimeout(wsPrefixT); wsPrefixT = setTimeout(() => { wsPrefix = ''; $('#wsChip')?.classList.remove('ws-pending'); wsShow(); }, 3000);
+  }
+}, true);
+/* ================================================================
+   Pre-writing (3.0): a mind map that becomes the plan's outline, and a question grid whose answers become notes or
+   plan questions. Both are kept in the project (P.mind, P.qgrid).
+   ================================================================ */
+const MM_ID = /^[\w-]{1,40}$/; // a file's ideas are read as untrusted: plain ids and text only
+const MM_OK = new WeakSet(); // each list checked once, so the ideas handed out stay the ones in the project
+const MIND = () => { if (!P.mind || !Array.isArray(P.mind.nodes)) P.mind = { nodes: [] }; if (!MM_OK.has(P.mind.nodes)) { P.mind.nodes = P.mind.nodes.filter(n => n && MM_ID.test(n.id) && (!n.parent || MM_ID.test(n.parent))).slice(0, 2000).map(n => ({ id: n.id, parent: n.parent || '', text: String(n.text == null ? '' : n.text).slice(0, 300) })); MM_OK.add(P.mind.nodes); } return P.mind; };
+const mmKids = pid => MIND().nodes.filter(n => (n.parent || '') === (pid || ''));
+let mmSel = '';
+function mmAdd(parent, after) { const M = MIND(), n = { id: uid('mm'), parent: parent || '', text: '' }; const sib = M.nodes; const k = after ? sib.findIndex(x => x.id === after) + 1 : sib.length; sib.splice(k || sib.length, 0, n); mmSel = n.id; markDirty(); return n; }
+function mmRemove(id) { const M = MIND(), gone = new Set([id]); let grew = true; while (grew) { grew = false; M.nodes.forEach(n => { if (!gone.has(n.id) && gone.has(n.parent)) { gone.add(n.id); grew = true; } }); } M.nodes = M.nodes.filter(n => !gone.has(n.id)); MM_OK.add(M.nodes); markDirty(); }
+function renderMind(area) {
+  const M = MIND();
+  if (!M.nodes.length) { const c = mmAdd(''); c.text = P.title && P.title !== 'Untitled project' ? P.title : ''; }
+  const rows = []; (function walk(pid, d) { mmKids(pid).forEach(n => { rows.push({ n, d, y: rows.length }); walk(n.id, d + 1); }); })('', 0);
+  const W = 240, H = 46, pos = new Map();
+  // a tree laid out left to right: each idea in the middle of what grows from it
+  let leaf = 0; (function place(pid, d) { mmKids(pid).forEach(n => { const k = mmKids(n.id); if (!k.length) pos.set(n.id, { x: d * W, y: leaf++ * H }); else { place(n.id, d + 1); const ys = k.map(c => pos.get(c.id).y); pos.set(n.id, { x: d * W, y: (Math.min(...ys) + Math.max(...ys)) / 2 }); } }); })('', 0);
+  const maxX = Math.max(0, ...[...pos.values()].map(p => p.x)) + W, maxY = Math.max(0, ...[...pos.values()].map(p => p.y)) + H;
+  const lines = M.nodes.filter(n => n.parent && pos.has(n.parent) && pos.has(n.id)).map(n => { const a = pos.get(n.parent), b = pos.get(n.id); return `<path d="M${a.x + 180} ${a.y + 18} C ${a.x + 196} ${a.y + 18}, ${b.x - 16} ${b.y + 18}, ${b.x} ${b.y + 18}"/>`; }).join('');
+  area.innerHTML = `<div class="mm-bar small"><span class="spacer"></span><button class="small" data-mm="child">+ Idea from this</button><button class="small" data-mm="sib">+ Idea beside</button><button class="small" data-mm="del">Remove</button><button class="small primary" data-mm="outline">Make the outline</button></div>
+    <div class="mm-stage" style="width:${maxX + 40}px;height:${maxY + 20}px"><svg class="mm-lines" width="${maxX + 40}" height="${maxY + 20}" style="width:${maxX + 40}px;height:${maxY + 20}px" aria-hidden="true">${lines}</svg>${rows.map(({ n, d }) => { const p = pos.get(n.id); return `<input class="mm-n d${Math.min(d, 3)}${n.id === mmSel ? ' sel' : ''}" data-mm-id="${n.id}" value="${esc(n.text || '')}" placeholder="${d ? 'An idea' : 'The central idea'}" style="left:${p.x}px;top:${p.y}px" aria-label="Idea, level ${d + 1}">`; }).join('')}</div>`;
+  const f = area.querySelector(`[data-mm-id="${mmSel}"]`); if (f && document.activeElement && document.activeElement.closest && document.activeElement.closest('#plArea')) f.focus();
+}
+function mmFocus(id) { mmSel = id; renderPlan(); const f = $(`#plArea [data-mm-id="${id}"]`); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
+function mmToOutline() { // the map's tree becomes plan items, under what the plan is showing
+  const root = plRoot(), M = MIND(); let n = 0;
+  (function walk(pid, parentItem) { mmKids(pid).forEach(m => { if (!(m.text || '').trim() && !mmKids(m.id).length) return; const it = plNewItem(parentItem, null, { type: parentItem && plItem(parentItem)?.type === 'section' && !mmKids(m.id).length ? 'idea' : 'section', title: (m.text || '').trim().slice(0, 200) }); n++; walk(m.id, it.id); }); })('', root);
+  PREFS.planView = 'outline'; savePrefs(); $('#plView').value = 'outline'; renderPlan(); markDirty();
+  toast(n ? `${n} item${n === 1 ? '' : 's'} added to the plan from the mind map. The map is kept as it is.` : 'The mind map is empty.');
+}
+{
+  const area = $('#plArea');
+  area.addEventListener('input', e => { const i = e.target.closest('[data-mm-id]'); if (!i) return; const n = MIND().nodes.find(x => x.id === i.dataset.mmId); if (n) { n.text = i.value.slice(0, 300); markDirty(); } });
+  area.addEventListener('focusin', e => { const i = e.target.closest('[data-mm-id]'); if (i) { mmSel = i.dataset.mmId; $$('#plArea .mm-n.sel').forEach(x => x.classList.toggle('sel', x === i)); i.classList.add('sel'); } });
+  area.addEventListener('keydown', e => {
+    const i = e.target.closest && e.target.closest('[data-mm-id]'); if (!i) return; const n = MIND().nodes.find(x => x.id === i.dataset.mmId); if (!n) return;
+    if (e.key === 'Enter') { e.preventDefault(); mmFocus(mmAdd(n.parent, n.id).id); }
+    else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); mmFocus(mmAdd(n.id).id); }
+    else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); const p = MIND().nodes.find(x => x.id === n.parent); if (p) { n.parent = p.parent || ''; markDirty(); mmFocus(n.id); } }
+    else if (e.key === 'Backspace' && !i.value && (n.parent || MIND().nodes.length > 1)) { e.preventDefault(); const sib = mmKids(n.parent), k = sib.indexOf(n), back = (sib[k - 1] || sib[k + 1] || {}).id || n.parent || ''; mmRemove(n.id); mmFocus(back); } // to the idea above, as in an outline
+  });
+  area.addEventListener('pointerdown', e => { if (e.target.closest('[data-mm]')) e.preventDefault(); });
+  area.addEventListener('click', e => {
+    const b = e.target.closest('[data-mm]'); if (!b) return; const n = MIND().nodes.find(x => x.id === mmSel) || mmKids('')[0];
+    if (b.dataset.mm === 'outline') { mmToOutline(); return; }
+    if (!n) return;
+    if (b.dataset.mm === 'child') mmFocus(mmAdd(n.id).id);
+    else if (b.dataset.mm === 'sib') mmFocus(mmAdd(n.parent, n.id).id);
+    else if (b.dataset.mm === 'del' && (n.parent || MIND().nodes.length > 1)) { const back = n.parent || ''; mmRemove(n.id); mmSel = back; renderPlan(); }
+  });
+}
+const QG = [['who', 'Who?', 'Who is involved, affected, responsible? Whose account do you have, and whose is missing?'], ['what', 'What?', 'What happened, or what is the problem? What exactly are you claiming?'],
+  ['when', 'When?', 'When, in what order, over how long? What came before and after?'], ['where', 'Where?', 'Where did it happen, and where does it matter?'],
+  ['why', 'Why?', 'Why did it happen? Why do the people involved say it did?'], ['how', 'How?', 'How did it work, step by step? How do you know?'], ['so', 'So what?', 'Why should a reader care? What changes if you’re right?']];
+const QGRID = () => { if (!P.qgrid || typeof P.qgrid !== 'object') P.qgrid = { topic: '', a: {} }; if (!P.qgrid.a || typeof P.qgrid.a !== 'object') P.qgrid.a = {}; return P.qgrid; };
+function renderQGrid() {
+  const g = QGRID();
+  return `<div class="qg"><label for="qgTopic">Topic</label><input id="qgTopic" data-qg="topic" value="${esc(g.topic || '')}" placeholder="e.g. the retreat of the Ten Thousand">
+    <div class="qg-grid">${QG.map(([k, l, hint]) => `<div class="qg-cell"><label for="qg-${k}"><b>${l}</b> <span class="muted small">${esc(hint)}</span></label><textarea id="qg-${k}" data-qg="${k}" rows="4">${esc(String(g.a[k] || ''))}</textarea></div>`).join('')}</div>
+    <div class="qg-acts"><button data-qgo="notes">Make notes from the answers</button><button data-qgo="plan">Add them to the plan as research questions</button><span class="muted small">Each answer you’ve written becomes one; the grid stays as it is.</span></div></div>`;
+}
+{
+  const area = $('#plArea');
+  area.addEventListener('input', e => { const f = e.target.closest('[data-qg]'); if (!f) return; const g = QGRID(); if (f.dataset.qg === 'topic') g.topic = f.value.slice(0, 300); else g.a[f.dataset.qg] = f.value.slice(0, 20000); markDirty(); });
+  area.addEventListener('click', e => {
+    const b = e.target.closest('[data-qgo]'); if (!b) return; const g = QGRID(), filled = QG.filter(([k]) => String(g.a[k] || '').trim()); if (!filled.length) { toast('Write an answer or two first.'); return; }
+    const topic = (g.topic || '').trim();
+    if (b.dataset.qgo === 'notes') { filled.forEach(([k, l]) => { const n = Object.assign(newNote(), { title: `${l.replace('?', '')}${topic ? ': ' + topic : ''}`.slice(0, 120), body: String(g.a[k]).trim(), kind: 'idea', tags: ['question grid'] }); P.notes.unshift(n); }); renderNoteList(); markDirty(); toast(`${filled.length} note${filled.length === 1 ? '' : 's'} made, tagged “question grid”.`); }
+    else { const root = plRoot(); filled.forEach(([k, l]) => plNewItem(root, null, { type: 'question', title: `${l} ${String(g.a[k]).trim().split('\n')[0]}`.slice(0, 200) })); markDirty(); toast(`${filled.length} research question${filled.length === 1 ? '' : 's'} added to the plan.`); }
+  });
+}
+function openPlanView(v) { openPlan(); PREFS.planView = v; savePrefs(); $('#plView').value = v; renderPlan(); }
+$('#olMap').addEventListener('click', () => openPlanView('map'));
+$('#olMind').addEventListener('click', () => openPlanView('mind'));
+$('#olGrid').addEventListener('click', () => openPlanView('grid'));
+$('#olFree').addEventListener('click', () => $('#plFreewrite').click());
+
 function openPlanItem(id) {
   const it = plItem(id); if (!it) return;
   panelState = { kind: 'plan', id }; $('#panel').classList.remove('hidden'); $('#panelTitle').textContent = (PT[it.type] || PT.section).label;
@@ -6711,6 +7595,14 @@ const PLAN_TEMPLATES = {
   'Nonfiction book': ['section:Introduction', 'section:Part I', ['section:Chapter 1', 'section:Chapter 2', 'section:Chapter 3'], 'section:Part II', ['section:Chapter 4', 'section:Chapter 5', 'section:Chapter 6'], 'section:Conclusion'],
   'Literature review': ['section:Introduction — the question and why it matters', ['section:Scope and search: databases, terms, what you included and left out'], 'section:Theme 1', ['claim:What the sources agree on', 'counter:Where they disagree, and why', 'evidence:Key studies'], 'section:Theme 2', ['claim:What the sources agree on', 'counter:Where they disagree, and why', 'evidence:Key studies'], 'section:Theme 3', ['claim:What the sources agree on', 'evidence:Key studies'], 'section:Gaps and open questions', ['question:What has nobody examined?'], 'section:What this review sets up — your question'],
   'Book proposal': ['section:Overview — the book in two pages', 'section:Audience', 'section:Comparable titles', 'section:About the author', 'section:Marketing and platform', 'section:Chapter-by-chapter outline', 'section:Sample chapter'],
+  'Journal article (IMRaD)': ['section:Title, abstract and keywords', 'section:Introduction', ['question:Research question or hypothesis', 'evidence:What is already known', 'idea:The gap this fills'], 'section:Method', ['section:Participants or materials', 'section:Procedure', 'section:Analysis'], 'section:Results', 'section:Discussion', ['claim:The main finding and what it means', 'counter:Limitations', 'idea:Future work'], 'section:Conclusion'],
+  'Thesis chapter': ['section:Chapter introduction — the question and the argument', 'section:Context and literature', 'claim:Argument, part 1', ['evidence:Evidence'], 'claim:Argument, part 2', ['evidence:Evidence'], 'counter:Objections and other readings', 'section:Chapter conclusion — what it adds, and the bridge to the next'],
+  'Grant proposal': ['section:Summary', 'section:Need — the problem and who it affects', 'section:Goals and objectives', 'section:Approach and methods', 'section:Timeline and milestones', 'section:Evaluation — how you’ll know it worked', 'section:Budget and justification', 'section:Team and qualifications', 'section:Sustainability — what happens after the grant'],
+  'Screenplay (documentary or drama)': ['section:Logline', 'section:Act one — setup', ['section:Opening image', 'section:Inciting incident'], 'section:Act two — confrontation', ['section:Midpoint', 'section:Low point'], 'section:Act three — resolution', ['section:Climax', 'section:Final image']],
+  'Podcast episode': ['section:Cold open', 'section:Intro and theme', 'section:Segment 1', ['evidence:Clip or interview'], 'section:Ad break', 'section:Segment 2', ['evidence:Clip or interview'], 'section:Wrap-up and what’s next', 'section:Credits and sources'],
+  'Memoir / personal essay': ['section:Opening scene', 'section:What was at stake', 'section:Backstory', 'section:Scenes of change', ['section:Scene', 'section:Scene'], 'section:Reflection — what you understand now', 'section:Closing image'],
+  'How-to guide': ['section:Who this is for, and what they’ll be able to do', 'section:What you need', 'section:Steps', ['section:Step 1', 'section:Step 2', 'section:Step 3'], 'section:Troubleshooting', 'section:Next steps'],
+  'Book review': ['section:The book in a sentence, and the verdict', 'section:What the author argues', 'evidence:How they make the case', 'claim:What works', 'counter:What doesn’t', 'section:Who should read it'],
 };
 function plApplyTemplate(name, parent) {
   const walk = (list, pid) => { let last = null; list.forEach(x => { if (Array.isArray(x)) { if (last) walk(x, last.id); return; } const [type, title] = x.split(/:(.+)/); last = plNewItem(pid, last ? last.id : (plKids(pid).slice(-1)[0] || {}).id || null, { type, title }); }); };
@@ -6872,6 +7764,14 @@ const PKINDS = {
   brief: { label: 'Intelligence brief', blurb: 'Key judgments, analysis, indicators.', tpl: 'Intelligence brief', style: 'osint', target: 2000, days: 7 },
   script: { label: 'Video script', blurb: 'Hook, promise, points, payoff.', tpl: 'Explainer / video script', style: 'osint', target: 2500, days: 7 },
   narrative: { label: 'Literary journalism', blurb: 'Scenes, nut graf, turn, kicker.', tpl: 'Narrative / literary journalism', style: 'chicago-notes-bibliography', target: 8000, days: 60 },
+  paper: { label: 'Journal article or paper', blurb: 'Abstract, method, results, discussion.', tpl: 'Journal article (IMRaD)', style: 'apa', target: 8000, days: 90, titleBlock: true },
+  thesis: { label: 'Thesis chapter', blurb: 'An argued chapter with its literature.', tpl: 'Thesis chapter', style: 'chicago-notes-bibliography', target: 12000, days: 60, titleBlock: true },
+  proposal: { label: 'Grant proposal', blurb: 'Need, approach, budget, evaluation.', tpl: 'Grant proposal', style: 'chicago-author-date', target: 5000, days: 30 },
+  review: { label: 'Book review', blurb: 'The argument, the case, the verdict.', tpl: 'Book review', style: 'chicago-notes-bibliography', target: 1200, days: 14 },
+  memoir: { label: 'Memoir or personal essay', blurb: 'Scenes, then what they meant.', tpl: 'Memoir / personal essay', style: 'chicago-notes-bibliography', target: 5000, days: 45 },
+  guide: { label: 'How-to guide', blurb: 'What you need, the steps, what goes wrong.', tpl: 'How-to guide', style: 'chicago-author-date', target: 4000, days: 21 },
+  podcast: { label: 'Podcast script', blurb: 'Cold open, segments, clips, credits.', tpl: 'Podcast episode', style: 'osint', target: 4000, days: 7 },
+  screenplay: { label: 'Screenplay', blurb: 'Scenes, action and dialogue, in screenplay format.', tpl: 'Screenplay (documentary or drama)', style: 'osint', target: 20000, days: 120 },
   blank: { label: 'Blank', blurb: 'No template; set it up yourself.', tpl: '', style: DEFAULT_STYLE, target: 0, days: 0 },
 };
 const DAY = 864e5;
@@ -6887,7 +7787,7 @@ async function rememberRecent(handle, name) {
     const list = (await recentList()).filter(r => r.pid !== P.id && r.name !== name);
     const rec = { pid: P.id, title: LOCK ? '🔒 Locked project' : (P.title || 'Untitled project'), name, kind: (P.goal || {}).kind || '', opened: nowISO() };
     list.unshift(handle ? Object.assign({ handle }, rec) : rec);
-    try { await idb.set('recent', list.slice(0, 8)); } catch (e) { await idb.set('recent', list.slice(0, 8).map(({ handle, ...r }) => r)); }
+    try { await idb.set('recent', list.slice(0, 60)); } catch (e) { await idb.set('recent', list.slice(0, 60).map(({ handle, ...r }) => r)); }
   } catch (e) {}
 }
 async function openRecent(i) {
@@ -6898,12 +7798,96 @@ async function openRecent(i) {
     try {
       let perm = r.handle.queryPermission ? await r.handle.queryPermission({ mode: 'readwrite' }) : 'granted';
       if (perm !== 'granted' && r.handle.requestPermission) perm = await r.handle.requestPermission({ mode: 'readwrite' });
-      if (perm === 'granted') { const f = await r.handle.getFile(); dirtyFile = false; await loadProjectText(await f.text(), r.handle, f.name); return; }
+      if (perm === 'granted') { const f = await r.handle.getFile(); dirtyFile = false; await loadProjectFile(f, r.handle); return; }
     } catch (e) { console.warn(e); }
   }
   toast(`Choose “${r.name}” to reopen it.`);
   dirtyFile = false; openProject();
 }
+
+/* ---------- Projects (3.0): every project opened in this browser, and search across them ----------
+   Each project keeps a small search index in this browser (titles and plain text of its documents, notes and
+   sources), refreshed when you save and every few minutes as you work, so Projects can search projects that
+   aren't open. A locked project keeps no index: its title shows as locked and its words are never searched. */
+const PIX = pid => 'pix:' + pid, PIX_MAX = 4e6;
+let pixAt = 0;
+async function prjIndex(force = false) {
+  if (!P || POPOUT || (!force && Date.now() - pixAt < 3 * 60000)) return;
+  pixAt = Date.now();
+  try {
+    if (LOCK) { await idb.set(PIX(P.id), null); return; }
+    syncEditor(); let room = PIX_MAX;
+    const cut = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); const x = t.slice(0, Math.max(0, room)); room -= x.length; return x; };
+    const ix = { pid: P.id, title: P.title || 'Untitled project', kind: (P.goal || {}).kind || '', at: nowISO(),
+      words: P.docs.reduce((n, d) => n + cpW(d), 0), counts: [P.docs.length, P.notes.length, P.sources.length],
+      docs: binderOrder().map(d => ({ id: d.id, t: cut(d.title || 'Untitled'), x: cut(htmlToText(String(d.html || '').replace(/<\/(p|h[1-6]|li|blockquote|div|tr|td|th|figcaption)>/gi, ' $&'))) })),
+      notes: P.notes.map(n => ({ id: n.id, t: cut(n.title || firstLine(n.body) || 'Untitled note'), x: cut(n.body) })),
+      sources: P.sources.map(x => { const l = sourceLabel(x); return { id: x.id, t: cut([l.who, l.yr, l.title].filter(Boolean).join(' · ')) }; }) };
+    await idb.set(PIX(P.id), ix);
+  } catch (e) { console.warn('projects index', e); }
+}
+async function prjList() {
+  const rec = await recentList(), out = [];
+  for (const r of rec) { if (!r || !r.pid) continue; let ix = null; try { ix = await idb.get(PIX(r.pid)); } catch (e) {} out.push({ r, ix: ix && ix.pid === r.pid ? ix : null }); }
+  if (P && !out.some(x => x.r.pid === P.id)) { let ix = null; try { ix = await idb.get(PIX(P.id)); } catch (e) {} out.unshift({ r: { pid: P.id, title: LOCK ? '🔒 Locked project' : P.title, name: lastFileName || '', kind: (P.goal || {}).kind || '', opened: nowISO() }, ix }); }
+  return out;
+}
+function prjSnip(text, q) {
+  const i = text.toLowerCase().indexOf(q.toLowerCase()); if (i < 0) return esc(text.slice(0, 120));
+  const a = Math.max(0, i - 60), b = Math.min(text.length, i + q.length + 80);
+  return (a ? '…' : '') + esc(text.slice(a, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length, b)) + (b < text.length ? '…' : '');
+}
+let PRJ = [];
+async function renderProjects() {
+  await prjIndex(true);
+  const q = $('#prjQ').value.trim(), sort = $('#prjSort').value, all = await prjList(), B = $('#prjBody');
+  const by = { opened: (a, b) => String(b.r.opened || '').localeCompare(String(a.r.opened || '')), title: (a, b) => String((a.ix || a.r).title || '').localeCompare(String((b.ix || b.r).title || '')), words: (a, b) => ((b.ix && b.ix.words) || 0) - ((a.ix && a.ix.words) || 0) }[sort];
+  const list = all.slice().sort(by); PRJ = [];
+  const J = fn => { PRJ.push(fn); return PRJ.length - 1; };
+  const locked = all.filter(x => !x.ix).length;
+  $('#prjNote').textContent = `${all.length} project${all.length === 1 ? '' : 's'} opened in this browser.${locked ? ` ${locked} can’t be searched: locked projects keep nothing readable here, and older ones are added the next time you open them.` : ''}`;
+  if (!q) {
+    B.innerHTML = list.length ? `<div class="prj-grid">${list.map(x => { const ix = x.ix, cur = P && x.r.pid === P.id, k = PKINDS[(ix || x.r).kind];
+      return `<div class="prj-card${cur ? ' cur' : ''}" role="button" tabindex="0" data-prj="${J(() => prjOpen(x.r.pid))}"><b>${esc((ix || x.r).title || 'Untitled project')}</b>
+        <span class="small muted">${esc(k ? k.label : 'Project')}${cur ? ' · open now' : ''}${x.r.opened && !cur ? ' · opened ' + esc(relTime(x.r.opened)) : ''}</span>
+        ${ix ? `<span class="small">${nf(ix.words)} words · ${ix.counts[0]} doc${ix.counts[0] === 1 ? '' : 's'} · ${ix.counts[1]} note${ix.counts[1] === 1 ? '' : 's'} · ${ix.counts[2]} source${ix.counts[2] === 1 ? '' : 's'}</span>` : '<span class="small muted">Not searchable</span>'}
+        ${x.r.name ? `<span class="small muted">${esc(x.r.name)}</span>` : ''}
+        ${cur ? '' : `<button class="prj-x" data-prjx="${J(() => prjForget(x.r.pid))}" aria-label="Remove ${esc((ix || x.r).title || 'project')} from Projects" title="Remove from Projects (the file isn’t touched)">×</button>`}</div>`; }).join('')}</div>`
+      : '<div class="desk-empty"><p><b>Projects you open appear here.</b></p><p>Open or save a project file, and it’s added to Projects in this browser.</p></div>';
+    return;
+  }
+  const ql = q.toLowerCase(), groups = [];
+  list.forEach(x => { const ix = x.ix; if (!ix) return; const hits = [];
+    ix.docs.forEach(d => { if ((d.t + ' ' + d.x).toLowerCase().includes(ql)) hits.push({ k: 'Document', t: d.t, s: prjSnip(d.x.toLowerCase().includes(ql) ? d.x : d.t, q), go: () => prjOpen(x.r.pid, { doc: d.id, q }) }); });
+    ix.notes.forEach(n => { if ((n.t + ' ' + n.x).toLowerCase().includes(ql)) hits.push({ k: 'Note', t: n.t, s: prjSnip(n.x.toLowerCase().includes(ql) ? n.x : n.t, q), go: () => prjOpen(x.r.pid, { note: n.id }) }); });
+    ix.sources.forEach(sr => { if (sr.t.toLowerCase().includes(ql)) hits.push({ k: 'Source', t: sr.t, s: prjSnip(sr.t, q), go: () => prjOpen(x.r.pid, { source: sr.id }) }); });
+    if (hits.length) groups.push({ x, hits });
+  });
+  const n = groups.reduce((a, g) => a + g.hits.length, 0);
+  B.innerHTML = groups.length ? `<p class="small muted">${n} match${n === 1 ? '' : 'es'} in ${groups.length} project${groups.length === 1 ? '' : 's'}.</p><div class="prj-hits">${groups.map(g => `<section><h5>${esc(g.x.ix.title)}${P && g.x.r.pid === P.id ? ' <span class="small muted">(open now)</span>' : ''}</h5>${g.hits.slice(0, 25).map(h => `<button class="prj-hit" data-prj="${J(h.go)}"><span class="k">${h.k}</span><b>${esc(h.t.slice(0, 80))}</b><div class="small">${h.s}</div></button>`).join('')}${g.hits.length > 25 ? `<p class="small muted">…and ${g.hits.length - 25} more in this project.</p>` : ''}</section>`).join('')}</div>`
+    : `<p class="muted">Nothing found for “${esc(q)}”.</p>`;
+}
+async function prjOpen(pid, go = {}) {
+  const jump = () => { if (go.doc) { $('#prjDlg').close(); if (homeOn) closeHome(); openDoc(go.doc); if (go.q) setTimeout(() => openFind(go.q), 80); } else if (go.note) { $('#prjDlg').close(); if (homeOn) closeHome(); switchTab('notes'); openNote(go.note); } else if (go.source) { $('#prjDlg').close(); if (homeOn) closeHome(); switchTab('sources'); openSource(go.source); } };
+  if (P && pid === P.id) { if (go.doc || go.note || go.source) jump(); else { $('#prjDlg').close(); toast('That’s the project you have open.'); } return; }
+  const i = (await recentList()).findIndex(r => r.pid === pid); if (i < 0) return;
+  $('#prjDlg').close(); await openRecent(i);
+  if (P && P.id === pid) setTimeout(jump, 200);
+}
+async function prjForget(pid) {
+  if (!(await ask('Remove from Projects?', 'It comes off this list and its search index is deleted from this browser. The project file itself isn’t touched; open it again to bring it back.', 'Remove'))) { $('#prjDlg').open || $('#prjDlg').showModal(); return; }
+  await idb.set('recent', (await recentList()).filter(r => r.pid !== pid)); await idb.set(PIX(pid), null);
+  $('#prjDlg').open || $('#prjDlg').showModal(); renderProjects();
+}
+function openProjects() { $('#prjQ').value = ''; $$('dialog[open]').forEach(d => d.id !== 'prjDlg' && d.close()); $('#prjDlg').showModal(); renderProjects(); setTimeout(() => $('#prjQ').focus(), 30); }
+$('#prjQ').addEventListener('input', debounce(renderProjects, 180));
+$('#prjSort').addEventListener('change', renderProjects);
+$('#prjBody').addEventListener('click', e => { const x = e.target.closest('[data-prjx]'); if (x) { e.stopPropagation(); PRJ[+x.dataset.prjx]?.(); return; } const b = e.target.closest('[data-prj]'); if (b) PRJ[+b.dataset.prj]?.(); });
+$('#prjBody').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.prj-card')) { e.preventDefault(); PRJ[+e.target.dataset.prj]?.(); } });
+$('#prjClose').addEventListener('click', () => $('#prjDlg').close());
+$('#prjOpenFile').addEventListener('click', () => { $('#prjDlg').close(); openProject(); });
+$('#hmProjects').addEventListener('click', () => openProjects());
+COMMANDS.push(['Projects: every project you’ve opened in this browser, and search across them', () => openProjects()]);
 
 /* ---------- metrics ---------- */
 function blockIndexOf(root, el) { let x = el; while (x && x.parentElement !== root) x = x.parentElement; return x ? [...root.children].indexOf(x) : -1; }
@@ -7008,7 +7992,7 @@ async function renderHome() {
   const ST = { idea: 'idea', drafting: 'drafting', revising: 'revising', final: 'final' };
   const plannedUndrafted = plKids('').filter(i => (i.type === 'section' || i.type === 'claim') && !plDocOf(i));
   const recent = [...P.docs.map(x => ({ t: 'd', x })), ...P.notes.map(x => ({ t: 'n', x }))].sort((a, b) => (b.x.modified || '').localeCompare(a.x.modified || '')).slice(0, 6);
-  const files = await recentList();
+  const files = (await recentList()).slice(0, 8);
   const flagLabel = k => (FLAG_KINDS[k] || FLAG_KINDS.tk).label;
 
   const rl = researchLoose();
@@ -7154,7 +8138,7 @@ $('#npOk').addEventListener('click', async () => {
   syncEditor();
   P = blankProject(); P.title = title; LOCK = null; document.body.classList.remove('locked'); pendingHandle = null;
   P.goal = { kind: npKind === 'blank' ? '' : npKind, target: Math.max(0, parseInt($('#npTarget').value.replace(/[^\d]/g, ''), 10) || 0), deadline: $('#npDeadline').value || '', started: todayKey() };
-  const d = newDoc(npKind === 'book' || npKind === 'series' ? 'Notes toward a draft' : title); d.style = $('#npStyle').value; P.docs.push(d);
+  const d = npKind === 'screenplay' ? newScreenplay(title) : newDoc(npKind === 'book' || npKind === 'series' ? 'Notes toward a draft' : title); if (npKind !== 'screenplay') d.style = $('#npStyle').value; if (K.titleBlock) d.meta.showTitleBlock = true; P.docs.push(d);
   if ($('#npPlan').checked && K.tpl && PLAN_TEMPLATES[K.tpl]) plApplyTemplate(K.tpl, '');
   fileHandle = null; dirtyFile = true; dirtySince = Date.now(); lastFileSave = null; lastFileName = ''; srcVersion++; curDocId = d.id;
   if (typeof R !== 'undefined' && R.doc) { try { R.doc.destroy(); } catch (e) {} R.doc = null; showReader(false); }
@@ -7265,11 +8249,26 @@ async function dataURLToAsset(src, name = '') { // pasted or imported data: imag
   try { const r = await normalizeImage(src, mime, src.length * 0.75); return addAsset(r.data, name, r.w, r.h); } catch (e) { return ''; }
 }
 const figHTML = (id, cap = '') => `<figure class="fig" data-size="full" contenteditable="false"><img data-asset="${id}" alt=""><figcaption contenteditable="true">${cap ? esc(cap) : '<br>'}</figcaption></figure>`;
+/* figure labels (3.0): Figure, Map, Chart, Diagram, Photo, Plate, Illustration or Exhibit (tables: Table or Exhibit),
+   each numbered in its own sequence, and by chapter if the project asks (Figure 2.3). Every place that names a
+   figure (the editor, exports, cross-references, lists of figures, the permissions log) asks here. */
+const FIG_WORDS = ['Figure', 'Map', 'Chart', 'Diagram', 'Photo', 'Plate', 'Illustration', 'Exhibit'], TBL_WORDS = ['Table', 'Exhibit'];
+const figWord = fig => { const ok = fig.classList.contains('tbl') ? TBL_WORDS : FIG_WORDS, w = fig.getAttribute('data-label'); return ok.includes(w) ? w : ok[0]; };
+function figNumbers(root, docId) {
+  docId = docId || (root === editor ? curDocId : (root.getAttribute && root.getAttribute('data-docid')) || '');
+  const byCh = !!(P && P.figByChapter), out = new Map(); let cnt = {}, ch = docId ? xrChapterNo(docId) : 0;
+  root.querySelectorAll('figure:not(.av), h1.chapter-title[data-doc], .bk-sec[data-doc]').forEach(el => {
+    if (el.nodeName !== 'FIGURE') { const c = xrChapterNo(el.getAttribute('data-doc')); if (byCh && c !== ch) cnt = {}; ch = c; return; }
+    const w = figWord(el); cnt[w] = (cnt[w] || 0) + 1; const num = (byCh && ch ? ch + '.' : '') + cnt[w];
+    out.set(el, { word: w, n: cnt[w], num, label: `${w} ${num}.` });
+  });
+  return out;
+}
 function renumberFigures(root = editor) {
-  let f = 0, t = 0;
+  const nums = figNumbers(root);
   $$('figure:not(.av)', root).forEach(fig => {
     const cap = fig.querySelector(':scope > figcaption'); if (!cap) return;
-    const lab = fig.classList.contains('tbl') ? 'Table ' + (++t) + '.' : 'Figure ' + (++f) + '.';
+    const lab = nums.get(fig).label;
     if (cap.getAttribute('data-cp-n') !== lab) cap.setAttribute('data-cp-n', lab);
   });
   numberEquations(root);
@@ -7328,6 +8327,8 @@ function selCell() { const s = getSelection(); if (!s.rangeCount) return null; l
 function caretInto(el, end = false) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(!end); const s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange(); }
 function tableOp(op) {
   const cell = selCell(); if (!cell) return;
+  if (op === 'more') { tblMore(cell); return; }
+  if (/^(row|col|delrow|delcol)$/.test(op) && [...cell.closest('table').querySelectorAll('td,th')].some(c => c.colSpan > 1 || c.rowSpan > 1)) { toast('This table has merged cells. Split them first (More → Split cell), then add or remove rows and columns.'); return; }
   const tr = cell.parentElement, table = cell.closest('table'), fig = table.closest('figure') || table, idx = cell.cellIndex;
   const blank = tag => { const c = document.createElement(tag); c.innerHTML = '<br>'; return c; };
   if (op === 'dlun') { dlUnlink(fig); tblBar.classList.add('hidden'); return; }
@@ -7343,6 +8344,55 @@ function tableOp(op) {
   }
   if (op === 'del') { const after = fig.nextElementSibling; fig.remove(); if (after) caretInto(after); }
   tblBar.classList.add('hidden'); onEdit(); renumberFigures(); placeTblBar();
+}
+function figCapMove(fig) { const cap = fig.querySelector(':scope > figcaption'); if (!cap) return; if (cap === fig.firstElementChild) fig.append(cap); else fig.prepend(cap); renumberFigures(); onEdit(); }
+function figByChapter(on) { if (on) P.figByChapter = true; else delete P.figByChapter; XR_CACHE.clear(); renumberFigures(); refreshXrefs(); markDirty(); toast(on ? 'Figures and tables are numbered by chapter: Figure 2.1, Table 3.2.' : 'Figures and tables are numbered straight through again.'); }
+/* tables (3.0): column alignment, merged and split cells, sorting, a style, and a note under the table */
+function tblGrid(table) { // the table as rows of columns, a merged cell filling every place it covers
+  const g = []; [...table.rows].forEach((tr, r) => { g[r] = g[r] || []; let c = 0; [...tr.cells].forEach(cell => { while (g[r][c]) c++; for (let i = 0; i < cell.rowSpan; i++) for (let j = 0; j < cell.colSpan; j++) (g[r + i] = g[r + i] || [])[c + j] = cell; c += cell.colSpan; }); }); return g;
+}
+const tblPos = (g, cell) => { for (let r = 0; r < g.length; r++) { const c = g[r].indexOf(cell); if (c >= 0) return { r, c }; } return null; };
+const TB_STYLES = [['', 'Grid'], ['tb-lines', 'Lines (rules above, below and under the header)'], ['tb-plain', 'Plain (no lines)'], ['tb-striped', 'Striped rows']];
+function tblMore(cell) {
+  closePop(); const table = cell.closest('table'), fig = table.closest('figure'), b = $('[data-t=more]', tblBar).getBoundingClientRect();
+  const spans = cell.colSpan > 1 || cell.rowSpan > 1, note = fig && fig.querySelector(':scope > p.tbl-note'), cur = (TB_STYLES.find(([c]) => c && table.classList.contains(c)) || TB_STYLES[0])[0];
+  popEl = document.createElement('div'); popEl.className = 'pop tbl-more'; popEl.setAttribute('role', 'menu');
+  popEl.innerHTML = `<div class="small muted">This column</div><div class="pbtns">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, l]) => `<button data-m="align" data-v="${v}">${l}</button>`).join('')}<button data-m="sort" data-v="asc">Sort A→Z</button><button data-m="sort" data-v="desc">Sort Z→A</button></div>
+    <div class="small muted">This cell</div><div class="pbtns"><button data-m="mright">Merge right</button><button data-m="mdown">Merge down</button>${spans ? '<button data-m="split">Split cell</button>' : ''}</div>
+    <div class="small muted">Look</div><div class="pbtns">${TB_STYLES.map(([c, l]) => `<button data-m="style" data-v="${c}" class="${c === cur ? 'primary' : ''}" title="${esc(l)}">${esc(l.split(' (')[0])}</button>`).join('')}</div>
+    ${fig ? `<div class="small muted">Table</div><div class="pbtns"><button data-m="note">${note ? 'Remove the note' : 'Note under the table'}</button><button data-m="capos">Caption ${fig.querySelector(':scope > figcaption') === fig.firstElementChild ? 'below' : 'above'}</button>${TBL_WORDS.map(w => `<button data-m="lab" data-v="${w}" class="${w === figWord(fig) ? 'primary' : ''}">${w}</button>`).join('')}<button data-m="bych" class="${P.figByChapter ? 'primary' : ''}">Number by chapter</button></div>` : ''}`;
+  document.body.append(popEl);
+  popEl.style.left = Math.max(8, Math.min(innerWidth - popEl.offsetWidth - 8, b.left)) + 'px'; popEl.style.top = Math.min(innerHeight - popEl.offsetHeight - 8, b.bottom + 6) + 'px';
+  popEl.addEventListener('mousedown', e => e.preventDefault());
+  popEl.addEventListener('click', e => { const x = e.target.closest('[data-m]'); if (!x) return; closePop(); tblDo(cell, x.dataset.m, x.dataset.v); });
+}
+function tblDo(cell, m, v) {
+  const table = cell.closest('table'), fig = table.closest('figure'), g = tblGrid(table), pos = tblPos(g, cell); if (!pos) return;
+  const blank = tag => { const c = document.createElement(tag); c.innerHTML = '<br>'; return c; }, hasSpans = [...table.querySelectorAll('td,th')].some(c => c.colSpan > 1 || c.rowSpan > 1);
+  const join = (a, z) => { if (z.textContent.trim() || z.querySelector('img,.cite,.fn')) { if (a.textContent.trim()) a.append(document.createElement('br')); a.append(...z.childNodes); } };
+  if (m === 'align') g.forEach(row => { const c = row[pos.c]; if (c && tblPos(g, c).c === pos.c) { if (v === 'left') c.style.removeProperty('text-align'); else c.style.textAlign = v; if (!c.getAttribute('style')) c.removeAttribute('style'); } });
+  if (m === 'mright') { const z = g[pos.r][pos.c + cell.colSpan], zp = z && tblPos(g, z); if (!z || zp.r !== pos.r || z.rowSpan !== cell.rowSpan || z.parentElement !== cell.parentElement) { toast('There’s no cell of the same height to the right to merge with.'); return; } join(cell, z); cell.colSpan += z.colSpan; z.remove(); }
+  if (m === 'mdown') { const row = g[pos.r + cell.rowSpan], z = row && row[pos.c], zp = z && tblPos(g, z); if (!z || zp.c !== pos.c || z.colSpan !== cell.colSpan || z.parentElement.parentElement !== cell.parentElement.parentElement) { toast('There’s no cell of the same width below to merge with.'); return; } join(cell, z); cell.rowSpan += z.rowSpan; z.remove(); }
+  if (m === 'split') {
+    const tag = cell.nodeName.toLowerCase();
+    for (let i = 1; i < cell.colSpan; i++) cell.after(blank(tag));
+    for (let r = pos.r + 1; r < pos.r + cell.rowSpan; r++) { const tr = table.rows[r]; if (!tr) continue; const after = [...tr.cells].find(c => tblPos(g, c).c > pos.c); for (let i = 0; i < cell.colSpan; i++) tr.insertBefore(blank(tag), after || null); }
+    cell.colSpan = 1; cell.rowSpan = 1; cell.removeAttribute('colspan'); cell.removeAttribute('rowspan');
+  }
+  if (m === 'sort') {
+    if (hasSpans) { toast('Split the merged cells first, then sort.'); return; }
+    const body = [...table.rows].filter(tr => tr.parentElement.nodeName !== 'THEAD' && !(tr === table.rows[0] && !table.tHead && [...tr.cells].every(c => c.nodeName === 'TH')));
+    const txt = tr => (tr.cells[pos.c] ? tr.cells[pos.c].textContent : '').trim(), num = t => parseFloat(t.replace(/[,$£€%\s]/g, '').replace(/^\((.*)\)$/, '-$1'));
+    const numeric = body.every(tr => !txt(tr) || /^[-+]?[($£€]?[\d,]*\.?\d+%?\)?$/.test(txt(tr).replace(/\s/g, '')));
+    const sorted = body.slice().sort((a, b) => { const x = txt(a), y = txt(b); if (!x !== !y) return !x ? 1 : -1; const d = numeric ? num(x) - num(y) : x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }); return v === 'desc' ? -d : d; });
+    const host = body[0] && body[0].parentElement; if (host) sorted.forEach(tr => host.append(tr));
+  }
+  if (m === 'style') { TB_STYLES.forEach(([c]) => c && table.classList.remove(c)); if (v) table.classList.add(v); if (!table.className) table.removeAttribute('class'); }
+  if (m === 'note' && fig) { const n = fig.querySelector(':scope > p.tbl-note'); if (n) n.remove(); else { const p = document.createElement('p'); p.className = 'tbl-note'; p.innerHTML = '<i>Note.</i> '; table.after(p); caretInto(p, true); } }
+  if (m === 'capos' && fig) { figCapMove(fig); return; }
+  if (m === 'lab' && fig) { if (v === 'Table') fig.removeAttribute('data-label'); else fig.setAttribute('data-label', v); }
+  if (m === 'bych') { figByChapter(!P.figByChapter); return; }
+  renumberFigures(); onEdit(); placeTblBar();
 }
 const tblBar = $('#tblBar');
 tblBar.addEventListener('mousedown', e => e.preventDefault());
@@ -7392,7 +8442,7 @@ editor.addEventListener('click', e => {
   const sz = fig.dataset.size || 'full';
   const spec = (P.assets[img.dataset.asset] || {}).spec;
   const specLabel = spec ? { chart: 'chart', map: 'map', timeline: 'timeline', network: 'relationship map' }[spec.type] : '';
-  popEl.innerHTML = `${fig.dataset.sketch ? '<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="sketch">Edit sketch…</button></div>' : ''}${spec ? `<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="spec">Edit ${specLabel}…</button></div>` : ''}<div class="small muted" style="margin-bottom:6px">Figure size</div><div class="pbtns" style="margin-bottom:8px">${[['full', 'Full width'], ['large', 'Large'], ['half', 'Half']].map(([k, l]) => `<button data-a="sz" data-v="${k}" class="${k === sz ? 'primary' : ''}">${l}</button>`).join('')}</div><div class="pbtns"><button data-a="alt">Alt text…</button><button data-a="cred">Credit &amp; permission…</button><button data-a="rep">Replace image…</button><button class="danger" data-a="del">Remove</button></div>`;
+  popEl.innerHTML = `${fig.dataset.sketch ? '<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="sketch">Edit sketch…</button></div>' : ''}${spec ? `<div class="pbtns" style="margin-bottom:8px"><button class="primary" data-a="spec">Edit ${specLabel}…</button></div>` : ''}<div class="small muted" style="margin-bottom:6px">Figure size</div><div class="pbtns" style="margin-bottom:8px">${[['full', 'Full width'], ['large', 'Large'], ['half', 'Half']].map(([k, l]) => `<button data-a="sz" data-v="${k}" class="${k === sz ? 'primary' : ''}">${l}</button>`).join('')}</div><div class="small muted" style="margin-bottom:6px">Label</div><div class="pbtns" style="margin-bottom:8px">${FIG_WORDS.map(w => `<button data-a="lab" data-v="${w}" class="${w === figWord(fig) ? 'primary' : ''}">${w}</button>`).join('')}</div><div class="pbtns" style="margin-bottom:8px"><button data-a="capos">Caption ${fig.querySelector(':scope > figcaption') === fig.firstElementChild ? 'below' : 'above'}</button><button data-a="bych" class="${P.figByChapter ? 'primary' : ''}" title="For the whole project">Number by chapter (2.1, 2.2)</button></div><div class="pbtns"><button data-a="alt">Alt text…</button><button data-a="cred">Credit &amp; permission…</button><button data-a="rep">Replace image…</button><button class="danger" data-a="del">Remove</button></div>`;
   document.body.appendChild(popEl);
   popEl.style.left = Math.max(8, Math.min(innerWidth - popEl.offsetWidth - 8, r.left + r.width / 2 - popEl.offsetWidth / 2)) + 'px';
   popEl.style.top = Math.max(8, Math.min(innerHeight - popEl.offsetHeight - 8, r.top + 12)) + 'px';
@@ -7405,6 +8455,9 @@ editor.addEventListener('click', e => {
     if (a === 'rep') { figReplace = fig; $('#fileFigure').click(); }
     if (a === 'cred') openCredit(fig);
     if (a === 'del') { const nx = fig.nextElementSibling; fig.remove(); if (nx) caretInto(nx); onEdit(); renumberFigures(); }
+    if (a === 'lab') { if (b.dataset.v === 'Figure') fig.removeAttribute('data-label'); else fig.setAttribute('data-label', b.dataset.v); renumberFigures(); onEdit(); }
+    if (a === 'capos') { figCapMove(fig); }
+    if (a === 'bych') { figByChapter(!P.figByChapter); }
   });
 });
 
@@ -7436,7 +8489,7 @@ async function adoptInlineImages(root = editor) {
 
 /* ---------- export helpers ---------- */
 function prepExportFigures(tmp) {
-  let f = 0, t = 0; const list = [];
+  let f = 0, t = 0; const list = [], nums = figNumbers(tmp);
   $$('figure.av', tmp).forEach(f => f.removeAttribute('contenteditable'));
   $$('figure:not(.av)', tmp).forEach(fig => {
     fig.removeAttribute('contenteditable');
@@ -7444,7 +8497,7 @@ function prepExportFigures(tmp) {
     let cap = fig.querySelector(':scope > figcaption');
     if (!cap) { cap = document.createElement('figcaption'); isT ? fig.prepend(cap) : fig.append(cap); }
     cap.removeAttribute('contenteditable');
-    const n = isT ? ++t : ++f, label = (isT ? 'Table ' : 'Figure ') + n + '.';
+    const n = isT ? ++t : ++f, label = nums.get(fig).label;
     fig.id = (isT ? 'tbl-' : 'fig-') + n;
     const clean = cap.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt', clean).forEach(x => x.remove());
     const text = clean.textContent.replace(/\s+/g, ' ').trim();
@@ -7455,7 +8508,7 @@ function prepExportFigures(tmp) {
     const credit = (fig.getAttribute('data-credit') || '').trim(); // the credit line ends the caption
     if (credit) { const cr = document.createElement('span'); cr.className = 'fig-credit'; cr.textContent = credit.replace(/([^.!?])$/, '$1.'); cap.append(document.createTextNode(' '), cr); }
     ['data-credit', 'data-rights', 'data-holder', 'data-rnote'].forEach(a => fig.removeAttribute(a)); // working notes stay in the project
-    $$('img', fig).forEach(img => { const a = P.assets[img.dataset.asset]; if (a) { img.setAttribute('src', a.data); if (!img.hasAttribute('alt')) img.setAttribute('alt', ''); } else img.remove(); });
+    $$('img', fig).forEach(img => { const a = P.assets[img.dataset.asset]; if (a) { img.setAttribute('src', EXPORT_NO_PICS ? 'data:,' : a.data); if (!img.hasAttribute('alt')) img.setAttribute('alt', ''); } else img.remove(); });
   });
   $$('nav.lof', tmp).forEach(nav => {
     nav.removeAttribute('contenteditable');
@@ -7745,14 +8798,14 @@ function permRows() {
   syncEditor(); const rows = [];
   binderOrder().forEach(d => {
     const root = d.id === curDocId ? editor : new DOMParser().parseFromString('<body>' + d.html + '</body>', 'text/html').body;
-    let f = 0, t = 0;
+    let f = 0, t = 0; const nums = figNumbers(root, d.id);
     $$('figure:not(.av)', root).forEach((fig, i) => {
       const isT = fig.classList.contains('tbl'), cap = fig.querySelector(':scope > figcaption'); if (!cap) return;
       const n = isT ? ++t : ++f, c = cap.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt,.xref', c).forEach(x => x.remove());
       const img = fig.querySelector('img[data-asset]'), a = img && P.assets[img.dataset.asset], made = !!(a && a.spec) || !!fig.getAttribute('data-dl');
       let rights = fig.getAttribute('data-rights') || '';
       const status = rights ? (RIGHTS.find(r => r[0] === rights) || ['', rights])[1] : made ? 'Made in Anabasis' : isT ? 'Not set' : 'Not set: check';
-      rows.push({ docId: d.id, doc: d.title || 'Untitled', i, label: (isT ? 'Table ' : 'Figure ') + n, caption: c.textContent.replace(/\s+/g, ' ').trim(), credit: fig.getAttribute('data-credit') || '', rights, status, holder: fig.getAttribute('data-holder') || '', note: fig.getAttribute('data-rnote') || '', todo: RIGHTS_TODO.has(rights) || (!rights && !made && !isT) });
+      rows.push({ docId: d.id, doc: d.title || 'Untitled', i, label: nums.get(fig).label.replace(/\.$/, ''), caption: c.textContent.replace(/\s+/g, ' ').trim(), credit: fig.getAttribute('data-credit') || '', rights, status, holder: fig.getAttribute('data-holder') || '', note: fig.getAttribute('data-rnote') || '', todo: RIGHTS_TODO.has(rights) || (!rights && !made && !isT) });
     });
   });
   return rows;
@@ -7773,7 +8826,10 @@ $('#pmBody').addEventListener('click', e => {
   const fig = $$('figure:not(.av)', editor).filter(f => f.querySelector(':scope > figcaption'))[+i] || $$('figure:not(.av)', editor)[+i];
   if (fig) { fig.scrollIntoView({ block: 'center' }); openCredit(fig); }
 });
-const csvCell = v => /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+// 3.0: a spreadsheet runs a cell that starts with = + - or @ as a formula (=HYPERLINK, =cmd|…), so text that starts that way
+// gets an apostrophe first; plain numbers such as -5 or +3.2% are left alone
+const csvSafe = v => { const t = String(v ?? ''); return /^[=+\-@\t\r]/.test(t) && !/^[+-]?\d[\d,]*(\.\d+)?(e[+-]?\d+)?%?$/i.test(t) ? "'" + t : t; };
+const csvCell = v => { const t = csvSafe(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 $('#pmCsv').addEventListener('click', () => {
   const rows = permRows(), q = auditData('all').list.filter(r => r.quoted > 0);
   const csv = [['Document', 'Item', 'Caption', 'Credit line', 'Status', 'Rights holder / whom to ask', 'Notes'], ...rows.map(r => [r.doc, r.label, r.caption, r.credit, r.status, r.holder, r.note]),
@@ -7806,7 +8862,7 @@ async function crossrefNotices(doi) {
   if (!r.ok) throw new Error('Crossref answered ' + r.status + '.');
   const m = ((await r.json()) || {}).message || {};
   const ups = Array.isArray(m['updated-by']) ? m['updated-by'] : [];
-  const notices = ups.map(u => ({ type: String(u.type || '').toLowerCase().replace(/[\s-]+/g, '_'), doi: String(u.DOI || ''), date: u.updated && u.updated['date-parts'] ? u.updated['date-parts'][0].join('-') : '', label: String(u.label || '') })).filter(x => x.type);
+  const notices = ups.map(u => ({ type: String(u.type || '').toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, '').slice(0, 40), doi: /^10\.\d{4,9}\/[^\s"<>]{1,200}$/.test(String(u.DOI || '')) ? String(u.DOI) : '', date: u.updated && u.updated['date-parts'] ? u.updated['date-parts'][0].join('-') : '', label: String(u.label || '') })).filter(x => x.type);
   // a work that is itself a retraction notice
   if (String(m.type || '') === 'retraction' || /^retract/i.test(String((m.title || [])[0] || ''))) notices.push({ type: 'notice', doi, date: '', label: 'This DOI is a notice, not the work itself' });
   return { notices };
@@ -7817,7 +8873,7 @@ function renderRc() {
   const ds = P.sources.filter(doiOf), done = ds.filter(s => s.rc && !s.rc.err);
   $('#rcRun').textContent = rcBusy ? 'Checking…' : `Check ${ds.length} source${ds.length === 1 ? '' : 's'} with a DOI`; $('#rcRun').disabled = rcBusy || !ds.length;
   $('#rcBody').innerHTML = ds.length ? `<table class="audit"><thead><tr><th>Source</th><th>DOI</th><th>Crossref records</th></tr></thead><tbody>${ds.map(s => { const l = sourceLabel(s), rc = s.rc, w = rcWorst(s);
-    const say = !rc ? '<span class="muted">Not checked</span>' : rc.err ? '<span class="lk-warn">Couldn’t check</span>' : rc.unknown ? '<span class="lk-warn">DOI not found at Crossref</span>' : rc.notices.length ? rc.notices.map(n => `<span class="${RC_SERIOUS.has(n.type) ? 'lk-bad' : 'lk-warn'}">${esc(RC_NAME[n.type] || (n.type === 'notice' ? n.label : n.type))}</span>${n.date ? ' ' + esc(n.date) : ''}${n.doi && n.type !== 'notice' ? ` <a class="small" href="https://doi.org/${esc(n.doi)}" target="_blank" rel="noopener">notice</a>` : ''}`).join('<br>') : '<span class="lk-ok">No notices</span>';
+    const say = !rc ? '<span class="muted">Not checked</span>' : rc.err && !rc.kept ? '<span class="lk-warn">Couldn’t check</span>' : (rc.err ? `<span class="lk-warn">Couldn’t check again; as of ${esc(rc.at)}:</span><br>` : '') + (rc.unknown ? '<span class="lk-warn">DOI not found at Crossref</span>' : rc.notices.length ? rc.notices.map(n => `<span class="${RC_SERIOUS.has(n.type) ? 'lk-bad' : 'lk-warn'}">${esc(RC_NAME[n.type] || (n.type === 'notice' ? n.label : n.type))}</span>${n.date ? ' ' + esc(n.date) : ''}${n.doi && n.type !== 'notice' ? ` <a class="small" href="https://doi.org/${esc(n.doi)}" target="_blank" rel="noopener">notice</a>` : ''}`).join('<br>') : '<span class="lk-ok">No notices</span>');
     return `<tr class="${w ? 'rc-row-bad' : ''}"><td><a href="#" data-src="${s.id}"><b>${esc(l.who || '')}</b>${l.who ? ': ' : ''}${esc(l.title)}</a></td><td class="small">${esc(doiOf(s))}</td><td>${say}${rc && rc.at ? `<div class="muted small">checked ${esc(rc.at)}</div>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">No sources with a DOI yet. Only works with a DOI can be checked.</p>';
   const bad = done.filter(rcWorst).length;
   $('#rcSum').textContent = done.length ? `${done.length} checked: ${bad ? `${bad} with a retraction, withdrawal or expression of concern. Read the notice before relying on ${bad === 1 ? 'it' : 'them'}, and say so if you cite ${bad === 1 ? 'it' : 'them'}.` : 'none retracted or withdrawn.'}` : '';
@@ -7827,7 +8883,8 @@ $('#rcRun').addEventListener('click', async () => {
   const ds = P.sources.filter(doiOf); let k = 0, fail = 0;
   for (const s of ds) {
     k++; $('#rcSum').textContent = `Asking Crossref about ${k} of ${ds.length}…`;
-    try { s.rc = Object.assign(await crossrefNotices(doiOf(s)), { at: todayISO() }); } catch (e) { fail++; s.rc = { at: todayISO(), err: 1, notices: [] }; if (fail >= 3 && fail === k) break; }
+    // 3.0: a check that can't get through keeps what the last one found (a retraction mustn't vanish because the network did)
+    try { s.rc = Object.assign(await crossrefNotices(doiOf(s)), { at: todayISO() }); } catch (e) { fail++; s.rc = s.rc && !s.rc.err ? Object.assign({}, s.rc, { err: 1, kept: 1 }) : s.rc && s.rc.kept ? s.rc : { at: todayISO(), err: 1, notices: [] }; if (fail >= 3 && fail === k) break; }
     await new Promise(r => setTimeout(r, 200));
   }
   rcBusy = false; markDirty(); renderRc(); renderSourceList();
@@ -7940,7 +8997,9 @@ async function waybackLookup(url) {
   if (!r.ok) throw new Error('The Internet Archive answered ' + r.status + '.');
   const j = await r.json(), c = j && j.archived_snapshots && j.archived_snapshots.closest;
   if (!c || !c.available || !WB_OK.test(String(c.url || ''))) return null;
-  return { url: String(c.url).replace(/^http:/, 'https:'), ts: String(c.timestamp || '').replace(/\D/g, '').slice(0, 14), st: String(c.status || '').replace(/\D/g, '').slice(0, 3) };
+  let href = ''; try { href = new URL(String(c.url).replace(/^http:/, 'https:')).href; } catch (e) { return null; } // 3.0: the archive's answer, rebuilt as a proper address
+  if (!WB_OK.test(href)) return null;
+  return { url: href, ts: String(c.timestamp || '').replace(/\D/g, '').slice(0, 14), st: String(c.status || '').replace(/\D/g, '').slice(0, 3) };
 }
 const wbDate = ts => ts && ts.length >= 8 ? fmtDate({ 'date-parts': [[+ts.slice(0, 4), +ts.slice(4, 6), +ts.slice(6, 8)]] }) : '';
 const webSources = () => P.sources.filter(s => /^https?:\/\//i.test(s.csl.URL || ''));
@@ -7948,7 +9007,8 @@ let lkBusy = false;
 function openLinks() { renderLinks(); $('#lkDlg').showModal(); }
 function lkVerdict(s) {
   const c = s.lc; if (!c) return ['', 'Not checked'];
-  if (c.err) return ['warn', 'Couldn’t check'];
+  if (c.err && !c.kept) return ['warn', 'Couldn’t check'];
+  if (c.err) { const [k, v] = lkVerdict(Object.assign({}, c, { err: 0, kept: 0 })); return [k, `${v} (couldn’t check again; as of ${c.at})`]; }
   if (!c.ts) return ['warn', 'No saved copy'];
   if (/^(4|5)/.test(c.st)) return ['bad', `Gone when last seen (${c.st})`];
   if (/^3/.test(c.st)) return ['warn', `Moved when last seen (${c.st})`];
@@ -7977,7 +9037,7 @@ $('#lkRun').addEventListener('click', async () => {
   for (const s of ws) {
     k++; $('#lkSum').textContent = `Asking the Internet Archive about ${k} of ${ws.length}…`;
     try { const r = await waybackLookup(s.csl.URL); s.lc = r ? Object.assign(r, { at: todayISO() }) : { at: todayISO() }; }
-    catch (e) { fail++; s.lc = { at: todayISO(), err: 1 }; if (fail >= 3 && fail === k) break; }
+    catch (e) { fail++; s.lc = s.lc && !s.lc.err ? Object.assign({}, s.lc, { err: 1, kept: 1 }) : s.lc && s.lc.kept ? s.lc : { at: todayISO(), err: 1 }; if (fail >= 3 && fail === k) break; } // what the last check found is kept
     await new Promise(r => setTimeout(r, 250));
   }
   lkBusy = false; markDirty(); renderLinks(); renderSourceList();
@@ -8008,25 +9068,25 @@ $('#btnLinks').addEventListener('click', openLinks);
    ================================================================ */
 const XR_SEL = 'figure:not(.av), p.eq.num, h1, h2, h3';
 const XR_WORD = { figure: 'Figure', table: 'Table', equation: 'Equation', doc: 'Chapter' };
-function xrScan(root) { // targets in a document, numbered as the editor numbers them
-  let f = 0, t = 0, q = 0; const out = [];
+function xrScan(root, docId) { // targets in a document, numbered as the editor numbers them
+  let q = 0; const out = [], nums = figNumbers(root, docId);
   root.querySelectorAll(XR_SEL).forEach((el, i) => {
     let kind, n = 0, text = '';
     if (el.nodeName === 'FIGURE') {
       const cap = el.querySelector(':scope > figcaption'); if (!cap) return;
       const c = cap.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt,.xref', c).forEach(x => x.remove()); text = c.textContent.replace(/\s+/g, ' ').trim();
-      if (el.classList.contains('tbl')) { kind = 'table'; n = ++t; } else { kind = 'figure'; n = ++f; }
+      kind = el.classList.contains('tbl') ? 'table' : 'figure'; const fn = nums.get(el); n = fn ? fn.num : 0; var word = fn ? fn.word : '';
     } else if (el.nodeName === 'P') { kind = 'equation'; n = ++q; text = el.getAttribute('data-tex') || ''; }
     else { const c = el.cloneNode(true); $$('.cite,.fn,.flag,.cmt-pt,.xref', c).forEach(x => x.remove()); text = c.textContent.replace(/\s+/g, ' ').trim(); if (!text) return; kind = 'heading'; }
-    out.push({ el, i, kind, n, text, xid: el.getAttribute('data-xid') || '' });
+    out.push({ el, i, kind, n, text, xid: el.getAttribute('data-xid') || '', ...(el.nodeName === 'FIGURE' && word ? { word } : {}) });
   });
   return out;
 }
 const XR_CACHE = new Map(); // doc id → { html, list } for documents not open
 function xrDocTargets(d) {
-  if (d.id === curDocId && !POPOUT) return xrScan(editor);
+  if (d.id === curDocId && !POPOUT) return xrScan(editor, d.id);
   const c = XR_CACHE.get(d.id); if (c && c.html === d.html) return c.list;
-  const list = xrScan(new DOMParser().parseFromString('<body>' + (d.html || '') + '</body>', 'text/html').body).map(x => Object.assign(x, { el: null }));
+  const list = xrScan(new DOMParser().parseFromString('<body>' + (d.html || '') + '</body>', 'text/html').body, d.id).map(x => Object.assign(x, { el: null }));
   XR_CACHE.set(d.id, { html: d.html, list }); return list;
 }
 function xrChapterNo(id) { const body = binderOrder().filter(d => (d.role || 'body') === 'body'); const k = body.findIndex(d => d.id === id); return k < 0 ? 0 : k + 1; }
@@ -8042,7 +9102,7 @@ function xrText(t, form) {
   if (t.kind === 'doc' && (form === 'title' || !t.n)) return `“${t.text}”`;
   const num = t.kind === 'equation' ? `(${t.n})` : String(t.n);
   if (form === 'num') return num;
-  const w = XR_WORD[t.kind]; return (form === 'lower' ? w.toLowerCase() : w) + ' ' + num;
+  const w = t.word || XR_WORD[t.kind]; return (form === 'lower' ? w.toLowerCase() : w) + ' ' + num;
 }
 /* keep every reference in the open document saying the right thing */
 function refreshXrefs(root = editor) {
@@ -8521,7 +9581,15 @@ function figureToDocx(fig, ctx, runs, trimRuns) {
   const D = docx, out = [], isT = fig.classList.contains('tbl');
   const cap = fig.querySelector(':scope > figcaption');
   const capPara = keepNext => { if (!cap) return null; const c = cap.cloneNode(true); $$('.fig-n', c).forEach(s => { const b = document.createElement('strong'); b.textContent = s.textContent; s.replaceWith(b); }); return new D.Paragraph({ children: [...docxMark(fig), ...runs(trimRuns(c), {}, Math.max(16, ctx.size - 2))], alignment: isT ? D.AlignmentType.LEFT : D.AlignmentType.CENTER, keepNext, spacing: { before: isT ? 200 : 60, after: isT ? 80 : 240, line: 260 } }); };
-  if (isT) { const p = capPara(true); if (p) out.push(p); const t = fig.querySelector('table'); if (t) out.push(tableToDocx(t, ctx, runs, trimRuns)); out.push(new D.Paragraph({ spacing: { after: 120 }, children: [] })); return out; }
+  if (isT) {
+    const below = cap && cap !== fig.firstElementChild, p = capPara(!below); if (p && !below) out.push(p);
+    const t = fig.querySelector('table'); if (t) out.push(tableToDocx(t, ctx, runs, trimRuns));
+    $$(':scope > p.tbl-note', fig).forEach(n => out.push(new D.Paragraph({ children: runs(trimRuns(n), {}, Math.max(16, ctx.size - 4)), spacing: { before: 60, after: 0, line: 240 } })));
+    if (p && below) out.push(p);
+    out.push(new D.Paragraph({ spacing: { after: 120 }, children: [] })); return out;
+  }
+  const capFirst = cap && cap === fig.firstElementChild; // a caption set above the picture
+  if (capFirst) { const p = capPara(true); if (p) out.push(p); }
   $$('img', fig).forEach(img => {
     const p = dataURLParts(img.getAttribute('src')); if (!p) return;
     const type = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/bmp': 'bmp' }[p.mime]; if (!type) return;
@@ -8529,23 +9597,27 @@ function figureToDocx(fig, ctx, runs, trimRuns) {
     const W = Math.min(max, a.w || max), H = Math.round(W * ((a.h || 3) / (a.w || 4)));
     out.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, keepNext: true, spacing: { before: 200, after: 60 }, children: [new D.ImageRun({ type, data: p.bytes, transformation: { width: W, height: H }, altText: { name: 'figure', title: (cap && cap.textContent.trim().slice(0, 80)) || 'Figure', description: img.alt || (cap ? cap.textContent.trim() : '') } })] }));
   });
-  const p = capPara(false); if (p) out.push(p);
+  if (!capFirst) { const p = capPara(false); if (p) out.push(p); }
   return out;
 }
 function tableToDocx(t, ctx, runs, trimRuns) {
   const D = docx, rows = [...t.rows];
   const cols = Math.max(1, ...rows.map(r => [...r.cells].reduce((n, c) => n + (c.colSpan || 1), 0)));
   const total = 9360, cw = Math.floor(total / cols);
+  const none = { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, rule = sz => ({ style: D.BorderStyle.SINGLE, size: sz, color: '000000' });
+  const look = t.classList.contains('tb-lines') ? 'lines' : t.classList.contains('tb-plain') ? 'plain' : t.classList.contains('tb-striped') ? 'striped' : '';
+  const borders = look === 'lines' ? { top: rule(12), bottom: rule(12), left: none, right: none, insideHorizontal: none, insideVertical: none } : look === 'plain' ? { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none } : undefined;
   return new D.Table({
-    width: { size: total, type: D.WidthType.DXA }, columnWidths: Array(cols).fill(cw),
+    width: { size: total, type: D.WidthType.DXA }, columnWidths: Array(cols).fill(cw), ...(borders ? { borders } : {}),
     rows: rows.map(tr => new D.TableRow({
       tableHeader: tr.parentElement.nodeName === 'THEAD',
       children: [...tr.cells].map(c => new D.TableCell({
         columnSpan: c.colSpan > 1 ? c.colSpan : undefined, rowSpan: c.rowSpan > 1 ? c.rowSpan : undefined,
         width: { size: cw * (c.colSpan || 1), type: D.WidthType.DXA },
-        shading: c.nodeName === 'TH' ? { fill: 'EDEDED', type: D.ShadingType.CLEAR, color: 'auto' } : undefined,
+        shading: c.nodeName === 'TH' && look !== 'lines' && look !== 'plain' ? { fill: 'EDEDED', type: D.ShadingType.CLEAR, color: 'auto' } : look === 'striped' && rows.indexOf(tr) % 2 === 0 && c.nodeName !== 'TH' ? { fill: 'F3F3F3', type: D.ShadingType.CLEAR, color: 'auto' } : undefined,
+        ...(look === 'lines' && (c.nodeName === 'TH' || tr.parentElement.nodeName === 'THEAD') ? { borders: { bottom: rule(6) } } : {}),
         margins: { top: 60, bottom: 60, left: 100, right: 100 },
-        children: [new D.Paragraph({ children: runs(trimRuns(c), c.nodeName === 'TH' ? { b: true } : {}, Math.max(16, ctx.size - 2)), spacing: { line: 240, after: 0 } })],
+        children: [new D.Paragraph({ children: runs(trimRuns(c), c.nodeName === 'TH' ? { b: true } : {}, Math.max(16, ctx.size - 2)), spacing: { line: 240, after: 0 }, alignment: { center: D.AlignmentType.CENTER, right: D.AlignmentType.RIGHT }[c.style && c.style.textAlign] })],
       })),
     })),
   });
@@ -8703,7 +9775,7 @@ function tableToPNG(table, caption = '') {
   const ncol = Math.max(1, ...rows.map(r => r.length));
   const S = 2, pad = 10, lh = 21, maxW = 1100;
   const c = document.createElement('canvas'), g = c.getContext('2d');
-  const font = h => (h ? 'bold ' : '') + '15px Georgia, "Times New Roman", serif';
+  const font = h => (h ? 'bold ' : '') + '15px "Charis SIL", Georgia, "Times New Roman", serif'; // 3.0: the same on every computer
   const natural = Array(ncol).fill(60);
   rows.forEach(r => r.forEach((cell, i) => { g.font = font(cell.h); natural[i] = Math.max(natural[i], Math.min(300, g.measureText(cell.t).width + pad * 2)); }));
   let total = natural.reduce((a, b) => a + b, 0); const k = total > maxW ? maxW / total : 1; const widths = natural.map(w => Math.floor(w * k)); total = widths.reduce((a, b) => a + b, 0);
@@ -8747,7 +9819,7 @@ function substackBuild(doc) {
   let notes = '';
   if (x.out.notes.length) notes = `<hr><h3>Notes</h3>${x.out.notes.map(n => `<p id="fn-${n.n}"><a href="#fnref-${n.n}">${n.n}.</a> ${n.html}</p>`).join('')}`;
   let bib = '';
-  if (x.out.bib) bib = `<h3>${esc(x.out.heading)}</h3>${x.out.bib.entries.map(e => `<p>${e.replace(/<\/?div[^>]*>/g, '')}</p>`).join('')}`;
+  if (x.out.bib) bib = `<h3>${esc(x.out.heading)}</h3>${x.out.bib.entries.map(e => bibParts(e).filter(Boolean).map(h => `<p>${h.replace(/<\/?div[^>]*>/g, '')}</p>`).join('')).join('')}`;
   const html = box.innerHTML + notes + bib;
   return { html, images, tables, notes: x.out.notes.length, flags, title: doc.title };
 }
@@ -8861,13 +9933,70 @@ $('#fileMdDir').addEventListener('change', e => { const f = [...e.target.files];
 let pendingHandle = null, autoFailed = false;
 const canFileAutosave = () => !!window.showSaveFilePicker;
 async function permOf(h) { try { return h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }) : 'granted'; } catch (e) { return 'denied'; } }
+/* ---------- Sync folders (3.0): keep the project file in a folder Drive, iCloud or OneDrive syncs, and edits from
+   another device merge in by themselves. With autosave to the file on (Chrome and Edge), Anabasis notes the file's
+   size and time each time it writes or reads it. If the file has changed since (the sync service brought in another
+   device's save), it reads it and merges it through the merge record, the same as Merge another copy, before writing,
+   and checks every 15 seconds while you're looking. A file it can't merge (a locked project, a 2.x .json file) is
+   never written over: it asks. ---------- */
+let syncSeen = null, syncBusy = false, syncHeld = false;
+async function syncNote(h) { try { const f = await h.getFile(); syncSeen = { h, lastModified: f.lastModified, size: f.size }; } catch (e) {} }
+const syncChanged = (f, h) => !!(syncSeen && syncSeen.h === h && (f.lastModified !== syncSeen.lastModified || f.size !== syncSeen.size));
+// where the cursor is, as a paragraph and a place in it, so an edit merged in above it doesn't move it
+function caretOffset() { try { const sel = getSelection(); if (!sel.rangeCount || !editor.contains(sel.anchorNode)) return null; let b = sel.anchorNode; while (b && b.parentNode !== editor) b = b.parentNode; if (!b) return null; const r = document.createRange(); r.selectNodeContents(b); r.setEnd(sel.anchorNode, sel.anchorOffset); return { i: [...editor.children].indexOf(b), o: r.toString().length, t: (b.textContent || '').slice(0, 40) }; } catch (e) { return null; } }
+function caretRestore(c) {
+  if (!c) return; const kids = [...editor.children]; let b = kids.find(k => c.t && (k.textContent || '').startsWith(c.t)) || kids[Math.min(c.i, kids.length - 1)]; if (!b) return;
+  let n = c.o; const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let t, last = null;
+  while ((t = w.nextNode())) { last = t; if (n <= t.data.length) break; n -= t.data.length; }
+  if (!last) return; const r = document.createRange(); r.setStart(t || last, Math.min(n, (t || last).data.length)); r.collapse(true); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
+async function syncMergeIn(h, f) { // 'merged', 'same' or 'conflict'
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (!PKG_EXT.test(h.name) || !isZip(u8)) return 'conflict';
+  let pk; try { pk = await packageOpen(u8); } catch (e) { return 'conflict'; }
+  await pkUnseal(pk);
+  if (mergeRefusal(pk, h.name)) return 'conflict';
+  const had = dirtyFile, at = caretOffset(), st = mergeFromPackage(pk);
+  syncSeen = { h, lastModified: f.lastModified, size: f.size };
+  const n = st.docs + st.newDocs + st.notes + st.sources;
+  if (!n) { mergeLock(pk); return 'same'; }
+  const keepFocus = document.activeElement === editor;
+  openDoc(curDocId, true); renderAll(); mergeLock(pk); caretRestore(at); setTimeout(() => { if (keepFocus) editor.focus({ preventScroll: true }); caretRestore(at); }, 60);
+  if (had) markDirty(); else { dirtyFile = false; dirtySince = null; updateSaveState(); persistLocal(); } // your own unsaved edits still need writing; theirs are already in the file
+  toast(`Merged changes made on another device: ${mergeSummary(st)[0]}${st.review ? ' Some paragraphs changed in both places are outlined.' : ''}`);
+  return 'merged';
+}
+async function syncConflict(h, f) {
+  if (syncHeld) return; syncHeld = true;
+  const locked = /"encrypted"|project\.sealed/.test(await f.slice(0, 4096).text().catch(() => ''));
+  const go = await ask('The project file changed on another device', `“${h.name}” was saved somewhere else since this copy last saved it, and ${locked ? 'that copy is locked with a different key (it was locked again somewhere), so it can’t be merged automatically' : 'this kind of file can’t be merged automatically'}. Open that version (a backup of this one is kept first), or keep this one and save over it.`, 'Open that version');
+  if (go) { await bkTake('before'); dirtyFile = false; await loadProjectFile(await h.getFile(), h); await syncNote(h); }
+  else { syncSeen = { h, lastModified: f.lastModified, size: f.size }; markDirty(); }
+  syncHeld = false;
+}
+async function syncPoll() {
+  const h = fileHandle;
+  if (!PREFS.fileAutosave || !h || !syncSeen || syncBusy || syncHeld || POPOUT || document.hidden) return;
+  if (await permOf(h) !== 'granted') return;
+  const f = await h.getFile().catch(() => null); if (!f || !syncChanged(f, h)) return;
+  syncBusy = true;
+  try { const r = await syncMergeIn(h, f); if (r === 'conflict') await syncConflict(h, f); else if (dirtyFile) fileAutosave(); }
+  catch (e) { console.warn('sync', e); } finally { syncBusy = false; }
+}
+setInterval(syncPoll, 15000);
+addEventListener('focus', () => setTimeout(syncPoll, 300));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(syncPoll, 300); });
 const fileAutosave = debounce(async () => {
-  if (!PREFS.fileAutosave || !canFileAutosave() || !dirtyFile) return;
+  if (!PREFS.fileAutosave || !canFileAutosave() || !dirtyFile || syncHeld) return;
   const h = fileHandle; if (!h) { updateAutoState(); return; }
   if (await permOf(h) !== 'granted') { pendingHandle = h; updateAutoState(); return; }
   try {
-    const text = await projectFileText();
-    const w = await h.createWritable(); await w.write(text); await w.close();
+    if (syncSeen && syncSeen.h === h && !syncBusy) { // someone else wrote it first: merge theirs in before writing ours
+      const f = await h.getFile().catch(() => null);
+      if (f && syncChanged(f, h)) { syncBusy = true; let r; try { r = await syncMergeIn(h, f); } finally { syncBusy = false; } if (r === 'conflict') { syncConflict(h, f); return; } }
+    }
+    const text = await projectFileData(h.name);
+    const w = await h.createWritable(); await w.write(text); await w.close(); await syncNote(h);
     dirtyFile = false; dirtySince = null; snoozeUntil = 0; lastFileSave = new Date(); lastFileName = h.name; autoFailed = false;
     persistLocal(); updateSaveState(); ghAfterSave(true);
   } catch (e) { console.warn('autosave', e); autoFailed = true; updateAutoState(); }
@@ -8887,30 +10016,127 @@ async function restoreAutosaveHandle() {
   if (!PREFS.fileAutosave || !canFileAutosave() || fileHandle) return;
   const r = (await recentList()).find(x => x.pid === P.id && x.handle);
   if (!r) return;
-  if (await permOf(r.handle) === 'granted') { fileHandle = r.handle; if (dirtyFile) fileAutosave(); }
+  if (await permOf(r.handle) === 'granted') { fileHandle = r.handle; await syncNote(r.handle); if (dirtyFile) fileAutosave(); setTimeout(syncPoll, 500); }
   else pendingHandle = r.handle;
   updateAutoState();
 }
 
 /* ================================================================
-   Password protection: AES-GCM with a PBKDF2 key. The key stays in memory only.
-   ================================================================ */
-let LOCK = null; // { key, salt, iter }
-const ITER = 600000;
-const isLocked = o => !!(o && o.encrypted === 1 && o.data && o.iv && o.kdf);
-async function deriveKey(pass, salt, iter = ITER) {
+   Locking (3.0): one random key per project, opened three ways
+   ================================================================
+   Each locked project has its own random 256-bit key, which encrypts everything (AES-256-GCM). That key is stored
+   in the file only wrapped (encrypted) by keys made from what you know or hold:
+     - your password, stretched with Argon2id (64 MiB of memory, 3 passes), which makes guessing on graphics cards slow
+       and expensive;
+     - a recovery key, 32 random characters you print or keep, for when the password is forgotten;
+     - a passkey (Touch ID, Face ID, Windows Hello, a security key) where the browser supports the PRF extension.
+   Changing the password rewraps the key; nothing else is re-encrypted. Files locked by 2.x (PBKDF2, the password's
+   key used directly) still open, and are moved to the new form the next time they're saved. */
+let LOCK = null; // { key: the project's AES-GCM key, raw: its bytes (in memory only), wraps: [how it's stored, wrapped] }
+const ITER = 600000; // 2.x locks: PBKDF2-SHA-256 rounds
+const A2 = { m: 65536, t: 3, p: 1 }; // Argon2id: memory in KiB, passes, lanes (RFC 9106's second recommended setting, one lane for phones)
+const LOCK_AAD = new TextEncoder().encode('Anabasis project key v2');
+const isLocked = o => !!(o && o.encrypted === 1 && o.data && o.iv && (o.kdf || Array.isArray(o.keys)));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function deriveKey(pass, salt, iter = ITER) { // 2.x locks, read only
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-async function sealText(text, extra = {}) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, new TextEncoder().encode(text)));
-  return JSON.stringify(Object.assign({ app: 'Anabasis', encrypted: 1, v: 1, kdf: { name: 'PBKDF2', hash: 'SHA-256', iter: LOCK.iter, salt: bytesToB64(LOCK.salt) }, cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) }, extra));
+const aesKey = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function argon2(pass, salt, w = A2) {
+  useLib('lib-argon2');
+  return hashwasm.argon2id({ password: String(pass).normalize('NFC'), salt, parallelism: w.p, iterations: w.t, memorySize: w.m, hashLength: 32, outputType: 'binary' });
 }
-async function openSealed(env, pass) {
-  const salt = b64ToBytes(env.kdf.salt), iter = +env.kdf.iter || ITER, key = await deriveKey(pass, salt, iter);
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data)); // throws on a wrong password
-  return { text: new TextDecoder().decode(pt), lock: { key, salt, iter } };
+async function hkdf(ikm, salt, info) {
+  const base = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode(info) }, base, 256));
+}
+async function wrapKey(kek, raw, rec) { const iv = rnd(12); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: LOCK_AAD }, await aesKey(kek), raw); return Object.assign(rec, { iv: bytesToB64(iv), key: bytesToB64(new Uint8Array(ct)) }); }
+async function unwrapKey(kek, w) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(w.iv), additionalData: LOCK_AAD }, await aesKey(kek), b64ToBytes(w.key))); }
+// a file sets the Argon2 cost of opening it: keep it within bounds, so a crafted file can't ask for gigabytes or hours
+const a2Of = w => { const m = +w.m, t = +w.t, p = +w.p; return m >= 8192 && m <= 1048576 && t >= 1 && t <= 10 && p >= 1 && p <= 4 ? { m, t, p } : null; };
+async function wrapPassword(pass, raw) { const salt = rnd(16); return wrapKey(await argon2(pass, salt), raw, { type: 'password', kdf: 'argon2id', m: A2.m, t: A2.t, p: A2.p, salt: bytesToB64(salt) }); }
+async function newLock(pass) { const raw = rnd(32); return { raw, key: await aesKey(raw), wraps: [await wrapPassword(pass, raw)], keysAt: nowISO() }; }
+const keysChanged = () => { if (LOCK) LOCK.keysAt = nowISO(); }; // copies merging adopt the newer set of ways in (3.0)
+const keysAtOf = env => (typeof env.keysAt === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(env.keysAt) ? env.keysAt : '');
+async function lockFromRaw(raw, wraps) { return { raw, key: await aesKey(raw), wraps: wraps.map(w => Object.assign({}, w)) }; }
+const wrapsOf = env => (Array.isArray(env.keys) ? env.keys : []).filter(w => w && typeof w === 'object' && typeof w.iv === 'string' && typeof w.key === 'string').slice(0, 12);
+async function sealText(text, extra = {}) {
+  const iv = rnd(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, new TextEncoder().encode(text)));
+  return JSON.stringify(Object.assign({ app: 'Anabasis', encrypted: 1, v: 2, keys: LOCK.wraps, keysAt: LOCK.keysAt || '', cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) }, extra));
+}
+async function rawFromPassword(wraps, pass) {
+  for (const w of wraps.filter(w => w.type === 'password' && w.kdf === 'argon2id')) {
+    const c = a2Of(w); if (!c) continue;
+    try { return await unwrapKey(await argon2(pass, b64ToBytes(w.salt), c), w); } catch (e) {}
+  }
+  throw new Error('wrong password');
+}
+async function openWithRaw(env, raw) {
+  const key = await aesKey(raw), pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data)));
+  const lock = { raw, key, wraps: wrapsOf(env).map(w => Object.assign({}, w)), keysAt: keysAtOf(env) };
+  if (env.content === 'sqlite') { const r = await sqliteToProject(pt, true); return { text: JSON.stringify(r.o), lock, crdt: r.crdt.size ? r.crdt : null, o: r.o }; } // a locked package (3.0): the database, merge record and all
+  return { text: new TextDecoder().decode(pt), lock };
+}
+// a locked package's database, sealed with the project's key and read back before anything is written
+async function sealPackageDb(db) {
+  const iv = rnd(12), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, db));
+  const back = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, LOCK.key, ct));
+  if (back.length !== db.length || !sameBytes(back, db)) throw new Error('The locked copy didn’t read back correctly, so nothing was written. Try again; if it keeps happening, remove the lock and save.');
+  return JSON.stringify({ app: 'Anabasis', encrypted: 1, v: 2, keys: LOCK.wraps, keysAt: LOCK.keysAt || '', content: 'sqlite', cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) });
+}
+async function openSealed(env, pass) { // throws when the password doesn't open it
+  if (Array.isArray(env.keys)) return openWithRaw(env, await rawFromPassword(wrapsOf(env), pass));
+  // 2.x: the password's own key encrypts the project. Opened, it moves to a new project key next time it's saved.
+  const salt = b64ToBytes(env.kdf.salt), iter = Math.min(Math.max(+env.kdf.iter || ITER, 1000), 10e6), key = await deriveKey(pass, salt, iter);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data));
+  const lock = await newLock(pass); lock.from = key; // the old key, so what this browser sealed with it can be resealed
+  return { text: new TextDecoder().decode(pt), lock };
+}
+// the recovery key: 20 random bytes, written as 32 letters and digits in groups of four (no 0/O or 1/I to misread)
+const RK_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const rkText = b => { let bits = 0, v = 0, out = ''; for (const x of b) { v = (v << 8) | x; bits += 8; while (bits >= 5) { out += RK_ABC[(v >>> (bits - 5)) & 31]; bits -= 5; } } return out.match(/.{1,4}/g).join('-'); };
+function rkBytes(t) { const c = String(t).toUpperCase().replace(/[\s-]/g, ''); if (c.length !== 32 || [...c].some(ch => !RK_ABC.includes(ch))) return null; let bits = 0, v = 0; const out = []; for (const ch of c) { v = (v << 5) | RK_ABC.indexOf(ch); bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
+async function addRecoveryKey() {
+  const code = rnd(20), salt = rnd(16);
+  const w = await wrapKey(await hkdf(code, salt, 'Anabasis recovery key'), LOCK.raw, { type: 'recovery', kdf: 'hkdf-sha256', salt: bytesToB64(salt), made: nowISO() });
+  LOCK.wraps = LOCK.wraps.filter(x => x.type !== 'recovery').concat(w); keysChanged(); markDirty(); persistLocal();
+  return rkText(code);
+}
+async function rawFromRecovery(wraps, text) {
+  const code = rkBytes(text); if (!code) throw new Error('That isn’t a recovery key. It has 32 letters and digits, in groups of four.');
+  for (const w of wraps.filter(w => w.type === 'recovery' && typeof w.salt === 'string')) { try { return await unwrapKey(await hkdf(code, b64ToBytes(w.salt), 'Anabasis recovery key'), w); } catch (e) {} }
+  throw new Error('That recovery key doesn’t open this project.');
+}
+// passkeys: the WebAuthn PRF extension gives a secret only that passkey, with your fingerprint, face or PIN, can produce
+const b64u = b => bytesToB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const passkeyHere = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext && location.protocol !== 'file:');
+async function addPasskey() {
+  if (!passkeyHere()) throw new Error('Passkeys work in the installed app or at anabasis.zerohistory.net, not in a downloaded file.');
+  const salt = rnd(32), cred = await navigator.credentials.create({ publicKey: { rp: { name: 'Anabasis' }, user: { id: rnd(16), name: (P.title || 'Anabasis project').slice(0, 60), displayName: (P.title || 'Anabasis project').slice(0, 60) }, challenge: rnd(32),
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' }, extensions: { prf: { eval: { first: salt } } } } });
+  if (!cred) throw new Error('No passkey was made.');
+  const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+  let out = ext.prf && ext.prf.results && ext.prf.results.first;
+  if (!out) {
+    if (!(ext.prf && ext.prf.enabled)) throw new Error('This passkey can’t unlock projects: it doesn’t support the PRF extension. Recent Chrome, Edge and Safari with a platform passkey do.');
+    const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: cred.rawId }], userVerification: 'required', extensions: { prf: { eval: { first: salt } } } } });
+    out = a && a.getClientExtensionResults().prf?.results?.first;
+    if (!out) throw new Error('The passkey didn’t give Anabasis what it needs to unlock the project.');
+  }
+  const w = await wrapKey(await hkdf(new Uint8Array(out), salt, 'Anabasis passkey'), LOCK.raw, { type: 'passkey', id: b64u(new Uint8Array(cred.rawId)), prf: bytesToB64(salt), rp: location.hostname, label: `Passkey made ${fmtDay(new Date())}`, made: nowISO() });
+  LOCK.wraps = LOCK.wraps.concat(w); keysChanged(); markDirty(); persistLocal(); return w;
+}
+const passkeysFor = wraps => wraps.filter(w => w.type === 'passkey' && w.rp === location.hostname && typeof w.id === 'string' && typeof w.prf === 'string');
+async function rawFromPasskey(wraps) {
+  const ws = passkeysFor(wraps); if (!ws.length || !passkeyHere()) throw new Error('There’s no passkey for this project here.');
+  const fromB64u = s => b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4));
+  const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: ws.map(w => ({ type: 'public-key', id: fromB64u(w.id) })), userVerification: 'required',
+    extensions: { prf: { evalByCredential: Object.fromEntries(ws.map(w => [w.id, { first: b64ToBytes(w.prf) }])) } } } });
+  const out = a && a.getClientExtensionResults().prf?.results?.first, id = a && b64u(new Uint8Array(a.rawId));
+  const w = ws.find(x => x.id === id); if (!out || !w) throw new Error('That passkey didn’t unlock this project.');
+  return unwrapKey(await hkdf(new Uint8Array(out), b64ToBytes(w.prf), 'Anabasis passkey'), w);
 }
 async function projectFileText() {
   const t = projectJSON(); if (!LOCK) return t;
@@ -8919,7 +10145,7 @@ async function projectFileText() {
   throw new Error('The locked copy didn’t read back correctly, so nothing was written. Try again; if it keeps happening, remove the lock and save.');
 }
 /* A lock is only as strong as its password: anyone holding the file can try guesses as fast as their computer allows
-   (the 600,000 rounds of PBKDF2 slow each guess, but not enough to save a common password). */
+   (Argon2id makes each guess cost 64 MiB of memory and about a second, but that doesn't save a common password). */
 const PW_COMMON = /^(password|passw0rd|p@ssword|qwerty|qwertyuiop|asdfghjkl|zxcvbnm|letmein|welcome|iloveyou|admin|login|abc123|monkey|dragon|football|baseball|sunshine|princess|trustno1|anabasis|changeme|secret|superman|batman|starwars|whatever|master)\d*!?$/i;
 function pwWeak(p) {
   const t = p.trim();
@@ -8928,7 +10154,7 @@ function pwWeak(p) {
   if (/^(.)\1+$/.test(t) || '0123456789012345678901234567890abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz'.includes(t.toLowerCase())) return 'A run of repeated or sequential characters is easy to guess. Try a phrase of unrelated words.';
   return '';
 }
-function askPassword(title, msg, { confirm = false, allowFresh = false, stay = false } = {}) {
+function askPassword(title, msg, { confirm = false, allowFresh = false, stay = false, wraps = [] } = {}) {
   return new Promise(res => {
     const d = $('#pwDlg');
     $('#pwTitle').textContent = title; $('#pwMsg').textContent = msg; $('#pwErr').textContent = '';
@@ -8937,7 +10163,9 @@ function askPassword(title, msg, { confirm = false, allowFresh = false, stay = f
     $('#pwWarn').classList.toggle('hidden', !confirm);
     $('#pwOk').textContent = confirm ? 'Lock project' : 'Unlock';
     $('#pwCancel').classList.toggle('hidden', allowFresh || stay);
-    const fin = v => { d.close(); $('#pwOk').onclick = $('#pwCancel').onclick = $('#pwFresh').onclick = d.oncancel = null; res(v); };
+    $('#pwRec').classList.toggle('hidden', confirm || !wraps.some(w => w.type === 'recovery'));
+    $('#pwPk').classList.toggle('hidden', confirm || !passkeyHere() || !passkeysFor(wraps).length);
+    const fin = v => { d.close(); $('#pwOk').onclick = $('#pwCancel').onclick = $('#pwFresh').onclick = $('#pwRec').onclick = $('#pwPk').onclick = d.oncancel = null; res(v); };
     $('#pwOk').onclick = () => {
       const a = $('#pw1').value;
       if (confirm) { const weak = pwWeak(a); if (weak) { $('#pwErr').textContent = weak; return; } if (a !== $('#pw2').value) { $('#pwErr').textContent = 'The two passwords don’t match.'; return; } }
@@ -8945,57 +10173,129 @@ function askPassword(title, msg, { confirm = false, allowFresh = false, stay = f
     };
     $('#pwCancel').onclick = () => fin(null);
     $('#pwFresh').onclick = () => fin('__fresh');
+    $('#pwRec').onclick = () => fin('__recovery');
+    $('#pwPk').onclick = () => fin('__passkey');
     d.oncancel = e => { if (allowFresh || stay) { e.preventDefault(); return; } fin(null); };
     d.showModal(); setTimeout(() => $('#pw1').focus(), 30);
   });
 }
 $('#pwDlg').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#pwOk').click(); } });
+const askRecovery = () => ask('Use the recovery key', 'Type the recovery key you printed or saved when you made it. Capitals, spaces and dashes don’t matter.', 'Unlock', '');
+const pkMsg = e => (e && (e.name === 'NotAllowedError' || e.name === 'AbortError') ? 'The passkey was canceled or timed out. Try again, or use your password.' : (e && e.message) || 'The passkey didn’t unlock it.');
+async function unlockWith(wraps, how, pass) { // the project key's bytes from one of the ways in (throws when it doesn't open)
+  if (how === '__passkey') return rawFromPasskey(wraps);
+  if (how === '__recovery') { const t = await askRecovery(); if (t === null) throw new Error(''); return rawFromRecovery(wraps, t); }
+  return rawFromPassword(wraps, pass);
+}
 async function unlockLoop(env, title, msg, allowFresh) {
+  const wraps = wrapsOf(env);
   for (;;) {
-    const pass = await askPassword(title, msg, { allowFresh });
+    const pass = await askPassword(title, msg, { allowFresh, wraps });
     if (pass === null) return null;
     if (pass === '__fresh') return '__fresh';
-    try { $('#pwOk').disabled = true; const r = await openSealed(env, pass); return r; }
-    catch (e) { msg = 'That password didn’t unlock it. Try again.'; }
-    finally { $('#pwOk').disabled = false; }
+    const label = $('#pwOk').textContent;
+    try {
+      $('#pwOk').disabled = true; $('#pwOk').textContent = 'Unlocking…';
+      if (pass === '__recovery' || pass === '__passkey') { const r = await openWithRaw(env, await unlockWith(wraps, pass)); if (pass === '__recovery') r.lock.recovered = true; return r; }
+      return await openSealed(env, pass);
+    } catch (e) { msg = pass === '__passkey' ? pkMsg(e) : pass === '__recovery' ? (e.message || msg) : 'That password didn’t unlock it. Try again.'; }
+    finally { $('#pwOk').disabled = false; $('#pwOk').textContent = label; }
   }
 }
-async function openLockSettings() {
-  if (LOCK) {
-    const d = $('#lockDlg'); $('#lockIdle').value = String(idleMins()); d.showModal(); return;
+const envOf = t => { if (typeof t !== 'string' || t[0] !== '{' || !t.slice(0, 200).includes('"encrypted"')) return null; try { const e = JSON.parse(t); return e && e.encrypted ? e : null; } catch (e) { return null; } };
+async function openEnvText(env, key) { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data))); }
+/* Checkpoints and backups kept in this browser follow the lock: sealed when the project is locked, moved to the new key
+   when a 2.x lock is upgraded, and stored plainly again when the lock comes off. One sealed with some other key is left as it is. */
+async function resealTexts(oldKey, newKey) {
+  const bks = await bkList(), ids = cpList().map(c => CPK(c.id)).concat(bks.map(x => BKD(x.id)), [...new Set(bks.flatMap(x => x.assets || []))].map(BKA));
+  for (const k of ids) {
+    try {
+      const t = await idb.get(k); if (!t) continue;
+      const env = envOf(t); let plain = t;
+      if (env) { if (!oldKey) continue; try { plain = await openEnvText(env, oldKey); } catch (e) { continue; } }
+      else if (!newKey) continue;
+      await idb.set(k, newKey ? await sealText(plain) : plain);
+    } catch (e) { console.warn('reseal', k, e); }
   }
+}
+// after a locked project opens: move a 2.x lock to the new kind, and after a recovery-key unlock, ask for a new password
+async function lockAfterOpen() {
+  if (!LOCK || !P) return;
+  if (LOCK.from) {
+    const from = LOCK.from; delete LOCK.from;
+    await resealStored(from, LOCK.key); await resealTexts(from, LOCK.key); await ghUnsealToken(from); await ghStoreToken();
+    markDirty(); persistLocal();
+    toast('This project’s lock was made by an earlier version. It now uses the stronger 3.0 lock. Save to update the file; Anabasis 2.x won’t be able to open it after that.');
+  }
+  if (LOCK.recovered) { delete LOCK.recovered; await lockSetPassword('Choose a new password', 'You unlocked this project with its recovery key. Choose a new password for it. The recovery key keeps working.'); }
+}
+async function lockSetPassword(title, msg) {
+  const pass = await askPassword(title, msg, { confirm: true }); if (!pass || !LOCK) return false;
+  LOCK.wraps = LOCK.wraps.filter(w => w.type !== 'password').concat(await wrapPassword(pass, LOCK.raw)); keysChanged();
+  markDirty(); persistLocal(); toast('Password changed. Save the project to update the file.'); return true;
+}
+const sameBytes = (a, b) => a.length === b.length && a.reduce((d, x, i) => d | (x ^ b[i]), 0) === 0;
+async function openLockSettings() {
+  if (LOCK) { $('#lockIdle').value = String(idleMins()); renderLockWays(); $('#lockDlg').showModal(); return; }
   const pass = await askPassword('Lock this project', 'Anyone opening the project file, or this browser’s working copy, will need the password.', { confirm: true });
   if (!pass) return;
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  LOCK = { key: await deriveKey(pass, salt), salt, iter: ITER };
-  document.body.classList.add('locked'); markDirty(); await persistLocal(); ghStoreToken(); resealStored(null, LOCK.key);
+  toast('Locking…'); LOCK = await newLock(pass); LOCK_OUT_OK = false;
+  document.body.classList.add('locked'); markDirty(); await persistLocal(); ghStoreToken(); await resealStored(null, LOCK.key); await resealTexts(null, LOCK.key);
   if (fileHandle && PREFS.fileAutosave) fileAutosave();
-  toast('Locked. Save the project now so the file on disk is locked too.');
+  toast('Locked. Save the project now so the file on disk is locked too. In Lock settings you can make a recovery key in case you forget the password.');
 }
-$('#lockChange').addEventListener('click', async () => { $('#lockDlg').close(); const old = LOCK; LOCK = null; const pass = await askPassword('New password', 'Choose a new password for this project.', { confirm: true }); if (!pass) { LOCK = old; return; } const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey(pass, salt), salt, iter: ITER }; markDirty(); persistLocal(); ghStoreToken(); resealStored(old.key, LOCK.key); toast('Password changed. Save the project to update the file.'); });
-$('#lockRemove').addEventListener('click', async () => { $('#lockDlg').close(); if (!(await ask('Remove the lock?', 'The project file and this browser’s copy will be stored as plain text again after the next save.', 'Remove lock'))) return; const oldKey = LOCK.key; LOCK = null; document.body.classList.remove('locked'); markDirty(); persistLocal(); ghStoreToken(); resealStored(oldKey, null); toast('Lock removed. Save to write an unlocked file.'); });
+function renderLockWays() {
+  if (!LOCK) return;
+  const rec = LOCK.wraps.find(w => w.type === 'recovery'), pks = LOCK.wraps.filter(w => w.type === 'passkey'), here = passkeyHere();
+  $('#lockWays').innerHTML = `<div class="lk-row"><div><b>Recovery key</b><span class="muted small">${rec ? `Made ${esc(dfWhen(rec.made || ''))}. Making a new one stops the old one working in copies saved after that.` : 'None yet. It opens the project if you forget the password.'}</span></div><button class="small" data-lk="rec">${rec ? 'Make a new one' : 'Make a recovery key'}</button></div>`
+    + pks.map(w => `<div class="lk-row" data-pk="${esc(w.id)}"><div><b>${esc(w.label || 'Passkey')}</b><span class="muted small">Works at ${esc(w.rp || 'this address')}${w.rp && w.rp !== location.hostname ? ', not here' : ''}.</span></div><button class="small ghost danger" data-lk="pkdel">Remove</button></div>`).join('')
+    + `<div class="lk-row"><div><b>Passkey</b><span class="muted small">${here ? 'Unlock with Touch ID, Face ID, Windows Hello or a security key. It works at this address only.' : 'Passkeys work in the installed app or at anabasis.zerohistory.net, not in a downloaded copy.'}</span></div><button class="small" data-lk="pk"${here ? '' : ' disabled'}>Add a passkey</button></div>`;
+}
+$('#lockWays').addEventListener('click', async e => {
+  const b = e.target.closest('[data-lk]'); if (!b || !LOCK) return;
+  if (b.dataset.lk === 'rec') {
+    if (LOCK.wraps.some(w => w.type === 'recovery') && !(await ask('Make a new recovery key?', 'The old recovery key will stop opening this project in copies saved from now on. Copies already saved still open with it.', 'Make a new one'))) return;
+    showRecoveryKey(await addRecoveryKey()); renderLockWays(); return;
+  }
+  if (b.dataset.lk === 'pk') {
+    b.disabled = true;
+    try { await addPasskey(); toast('Passkey added. Save the project to put it in the file.'); } catch (err) { toast(pkMsg(err)); } finally { b.disabled = false; renderLockWays(); }
+    return;
+  }
+  if (b.dataset.lk === 'pkdel') {
+    const id = b.closest('[data-pk]').dataset.pk;
+    if (!(await ask('Remove this passkey?', 'It won’t open copies saved from now on. Copies already saved still open with it; to shut it out of those too, remove the lock and lock the project again, which makes a new key.', 'Remove'))) return;
+    LOCK.wraps = LOCK.wraps.filter(w => !(w.type === 'passkey' && w.id === id)); keysChanged(); markDirty(); persistLocal(); renderLockWays();
+  }
+});
+function showRecoveryKey(code) {
+  infoDialog('Your recovery key', `<p>This opens “${esc(P.title || 'this project')}” if you forget its password. Keep it somewhere safe and apart from the computer: printed, or in a password manager. It’s shown only now.</p><p class="rk-code" id="rkCode">${esc(code)}</p><p class="muted small">Anyone with this key and a copy of the project can open it. Save the project so the file includes it.</p><p><button class="small" id="rkCopy">Copy</button> <button class="small" id="rkSave">Save as a text file</button></p>`);
+  $('#rkCopy').onclick = () => { navigator.clipboard.writeText(code).then(() => toast('Copied.'), () => toast('Couldn’t copy. Select the key and copy it.')); };
+  $('#rkSave').onclick = () => download(fileSafe(`${P.title || 'Project'} - recovery key`) + '.txt', `Anabasis recovery key\n\nProject: ${P.title || ''}\nMade: ${new Date().toLocaleString()}\n\n${code}\n\nThis opens the project if you forget its password. Keep it somewhere safe.\n`, 'text/plain');
+}
+$('#lockChange').addEventListener('click', async () => { $('#lockDlg').close(); await lockSetPassword('New password', 'Choose a new password for this project. Its recovery key and passkeys keep working.'); });
+$('#lockRemove').addEventListener('click', async () => { $('#lockDlg').close(); if (!(await ask('Remove the lock?', 'The project file and this browser’s copy will be stored as plain text again after the next save.', 'Remove lock'))) return; const oldKey = LOCK.key; await resealTexts(oldKey, null); LOCK = null; document.body.classList.remove('locked'); markDirty(); persistLocal(); ghStoreToken(); resealStored(oldKey, null); toast('Lock removed. Save to write an unlocked file.'); });
 $('#lockClose').addEventListener('click', () => $('#lockDlg').close());
 /* Stepping away: after a spell with no typing, clicking or scrolling, a locked project is hidden until its
    password is entered again (the key stays in memory, so nothing is lost and saving carries on). */
 let idleAt = Date.now(), idleLocked = false;
 const idleMins = () => (PREFS.idleLock === undefined ? 15 : +PREFS.idleLock || 0);
 ['keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, () => { if (!idleLocked) idleAt = Date.now(); }, { capture: true, passive: true }));
-async function lockMatches(pass) { // same password? compare what the two keys make of the same bytes (never stored or sent)
-  const k = await deriveKey(pass, LOCK.salt, LOCK.iter), iv = new Uint8Array(12), t = new TextEncoder().encode('Anabasis idle lock');
-  const a = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, t)), b = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, t));
-  return a.length === b.length && a.every((x, i) => x === b[i]);
+async function lockMatches(how, pass) { // the same project key? (compared here; nothing is stored or sent)
+  return sameBytes(await unlockWith(LOCK.wraps, how, pass), LOCK.raw);
 }
 async function idleLockNow(why) {
+  LOCK_OUT_OK = false; // hidden and shown again: ask again before anything leaves unsealed
   if (!LOCK || idleLocked) return; idleLocked = true;
   try { if (curDocId) syncEditor(); await persistLocal(); } catch (e) {}
   $$('dialog[open]').forEach(d => { if (d.id !== 'pwDlg') d.close(); });
   document.body.classList.add('idle-locked'); const title = document.title; document.title = 'Anabasis (locked)';
   let msg = why;
   for (;;) {
-    const pass = await askPassword('Locked', msg, { stay: true });
-    if (pass && LOCK && (await lockMatches(pass).catch(() => false))) break;
+    const pass = await askPassword('Locked', msg, { stay: true, wraps: LOCK ? LOCK.wraps : [] });
     if (!LOCK) break;
-    msg = pass ? 'That password didn’t unlock it. Try again.' : why;
+    let err = null; if (pass && (await lockMatches(pass, pass).catch(e => { err = e; return false; }))) break;
+    msg = !pass ? why : pass === '__passkey' ? pkMsg(err) : pass === '__recovery' ? ((err && err.message) || why) : 'That password didn’t unlock it. Try again.';
   }
   document.body.classList.remove('idle-locked'); document.title = title; idleLocked = false; idleAt = Date.now();
 }
@@ -9011,6 +10311,13 @@ $('#lockBadge').addEventListener('click', openLockSettings);
    ================================================================ */
 const LIBS = {};
 function useLib(id) { if (LIBS[id]) return; const s = document.createElement('script'), code = document.getElementById(id).textContent; TT_LIBS.add(code); s.textContent = code; TT_LIBS.delete(code); document.head.appendChild(s); LIBS[id] = true; }
+// 3.0: Word export and import load the first time something touches `docx` or `mammoth`, not at every start
+function lazyGlobal(name, id) {
+  Object.defineProperty(window, name, { configurable: true,
+    get() { Object.defineProperty(window, name, { configurable: true, writable: true, value: undefined }); useLib(id); return window[name]; },
+    set(v) { Object.defineProperty(window, name, { configurable: true, writable: true, value: v }); } });
+}
+lazyGlobal('docx', 'lib-docx'); lazyGlobal('mammoth', 'lib-mammoth');
 const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']; // validated categorical order (fixed, never cycled)
 const VIZ = { ink: '#1d2733', ink2: '#52514e', grid: '#e4e6e3', surface: '#ffffff', font: '"Helvetica Neue", Helvetica, Arial, sans-serif', mapFont: 'Arial, Helvetica, sans-serif' };
 const captionFor = s => [s.caption && s.caption.trim().replace(/([^.!?])$/, '$1.'), s.source && 'Source: ' + s.source.trim().replace(/([^.!?])$/, '$1.')].filter(Boolean).join(' ');
@@ -9047,9 +10354,30 @@ async function placeSpecFigure(spec, oldSpec, link) {
   hydrateImages(); renumberFigures(); markDirty();
   toast('Figure added. Click it any time to edit.');
 }
+// 3.0: a figure's settings come back from the project file, which may not be ours; check types and lengths before an editor draws them
+function cleanSpec(s) {
+  const str = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').slice(0, n), num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d), arr = (v, n) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object' && !Array.isArray(x)).slice(0, n);
+  const id = (v, p) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : uid(p)), pt = v => (Array.isArray(v) && v.length === 2 && v.every(x => typeof x === 'number' && Number.isFinite(x)) ? [v[0], v[1]] : null);
+  if (s.type === 'map') {
+    const b = blankMap(); s.w = num(s.w, b.w); s.h = num(s.h, b.h); s.caption = str(s.caption, 2000); s.source = str(s.source, 2000); s.north = s.north === true;
+    s.view = { center: pt(s.view && s.view.center) || b.view.center, scale: Math.min(1e6, Math.max(50, num(s.view && s.view.scale, b.view.scale))) };
+    s.keys = arr(s.keys, 30).map(k => Object.assign({}, k, { id: id(k.id, 'k'), label: str(k.label, 80), color: /^#[0-9a-f]{3,8}$/i.test(k.color) ? k.color : '#3f5f8a', hatch: !!k.hatch }));
+    s.markers = arr(s.markers, 500).filter(m => Number.isFinite(m.lon) && Number.isFinite(m.lat)).map(m => { const o = { id: id(m.id, 'mk'), lon: m.lon, lat: m.lat, label: str(m.label, 200), sym: ['dot', 'star', 'square', 'tri', 'cross'].includes(m.sym) ? m.sym : 'dot', key: str(m.key, 40), pos: ['r', 'l', 't', 'b'].includes(m.pos) ? m.pos : 'r' }; if (Number.isFinite(m.ldx) && Number.isFinite(m.ldy)) { o.ldx = Math.max(-600, Math.min(600, m.ldx)); o.ldy = Math.max(-600, Math.min(600, m.ldy)); } return o; });
+    const line = (x, p) => Object.assign({}, x, { id: id(x.id, p), key: str(x.key, 40), pts: (Array.isArray(x.pts) ? x.pts : []).map(pt).filter(Boolean).slice(0, 2000) });
+    s.routes = arr(s.routes, 200).map(r => line(r, 'rt')); s.areas = arr(s.areas, 200).map(a => line(a, 'ar'));
+    s.texts = arr(s.texts, 200).filter(t => Number.isFinite(t.lon) && Number.isFinite(t.lat)).map(t => ({ id: id(t.id, 'tx'), lon: t.lon, lat: t.lat, text: str(t.text, 120), style: Object.hasOwn(MAP_TEXT, t.style) ? t.style : 'place' }));
+    const dict = v => { const o = {}; if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).slice(0, 400).forEach(k => { if (/^[\w .'()-]{1,60}$/.test(k) && typeof v[k] === 'string') o[k] = v[k].slice(0, 40); }); return o; };
+    s.countries = dict(s.countries); s.regions = dict(s.regions);
+  } else if (s.type === 'timeline') {
+    s.w = num(s.w, 960); s.caption = str(s.caption, 2000); s.source = str(s.source, 2000);
+    s.events = arr(s.events, 500).map(e => ({ id: id(e.id, 'te'), date: str(e.date, 60), label: str(e.label, 300), lane: str(e.lane, 60), on: e.on !== false, own: !!e.own, noteId: str(e.noteId, 40) }));
+    s.eras = arr(s.eras, 12).map(x => ({ date: str(x.date, 60), label: str(x.label, 60), on: x.on !== false }));
+  }
+  return s;
+}
 function openSpecEditor(spec, fig) {
   specTarget = fig || null;
-  const s = JSON.parse(JSON.stringify(spec));
+  const s = cleanSpec(JSON.parse(JSON.stringify(spec)));
   if (s.type === 'chart') openChart(s);
   else if (s.type === 'map') openMap(s);
   else if (s.type === 'timeline') openTimelineFig(s);
@@ -9182,7 +10510,7 @@ async function chartPNG(spec) {
    1.7 charts drawn as SVG: scatter and bubble, histogram, heatmap,
    shaded map. Same SVG feeds figures (as PNG) and dashboards (inline).
    ================================================================ */
-const SVG_KINDS = new Set(['scatter', 'hist', 'heat', 'choro']);
+const SVG_KINDS = new Set(['scatter', 'hist', 'heat', 'choro', 'slope']);
 const SEQ = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b'];
 const DIV_NEG = ['#7f1d1d', '#b22d2c', '#e34948', '#f0a39e'], DIV_MID = '#f0efec', DIV_POS = ['#9ec5f4', '#3987e5', '#1c5cab', '#0d366b'];
 const hexRGB = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -9330,13 +10658,46 @@ function choroSVG(spec, w, h) {
   s += `<rect x="${16 + Math.min(260, w * .32) + 18}" y="${h - 40}" width="14" height="10" rx="2" fill="#e4e3dd"/><text x="${16 + Math.min(260, w * .32) + 36}" y="${h - 31}" font-size="11.5" fill="${VIZ.ink2}">No data</text>`;
   return s + '</svg>';
 }
+/* slope chart (3.0): where each item started and where it ended up, a line between */
+function slopeData(text) {
+  const g = parseGrid(text); if (!g || !g.body.length) return { err: 'Paste a label column and two columns of numbers: the start and the end.' };
+  const nc = [...g.head.keys()].slice(1).filter(i => isNumCol(g.body, i)); if (nc.length < 2) return { err: 'Add two columns of numbers after the labels: where each one started, and where it ended up.' };
+  const [a, b] = nc, rows = g.body.map(r => ({ label: String(r[0] || '').trim(), a: numOf(r[a]), b: numOf(r[b]) })).filter(r => r.label && r.a != null && r.b != null).slice(0, 40);
+  if (!rows.length) return { err: 'No rows have both numbers.' };
+  return { rows, ha: g.head[a] || 'Start', hb: g.head[b] || 'End', more: nc.length > 2 };
+}
+function slopeSVG(spec, w, h) {
+  const d = slopeData(spec.data); if (d.err) throw new Error(d.err);
+  const lw = Math.min(210, 30 + Math.max(...d.rows.map(r => r.label.length)) * 7), x0 = lw + 52, x1 = w - lw - 52, y0 = 58, y1 = h - 30;
+  const all = d.rows.flatMap(r => [r.a, r.b]), lo = Math.min(...all), hi = Math.max(...all), Y = v => y1 - (hi === lo ? .5 : (v - lo) / (hi - lo)) * (y1 - y0);
+  const UP = SERIES[0], DOWN = SERIES[1], same = VIZ.ink2;
+  const spread = (side) => { // labels at least 15px apart, in order
+    const L = d.rows.map((r, i) => ({ i, y: Y(r[side]) })).sort((p, q) => p.y - q.y);
+    for (let k = 1; k < L.length; k++) if (L[k].y - L[k - 1].y < 15) L[k].y = L[k - 1].y + 15;
+    const over = L.length ? L[L.length - 1].y - (y1 + 6) : 0; if (over > 0) L.forEach(x => { x.y -= over; });
+    const out = []; L.forEach(x => { out[x.i] = x.y; }); return out;
+  };
+  const la = spread('a'), lb = spread('b');
+  let s = svgOpen(w, h);
+  s += `<text x="${x0}" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="${VIZ.ink}">${svgEsc(d.ha)}</text><text x="${x1}" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="${VIZ.ink}">${svgEsc(d.hb)}</text>`;
+  s += `<line x1="${x0}" x2="${x0}" y1="${y0 - 12}" y2="${y1 + 6}" stroke="${VIZ.grid || '#d9d7d0'}"/><line x1="${x1}" x2="${x1}" y1="${y0 - 12}" y2="${y1 + 6}" stroke="${VIZ.grid || '#d9d7d0'}"/>`;
+  d.rows.forEach((r, i) => {
+    const c = r.b > r.a ? UP : r.b < r.a ? DOWN : same, ya = Y(r.a), yb = Y(r.b), f = v => svgEsc(fmtNum(v, spec.fmt));
+    s += `<line x1="${x0}" y1="${ya.toFixed(1)}" x2="${x1}" y2="${yb.toFixed(1)}" stroke="${c}" stroke-width="2.4" stroke-linecap="round"><title>${svgEsc(`${r.label}: ${fmtNum(r.a, spec.fmt)} → ${fmtNum(r.b, spec.fmt)}`)}</title></line>`;
+    s += `<circle cx="${x0}" cy="${ya.toFixed(1)}" r="4.5" fill="${c}" stroke="#fff" stroke-width="1.5"/><circle cx="${x1}" cy="${yb.toFixed(1)}" r="4.5" fill="${c}" stroke="#fff" stroke-width="1.5"/>`;
+    s += `<text x="${x0 - 10}" y="${(la[i] + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${VIZ.ink}">${svgEsc(r.label.slice(0, 28))} <tspan fill="${VIZ.ink2}">${f(r.a)}</tspan></text>`;
+    s += `<text x="${x1 + 10}" y="${(lb[i] + 4).toFixed(1)}" font-size="12" fill="${VIZ.ink}"><tspan fill="${VIZ.ink2}">${f(r.b)}</tspan> ${svgEsc(r.label.slice(0, 28))}</text>`;
+  });
+  return s + '</svg>';
+}
 function vizSVG(spec) {
   const [w, h] = spec.size || CH_SIZE[spec.aspect] || CH_SIZE.wide;
-  const svg = spec.kind === 'scatter' ? scatterSVG(spec, w, h) : spec.kind === 'hist' ? histSVG(spec, w, h) : spec.kind === 'heat' ? heatSVG(spec, w, h) : choroSVG(spec, w, h);
+  const svg = spec.kind === 'slope' ? slopeSVG(spec, w, h) : spec.kind === 'scatter' ? scatterSVG(spec, w, h) : spec.kind === 'hist' ? histSVG(spec, w, h) : spec.kind === 'heat' ? heatSVG(spec, w, h) : choroSVG(spec, w, h);
   return { svg, w, h };
 }
 function vizCheck(spec) { // the dialog's error and note lines
   try {
+    if (spec.kind === 'slope') { const d = slopeData(spec.data); if (d.err) return { err: d.err }; const up = d.rows.filter(r => r.b > r.a).length, dn = d.rows.filter(r => r.b < r.a).length; return { note: `${up} rose, ${dn} fell${d.rows.length - up - dn ? `, ${d.rows.length - up - dn} stayed the same` : ''}.${d.more ? ' Only the first two columns of numbers are drawn.' : ''}` }; }
     if (spec.kind === 'scatter') { const d = scatterData(spec.data); if (d.err) return { err: d.err }; return { note: d.groups.length > 8 ? 'Only the first 8 groups get their own color.' : '' }; }
     if (spec.kind === 'hist') { const d = histData(spec.data); return d.err ? { err: d.err } : { note: `${d.vals.length} values.` }; }
     if (spec.kind === 'heat') { const d = heatData(spec.data); return d.err ? { err: d.err } : { note: d.min < 0 && d.max > 0 ? 'Values cross zero, so the colors run from red (below) through gray to blue (above).' : '' }; }
@@ -9358,7 +10719,7 @@ function openChart(spec) {
   $('#chDlg').showModal(); chartPreview();
 }
 function chartSpecFromForm() { return Object.assign({}, chSpec, { bins: +$('#chBins').value || 0, region: $('#chRegion').value || 'world', data: $('#chData').value, events: $('#chEvents').value, kind: $('#chType').value, ylabel: $('#chYLabel').value.trim(), fmt: $('#chFmt').value, aspect: $('#chAspect').value, caption: $('#chCaption').value.trim(), source: $('#chSource').value.trim() }); }
-const CH_HINTS = { scatter: ['Label, Military spending, Troops, Population&#10;France, 64, 203, 68&#10;Germany, 88, 181, 84&#10;Poland, 32, 164, 37', 'First column labels the points; then x, then y. A third number column sizes the bubbles, and a text column colors them by group.'],
+const CH_HINTS = { slope: ['Country, 2014, 2024&#10;Poland, 1.9, 4.1&#10;Germany, 1.2, 2.1&#10;France, 1.8, 2.1&#10;Italy, 1.1, 1.5', 'Labels in the first column and two columns of numbers: where each one started and where it ended up. Rises are drawn in one color, falls in another.'], scatter: ['Label, Military spending, Troops, Population&#10;France, 64, 203, 68&#10;Germany, 88, 181, 84&#10;Poland, 32, 164, 37', 'First column labels the points; then x, then y. A third number column sizes the bubbles, and a text column colors them by group.'],
   hist: ['Casualties&#10;12&#10;40&#10;7&#10;23', 'One column of numbers; a header row is optional. Choose the number of bins, or leave it on Auto.'],
   heat: ['Region, 2021, 2022, 2023, 2024&#10;North, 12, 30, 44, 51&#10;South, 8, 9, 17, 22', 'Row labels down the first column, column labels across the first row, numbers in the cells.'],
   choro: ['Country, Defense spending (% GDP)&#10;Poland, 4.1&#10;Estonia, 3.4&#10;United States, 3.4&#10;Germany, 2.1', 'Place names in the first column (countries, US states or postal codes, or regions), a number in the next. Names that don’t match are listed below the preview.'] };
@@ -9419,6 +10780,9 @@ function places() {
 }
 const MAP_KEYS = () => [{ id: 'a', label: '', color: SERIES[0] }, { id: 'b', label: '', color: SERIES[1] }, { id: 'c', label: '', color: SERIES[2] }, { id: 'n', label: '', color: '#8a8f98' }, { id: 'h', label: 'Contested or occupied', color: '#c0392b', hatch: true }];
 const MAP_PRESETS = { world: ['World', [10, 12], 160], europe: ['Europe', [15, 52], 950], east: ['Eastern Europe & Black Sea', [33, 48], 1500], ukraine: ['Ukraine', [31.5, 48.6], 2700], mideast: ['Middle East', [44, 29], 1100], asia: ['East Asia & Western Pacific', [125, 28], 650], taiwan: ['Taiwan Strait', [120.5, 24.3], 4200], south: ['South Asia', [78, 23], 1000], africa: ['Africa', [18, 3], 430], na: ['North America', [-100, 44], 500], la: ['Latin America', [-68, -14], 430], arctic: ['Arctic', [10, 78], 700] };
+const MAP_TEXT = { place: { label: 'Region', size: 12, weight: 700, italic: false, track: 1.6, upper: true, fill: '#55534b', halo: '#f3f1ea' },
+  sea: { label: 'Sea or river', size: 13, weight: 400, italic: true, track: 2, upper: false, fill: '#3f6f93', halo: '#dde7ee' },
+  note: { label: 'Note', size: 12.5, weight: 400, italic: false, track: 0, upper: false, fill: '#1d2733', halo: '#ffffff' } };
 function blankMap() { return { type: 'map', w: 960, h: 600, view: { center: [33, 48], scale: 1500 }, keys: MAP_KEYS(), countries: {}, markers: [], routes: [], areas: [], countryLabels: true, graticule: false, caption: '', source: '' }; }
 function mapProj(spec) {
   const g = geo(), { w, h } = spec, [lon, lat] = spec.view.center, s = spec.view.scale;
@@ -9447,7 +10811,7 @@ function mapSVG(spec, opt = {}) {
   s += mapLayersSVG(spec, proj, path, used, keyOf, tint);
   s += `<path d="${path(g.borders) || ''}" fill="none" stroke="#a8a497" stroke-width=".7" stroke-linejoin="round"/>`;
   s += `<path d="${path(g.coast) || ''}" fill="none" stroke="#8c9aa5" stroke-width=".6"/>`;
-  (spec.areas || []).forEach(a => { if (a.pts.length < 3) return; const k = keyOf(spec, a.key); used.add(k.id); const ring = [...a.pts, a.pts[0]]; const poly = { type: 'Polygon', coordinates: [d3.geoArea({ type: 'Polygon', coordinates: [ring] }) > 2 * Math.PI ? ring.slice().reverse() : ring] }; s += `<path d="${path(poly) || ''}" fill="${k.hatch ? `url(#hp-${k.id})` : tint(k.color, .45)}" fill-opacity="${k.hatch ? 1 : .75}" stroke="${k.color}" stroke-width="1.4" stroke-dasharray="5 3" data-item="${a.id}"/>`; });
+  (spec.areas || []).forEach(a => { if (a.pts.length < 3) return; const k = keyOf(spec, a.key); used.add(k.id); const ring = [...a.pts, a.pts[0]]; const poly = { type: 'Polygon', coordinates: [d3.geoArea({ type: 'Polygon', coordinates: [ring] }) > 2 * Math.PI ? ring.slice().reverse() : ring] }; s += `<path d="${path(poly) || ''}" fill="${k.hatch ? `url(#hp-${k.id})` : tint(k.color, .45)}" fill-opacity="${k.hatch ? 1 : .75}" stroke="${k.color}" stroke-width="1.4" stroke-dasharray="5 3" data-item="${esc(a.id)}"/>`; });
   s += riverLabelsSVG(spec, proj);
   if (spec.countryLabels) {
     const labels = []; g.fc.features.forEach(f => { const b = path.bounds(f); const aw = b[1][0] - b[0][0], ah = b[1][1] - b[0][1]; if (!isFinite(aw) || aw < 46 || ah < 18) return; const c = path.centroid(f); if (!c || isNaN(c[0]) || c[0] < 10 || c[0] > w - 10 || c[1] < 10 || c[1] > h - 10) return; labels.push({ x: c[0], y: c[1], t: f.properties.name, a: aw * ah }); });
@@ -9456,19 +10820,25 @@ function mapSVG(spec, opt = {}) {
   (spec.routes || []).forEach(r => {
     if (r.pts.length < 2) return; const k = keyOf(spec, r.key); used.add(k.id);
     const d = path({ type: 'LineString', coordinates: r.pts }); if (!d) return;
-    s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/><path d="${d}" fill="none" stroke="${k.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" ${r.dash ? 'stroke-dasharray="7 5"' : ''} ${r.arrow !== false ? `marker-end="url(#ah-${k.id})"` : ''} data-item="${r.id}"/>`;
+    s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/><path d="${d}" fill="none" stroke="${k.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" ${r.dash ? 'stroke-dasharray="7 5"' : ''} ${r.arrow !== false ? `marker-end="url(#ah-${k.id})"` : ''} data-item="${esc(r.id)}"/>`;
     if (r.label) { const mid = proj(d3.geoInterpolate(r.pts[Math.floor((r.pts.length - 1) / 2)], r.pts[Math.ceil((r.pts.length - 1) / 2)])(.5)); if (mid) s += `<text x="${mid[0].toFixed(1)}" y="${(mid[1] - 9).toFixed(1)}" text-anchor="middle" font-size="12.5" font-style="italic" fill="${VIZ.ink}" paint-order="stroke" stroke="#fff" stroke-width="3.5" stroke-linejoin="round">${esc(r.label)}</text>`; }
   });
   (spec.markers || []).forEach(m => {
     const p = proj([m.lon, m.lat]); if (!p || p[0] < -20 || p[0] > w + 20 || p[1] < -20 || p[1] > h + 20) return;
     const k = m.key ? keyOf(spec, m.key) : null; if (k) used.add(k.id);
     const col = k ? k.color : VIZ.ink, [x, y] = p;
-    s += m.sym === 'cross' ? `<path d="${symbolPath('cross', x, y, 7)}" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="${symbolPath('cross', x, y, 7)}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" data-item="${m.id}"/>`
-      : `<path d="${symbolPath(m.sym, x, y, m.sym === 'star' ? 7.5 : 6.5)}" fill="${col}" stroke="#fff" stroke-width="2" data-item="${m.id}"/>`;
-    if (m.label) { const pos = m.pos || 'r', dx = pos === 'r' ? 10 : pos === 'l' ? -10 : 0, dy = pos === 't' ? -11 : pos === 'b' ? 17 : 4.5, anc = pos === 'r' ? 'start' : pos === 'l' ? 'end' : 'middle';
-      s += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anc}" font-size="${m.sym === 'star' ? 13.5 : 12.5}" font-weight="${m.sym === 'star' ? 700 : 400}" fill="${VIZ.ink}" paint-order="stroke" stroke="#fff" stroke-width="3.5" stroke-linejoin="round">${esc(m.label)}</text>`; }
+    s += m.sym === 'cross' ? `<path d="${symbolPath('cross', x, y, 7)}" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="${symbolPath('cross', x, y, 7)}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" data-item="${esc(m.id)}"/>`
+      : `<path d="${symbolPath(m.sym, x, y, m.sym === 'star' ? 7.5 : 6.5)}" fill="${col}" stroke="#fff" stroke-width="2" data-item="${esc(m.id)}"/>`;
+    if (m.label) { const pos = m.pos || 'r', moved = Number.isFinite(+m.ldx) && Number.isFinite(+m.ldy) && m.ldx !== '' && m.ldx != null, dx = moved ? +m.ldx : pos === 'r' ? 10 : pos === 'l' ? -10 : 0, dy = moved ? +m.ldy : pos === 't' ? -11 : pos === 'b' ? 17 : 4.5, anc = moved ? 'middle' : pos === 'r' ? 'start' : pos === 'l' ? 'end' : 'middle';
+      if (moved && Math.hypot(dx, dy) > 22) s += `<line x1="${x}" y1="${y}" x2="${(x + dx).toFixed(1)}" y2="${(y + dy - 4).toFixed(1)}" stroke="${VIZ.ink2}" stroke-width=".8"/>`; // a leader line to a label dragged away
+      s += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anc}" font-size="${m.sym === 'star' ? 13.5 : 12.5}" font-weight="${m.sym === 'star' ? 700 : 400}" fill="${VIZ.ink}" paint-order="stroke" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" data-lab="${esc(m.id)}" class="mp-lab">${esc(m.label)}</text>`; }
+  });
+  (spec.texts || []).forEach(t => { // free labels (3.0): a sea, a region, a front line, a note
+    const q = proj([+t.lon, +t.lat]); if (!q || !(t.text || '').trim()) return; const st = Object.hasOwn(MAP_TEXT, t.style) ? MAP_TEXT[t.style] : MAP_TEXT.place, lines = String(t.text).slice(0, 120).split('\n').slice(0, 3);
+    s += `<text x="${q[0].toFixed(1)}" y="${q[1].toFixed(1)}" text-anchor="middle" font-size="${st.size}" font-weight="${st.weight}" font-style="${st.italic ? 'italic' : 'normal'}" letter-spacing="${st.track}" fill="${st.fill}" paint-order="stroke" stroke="${st.halo}" stroke-width="3" stroke-linejoin="round" data-item="${esc(t.id)}">${lines.map((l, i) => `<tspan x="${q[0].toFixed(1)}" dy="${i ? st.size * 1.2 : 0}">${esc(st.upper ? l.toUpperCase() : l)}</tspan>`).join('')}</text>`;
   });
   s += '</g>';
+  if (spec.north) s += `<g transform="translate(26 ${spec.locator !== false && spec.view.scale >= 700 ? 30 : 30})" aria-label="North"><path d="M0 -16 L7 6 L0 2 L-7 6 Z" fill="#1d2733"/><text x="0" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#1d2733">N</text></g>`;
   const leg = spec.keys.filter(k => used.has(k.id) && k.label.trim());
   if (leg.length) {
     const lh = 20, bw = Math.min(330, 34 + Math.max(...leg.map(k => k.label.length)) * 7.2), bh = 12 + leg.length * lh;
@@ -9486,12 +10856,12 @@ function openMap(spec) {
   MP = spec || blankMap(); MP.keys = MP.keys && MP.keys.length ? MP.keys : MAP_KEYS(); mpOld = spec ? JSON.parse(JSON.stringify(spec)) : null;
   mpMode = 'pan'; mpDraft = null; mpSel = null;
   $('#mpPreset').innerHTML = '<option value="">Jump to a region…</option>' + Object.entries(MAP_PRESETS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('');
-  $('#mpCaption').value = MP.caption || ''; $('#mpSource').value = MP.source || ''; $('#mpLabels').checked = !!MP.countryLabels; $('#mpGrat').checked = !!MP.graticule; MP.regions = MP.regions || {}; $('#mpProv').checked = !!MP.provinces; $('#mpRivers').checked = !!MP.rivers; $('#mpRiverNames').checked = !!MP.riverNames; $('#mpScale').checked = MP.scaleBar !== false; $('#mpLocator').checked = MP.locator !== false;
+  $('#mpCaption').value = MP.caption || ''; $('#mpSource').value = MP.source || ''; $('#mpLabels').checked = !!MP.countryLabels; $('#mpGrat').checked = !!MP.graticule; MP.regions = MP.regions || {}; $('#mpProv').checked = !!MP.provinces; $('#mpRivers').checked = !!MP.rivers; $('#mpRiverNames').checked = !!MP.riverNames; $('#mpScale').checked = MP.scaleBar !== false; $('#mpLocator').checked = MP.locator !== false; $('#mpNorth').checked = !!MP.north;
   $('#mpOk').textContent = specTarget ? 'Update map' : 'Insert map';
   $('#mpDlg').showModal(); mpRender(); mpPanel(); mpTools();
 }
 let mpOld = null;
-function mpTools() { $$('#mpTools [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mpMode)); $('#mpHint').textContent = { pan: 'Drag to move the map; scroll or use + / − to zoom. Click a marker, route or area to edit it.', shade: MP.provinces ? 'Click a province or region to shade it (countries outside province coverage shade whole). Click again to clear.' : 'Click countries to shade them with the chosen key. Click again to clear.', marker: 'Click the map to place a marker, or search for a place above.', route: 'Click points along the route; double-click (or Finish) to end it. Esc cancels.', area: 'Click around the area; double-click (or Finish) to close it. Esc cancels.' }[mpMode]; $('#mpFinish').classList.toggle('hidden', !mpDraft); $('#mpKeys').innerHTML = MP.keys.map(k => `<button class="mp-key ${k.id === mpKey ? 'on' : ''}" data-k="${k.id}" title="${esc(k.label || 'Key')}"><i style="background:${k.hatch ? `repeating-linear-gradient(45deg,${k.color} 0 2px,${tint(k.color, .82)} 2px 5px)` : tint(k.color, .45)};border-color:${k.color}"></i>${esc(k.label || { a: 'Blue', b: 'Orange', c: 'Green', n: 'Gray', h: 'Hatched' }[k.id] || 'Key')}</button>`).join(''); }
+function mpTools() { $$('#mpTools [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mpMode)); $('#mpHint').textContent = { pan: 'Drag to move the map; scroll or use + / − to zoom. Click a marker, route or area to edit it.', shade: MP.provinces ? 'Click a province or region to shade it (countries outside province coverage shade whole). Click again to clear.' : 'Click countries to shade them with the chosen key. Click again to clear.', marker: 'Click the map to place a marker, or search for a place above.', route: 'Click points along the route; double-click (or Finish) to end it. Esc cancels.', area: 'Click around the area; double-click (or Finish) to close it. Esc cancels.', text: 'Click where the text goes: a sea, a region, a front line. Drag it afterward in Move; choose its look in the list.' }[mpMode]; $('#mpFinish').classList.toggle('hidden', !mpDraft); $('#mpKeys').innerHTML = MP.keys.map(k => `<button class="mp-key ${k.id === mpKey ? 'on' : ''}" data-k="${k.id}" title="${esc(k.label || 'Key')}"><i style="background:${k.hatch ? `repeating-linear-gradient(45deg,${k.color} 0 2px,${tint(k.color, .82)} 2px 5px)` : tint(k.color, .45)};border-color:${k.color}"></i>${esc(k.label || { a: 'Blue', b: 'Orange', c: 'Green', n: 'Gray', h: 'Hatched' }[k.id] || 'Key')}</button>`).join(''); }
 function mpRender() {
   const st = $('#mpStage'); const draft = mpDraft && mpDraft.pts.length ? Object.assign({}, MP, mpDraft.kind === 'route' ? { routes: [...MP.routes, { id: '_d', pts: mpDraft.pts, key: mpKey, arrow: false }] } : { areas: [...MP.areas, { id: '_d', pts: mpDraft.pts, key: mpKey }] }) : MP;
   const r = mapSVG(draft); st.innerHTML = r.svg; mpProj = r.proj;
@@ -9506,23 +10876,27 @@ $('#mpStage').addEventListener('pointerdown', e => {
   if (!MP || e.button !== 0) return; const pt = mpPt(e), ll = mpProj.invert(pt);
   const item = e.target.closest('[data-item]')?.dataset.item;
   if (mpMode === 'pan') {
-    if (item && item !== '_d') { mpSel = item; mpPanel(); mpRender(); const m = MP.markers.find(x => x.id === item); if (m) { mpDrag = { kind: 'marker', m }; $('#mpStage').setPointerCapture(e.pointerId); } return; }
+    const lab = e.target.closest('[data-lab]')?.dataset.lab, lm = lab && MP.markers.find(x => x.id === lab);
+    if (lm) { mpSel = lm.id; mpPanel(); const q = mpProj([lm.lon, lm.lat]); mpDrag = { kind: 'label', m: lm, q }; $('#mpStage').setPointerCapture(e.pointerId); return; } // drag a marker's label anywhere (3.0)
+    if (item && item !== '_d') { mpSel = item; mpPanel(); mpRender(); const m = MP.markers.find(x => x.id === item) || (MP.texts || []).find(x => x.id === item); if (m) { mpDrag = { kind: 'marker', m }; $('#mpStage').setPointerCapture(e.pointerId); } return; }
     mpDrag = { kind: 'pan', x: e.clientX, y: e.clientY, start: pt, c0: MP.view.center.slice() }; $('#mpStage').setPointerCapture(e.pointerId); return;
   }
   if (!ll || isNaN(ll[0])) return;
   if (mpMode === 'shade' && MP.provinces) { const G = geo2(), pf = G.prov.features.find(f => d3.geoContains(f, ll)); if (pf) { const k = pf.properties.c + '|' + pf.properties.n; MP.regions = MP.regions || {}; if (MP.regions[k] === mpKey) delete MP.regions[k]; else MP.regions[k] = mpKey; mpRender(); mpPanel(); return; } }
   if (mpMode === 'shade') { const f = mpCountryAt(ll); if (!f) return; const n = f.properties.name; if (MP.countries[n] === mpKey) delete MP.countries[n]; else MP.countries[n] = mpKey; mpRender(); mpPanel(); return; }
+  if (mpMode === 'text') { ask('Text on the map', 'A sea, a region, a front line, a note. A new line starts a second line.', 'Add text', '').then(t => { if (!t || !t.trim()) return; const x = { id: uid('t'), lon: +ll[0].toFixed(3), lat: +ll[1].toFixed(3), text: t.trim().slice(0, 120), style: 'place' }; (MP.texts = MP.texts || []).push(x); mpSel = x.id; mpRender(); mpPanel(); }); return; }
   if (mpMode === 'marker') { ask('Marker label', 'Name for this point (leave blank for none).', 'Add marker', '').then(t => { if (t === null) return; const m = { id: uid('m'), lon: +ll[0].toFixed(3), lat: +ll[1].toFixed(3), label: t.trim(), sym: 'dot', key: '', pos: 'r' }; MP.markers.push(m); mpSel = m.id; mpRender(); mpPanel(); $('#mpDlg').open || $('#mpDlg').showModal(); }); return; }
   if (mpMode === 'route' || mpMode === 'area') { if (!mpDraft) mpDraft = { kind: mpMode, pts: [] }; mpDraft.pts.push([+ll[0].toFixed(3), +ll[1].toFixed(3)]); mpRender(); mpTools(); }
 });
 $('#mpStage').addEventListener('pointermove', e => {
   if (!mpDrag) return;
   if (mpDrag.kind === 'marker') { const ll = mpProj.invert(mpPt(e)); if (ll) { mpDrag.m.lon = +ll[0].toFixed(3); mpDrag.m.lat = +ll[1].toFixed(3); mpDrag.moved = true; mpRenderSoon(); } return; }
+  if (mpDrag.kind === 'label') { const pt = mpPt(e); if (mpDrag.q) { mpDrag.m.ldx = Math.round(pt[0] - mpDrag.q[0]); mpDrag.m.ldy = Math.round(pt[1] - mpDrag.q[1] + 4); mpRenderSoon(); } return; }
   const svg = $('#mpStage svg'), r = svg.getBoundingClientRect(); svg.style.transform = `translate(${e.clientX - mpDrag.x}px,${e.clientY - mpDrag.y}px)`; mpDrag.dx = (e.clientX - mpDrag.x) * MP.w / r.width; mpDrag.dy = (e.clientY - mpDrag.y) * MP.h / r.height;
 });
 $('#mpStage').addEventListener('pointerup', () => {
   if (!mpDrag) return; const d = mpDrag; mpDrag = null;
-  if (d.kind === 'marker') { mpRender(); mpPanel(); return; }
+  if (d.kind === 'marker' || d.kind === 'label') { mpRender(); mpPanel(); return; }
   if (d.dx || d.dy) { const ll = mpProj.invert([MP.w / 2 - d.dx, MP.h / 2 - d.dy]); if (ll && !isNaN(ll[0])) MP.view.center = [+ll[0].toFixed(3), +Math.max(-85, Math.min(85, ll[1])).toFixed(3)]; }
   mpRender();
 });
@@ -9551,7 +10925,7 @@ function mpFitAll() {
   let s = p.scale(); if (feats.length === 1 && feats[0].geometry.type === 'Point') s = 2600;
   MP.view = { center: [+c[0].toFixed(3), +c[1].toFixed(3)], scale: Math.round(Math.max(130, Math.min(30000, s))) }; mpRender();
 }
-['#mpLabels', '#mpGrat', '#mpProv', '#mpRivers', '#mpRiverNames', '#mpScale', '#mpLocator'].forEach(s => $(s).addEventListener('change', () => { MP.countryLabels = $('#mpLabels').checked; MP.graticule = $('#mpGrat').checked; MP.provinces = $('#mpProv').checked; MP.rivers = $('#mpRivers').checked; MP.riverNames = $('#mpRiverNames').checked; MP.scaleBar = $('#mpScale').checked; MP.locator = $('#mpLocator').checked; if (MP.provinces || MP.rivers) { try { geo2(); } catch (e) { toast('Map layers couldn’t load: ' + e.message); } } mpRender(); mpTools(); }));
+['#mpLabels', '#mpGrat', '#mpProv', '#mpRivers', '#mpRiverNames', '#mpScale', '#mpLocator', '#mpNorth'].forEach(s => $(s).addEventListener('change', () => { MP.north = $('#mpNorth').checked; MP.countryLabels = $('#mpLabels').checked; MP.graticule = $('#mpGrat').checked; MP.provinces = $('#mpProv').checked; MP.rivers = $('#mpRivers').checked; MP.riverNames = $('#mpRiverNames').checked; MP.scaleBar = $('#mpScale').checked; MP.locator = $('#mpLocator').checked; if (MP.provinces || MP.rivers) { try { geo2(); } catch (e) { toast('Map layers couldn’t load: ' + e.message); } } mpRender(); mpTools(); }));
 /* place search */
 $('#mpSearch').addEventListener('input', debounce(() => {
   const q = $('#mpSearch').value.trim().toLowerCase(); const box = $('#mpResults');
@@ -9580,20 +10954,21 @@ function mpPanel() {
   $('#mpLegend').innerHTML = MP.keys.map(k => `<div class="mp-lk"><i style="background:${k.hatch ? `repeating-linear-gradient(45deg,${k.color} 0 2px,${tint(k.color, .82)} 2px 5px)` : tint(k.color, .45)};border-color:${k.color}"></i><input data-key="${k.id}" value="${esc(k.label)}" placeholder="${k.hatch ? 'e.g. Occupied since 2022' : 'Legend label, e.g. NATO members'}"></div>`).join('');
   $('#mpItems').innerHTML = (shaded.length ? `<div class="mp-grp">Shaded countries</div>` + shaded.map(([n, k]) => `<div class="mp-it"><span>${esc(n)}</span><select data-cty="${esc(n)}">${keyOpts(k)}</select><button class="ghost small" data-delc="${esc(n)}" title="Clear">✕</button></div>`).join('') : '') +
     (regs.length ? `<div class="mp-grp">Shaded regions</div>` + regs.map(([n, k]) => `<div class="mp-it"><span>${esc(n.split('|')[1])} <span class="muted small">${esc(n.split('|')[0])}</span></span><select data-reg="${esc(n)}">${keyOpts(k)}</select><button class="ghost small" data-delr="${esc(n)}" title="Clear">✕</button></div>`).join('') : '') +
-    (MP.markers.length ? `<div class="mp-grp">Markers</div>` + MP.markers.map(m => `<div class="mp-it ${m.id === mpSel ? 'sel' : ''}" data-id="${m.id}"><input data-f="label" value="${esc(m.label)}" placeholder="Label"><select data-f="sym">${['dot', 'star', 'square', 'triangle', 'cross'].map(s => `<option ${s === m.sym ? 'selected' : ''}>${s}</option>`).join('')}</select><select data-f="key">${keyOpts(m.key, true)}</select><select data-f="pos" title="Label position">${[['r', 'Right'], ['l', 'Left'], ['t', 'Above'], ['b', 'Below']].map(([v, l]) => `<option value="${v}" ${v === (m.pos || 'r') ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="ghost small" data-save="${m.id}" title="Save as one of your places">☆</button><button class="ghost small" data-del="${m.id}" title="Delete">✕</button></div>`).join('') : '') +
-    (MP.routes.length ? `<div class="mp-grp">Routes and arrows</div>` + MP.routes.map(r => `<div class="mp-it ${r.id === mpSel ? 'sel' : ''}" data-id="${r.id}"><input data-f="label" value="${esc(r.label)}" placeholder="Label (optional)"><select data-f="key">${keyOpts(r.key)}</select><label class="mp-chk"><input type="checkbox" data-f="arrow" ${r.arrow !== false ? 'checked' : ''}> arrow</label><label class="mp-chk"><input type="checkbox" data-f="dash" ${r.dash ? 'checked' : ''}> dashed</label><button class="ghost small" data-del="${r.id}" title="Delete">✕</button></div>`).join('') : '') +
-    (MP.areas.length ? `<div class="mp-grp">Areas</div>` + MP.areas.map(a => `<div class="mp-it ${a.id === mpSel ? 'sel' : ''}" data-id="${a.id}"><span>${a.pts.length} points</span><select data-f="key">${keyOpts(a.key)}</select><button class="ghost small" data-del="${a.id}" title="Delete">✕</button></div>`).join('') : '') ||
+    (MP.markers.length ? `<div class="mp-grp">Markers</div>` + MP.markers.map(m => `<div class="mp-it ${m.id === mpSel ? 'sel' : ''}" data-id="${esc(m.id)}"><input data-f="label" value="${esc(m.label)}" placeholder="Label"><select data-f="sym">${['dot', 'star', 'square', 'triangle', 'cross'].map(s => `<option ${s === m.sym ? 'selected' : ''}>${s}</option>`).join('')}</select><select data-f="key">${keyOpts(m.key, true)}</select><select data-f="pos" title="Label position">${[['r', 'Right'], ['l', 'Left'], ['t', 'Above'], ['b', 'Below']].map(([v, l]) => `<option value="${v}" ${v === (m.pos || 'r') ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="ghost small" data-save="${m.id}" title="Save as one of your places">☆</button><button class="ghost small" data-del="${esc(m.id)}" title="Delete">✕</button></div>`).join('') : '') +
+    ((MP.texts || []).length ? `<div class="mp-grp">Text</div>` + MP.texts.map(t => `<div class="mp-it ${t.id === mpSel ? 'sel' : ''}" data-id="${esc(t.id)}"><input data-f="text" value="${esc(t.text)}" placeholder="Text"><select data-f="style">${Object.entries(MAP_TEXT).map(([k, v]) => `<option value="${k}" ${k === (t.style || 'place') ? 'selected' : ''}>${v.label}</option>`).join('')}</select><button class="ghost small" data-del="${esc(t.id)}" aria-label="Remove">×</button></div>`).join('') : '') +
+    (MP.routes.length ? `<div class="mp-grp">Routes and arrows</div>` + MP.routes.map(r => `<div class="mp-it ${r.id === mpSel ? 'sel' : ''}" data-id="${esc(r.id)}"><input data-f="label" value="${esc(r.label)}" placeholder="Label (optional)"><select data-f="key">${keyOpts(r.key)}</select><label class="mp-chk"><input type="checkbox" data-f="arrow" ${r.arrow !== false ? 'checked' : ''}> arrow</label><label class="mp-chk"><input type="checkbox" data-f="dash" ${r.dash ? 'checked' : ''}> dashed</label><button class="ghost small" data-del="${esc(r.id)}" title="Delete">✕</button></div>`).join('') : '') +
+    (MP.areas.length ? `<div class="mp-grp">Areas</div>` + MP.areas.map(a => `<div class="mp-it ${a.id === mpSel ? 'sel' : ''}" data-id="${esc(a.id)}"><span>${a.pts.length} points</span><select data-f="key">${keyOpts(a.key)}</select><button class="ghost small" data-del="${esc(a.id)}" title="Delete">✕</button></div>`).join('') : '') ||
     '<div class="mp-none">Nothing on the map yet. Pick a tool above.</div>';
 }
-function mpDelete(id) { MP.markers = MP.markers.filter(x => x.id !== id); MP.routes = MP.routes.filter(x => x.id !== id); MP.areas = MP.areas.filter(x => x.id !== id); if (mpSel === id) mpSel = null; mpRender(); mpPanel(); }
+function mpDelete(id) { MP.texts = (MP.texts || []).filter(x => x.id !== id); MP.markers = MP.markers.filter(x => x.id !== id); MP.routes = MP.routes.filter(x => x.id !== id); MP.areas = MP.areas.filter(x => x.id !== id); if (mpSel === id) mpSel = null; mpRender(); mpPanel(); }
 $('#mpSide').addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.key) { const k = MP.keys.find(x => x.id === t.dataset.key); k.label = t.value; mpRenderSoon(); mpTools(); return; }
   const row = t.closest('[data-id]'); if (!row || !t.dataset.f) return;
-  const it = [...MP.markers, ...MP.routes, ...MP.areas].find(x => x.id === row.dataset.id); if (!it) return;
-  it[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; mpRenderSoon();
+  const it = [...MP.markers, ...MP.routes, ...MP.areas, ...(MP.texts || [])].find(x => x.id === row.dataset.id); if (!it) return;
+  it[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.f === 'pos') { delete it.ldx; delete it.ldy; } mpRenderSoon(); // choosing a side puts a dragged label back
 });
-$('#mpSide').addEventListener('change', e => { const t = e.target; if (t.dataset.cty) { MP.countries[t.dataset.cty] = t.value; mpRender(); } if (t.dataset.reg) { MP.regions[t.dataset.reg] = t.value; mpRender(); } });
+$('#mpSide').addEventListener('change', e => { const t = e.target; if (t.dataset.f === 'style') { const it = (MP.texts || []).find(x => x.id === t.closest('[data-id]').dataset.id); if (it) { it.style = Object.hasOwn(MAP_TEXT, t.value) ? t.value : 'place'; mpRender(); } return; } if (t.dataset.cty) { MP.countries[t.dataset.cty] = t.value; mpRender(); } if (t.dataset.reg) { MP.regions[t.dataset.reg] = t.value; mpRender(); } });
 $('#mpSide').addEventListener('click', e => {
   const d = e.target.closest('[data-del]'); if (d) { mpDelete(d.dataset.del); return; }
   const c = e.target.closest('[data-delc]'); if (c) { delete MP.countries[c.dataset.delc]; mpRender(); mpPanel(); return; }
@@ -9613,9 +10988,12 @@ $('#mpOk').addEventListener('click', async () => {
 function dateRangeKeys(s) {
   s = String(s || '').trim(); if (!s) return null;
   const parts = s.split(/\s*(?:–|—|\bto\b|(?<=\d)\s*-\s*(?=[A-Za-z]*\s*\d))\s*/);
-  const a = dateKey(parts[0]); if (a === null) return null;
+  let a = dateKey(parts[0]); if (a === null) return null;
+  // 3.0: "431–404 BCE" means both ends are BCE; an era marker on either end counts for both unless that end has its own
+  const BC = /\b(BCE?|B\.C\.)/i, AD = /\b(CE|AD|A\.D\.)\b/i;
+  if (parts[1] && a > 0 && BC.test(parts[1]) && !BC.test(parts[0]) && !AD.test(parts[0])) a = -a;
   let b = parts[1] ? dateKey(/\d{3,4}/.test(parts[1]) ? parts[1] : parts[1] + ' ' + Math.trunc(Math.abs(a) / 10000)) : null;
-  if (b !== null && /\b(BCE?|B\.C\.)\b/i.test(s) && b > 0) b = -b;
+  if (b !== null && BC.test(s) && b > 0 && !AD.test(parts[1] || '')) b = -b;
   return [a, b !== null && b > a ? b : null];
 }
 const keyYear = k => { const y = Math.trunc(k / 10000), m = Math.trunc(Math.abs(k) % 10000 / 100), d = Math.abs(k) % 100; return y + (m ? (m - 1) / 12 : 0) + (d ? (d - 1) / 372 : 0); };
@@ -9623,8 +11001,11 @@ function yearLabel(y) { const yy = Math.floor(y); return yy < 0 ? -yy + ' BCE' :
 function timelineSVG(spec) {
   const ev = spec.events.filter(e => e.on !== false).map(e => { const r = dateRangeKeys(e.date); return r ? Object.assign({}, e, { a: keyYear(r[0]), b: r[1] !== null ? keyYear(r[1]) : null }) : null; }).filter(Boolean).sort((x, y) => x.a - y.a);
   const w = spec.w || 960, pad = 50;
+  // 3.0: groups (each its own color, with a key) and eras shaded behind the events
+  const lanes = [...new Set(ev.map(e => String(e.lane || '').trim()).filter(Boolean))].slice(0, 8), laneCol = e => { const i = lanes.indexOf(String(e.lane || '').trim()); return i < 0 ? (lanes.length ? '#8a8f98' : SERIES[0]) : SERIES[i % SERIES.length]; };
+  const eras = (Array.isArray(spec.eras) ? spec.eras : []).filter(x => x && x.on !== false).map(x => { const r = dateRangeKeys(String(x.date || '')); return r ? { label: String(x.label || ''), a: keyYear(r[0]), b: r[1] !== null ? keyYear(r[1]) : keyYear(r[0]) } : null; }).filter(Boolean).slice(0, 12);
   if (!ev.length) return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="120"><text x="20" y="60" font-family="Arial" font-size="14">No dated events selected.</text></svg>`, w, h: 120 };
-  let lo = Math.min(...ev.map(e => e.a)), hi = Math.max(...ev.map(e => e.b ?? e.a)); if (hi - lo < 0.08) { lo -= .05; hi += .05; }
+  let lo = Math.min(...ev.map(e => e.a), ...eras.map(x => x.a)), hi = Math.max(...ev.map(e => e.b ?? e.a), ...eras.map(x => x.b)); if (hi - lo < 0.08) { lo -= .05; hi += .05; }
   const span = hi - lo; lo -= span * .03; hi += span * .03;
   const X = y => pad + (y - lo) / (hi - lo) * (w - 2 * pad);
   // stagger labels into levels above and below the axis so none overlap
@@ -9636,19 +11017,24 @@ function timelineSVG(spec) {
     return { e, lines, x, flip, L: Math.min(L, 7), side: L % 2 ? 1 : -1 };
   });
   const lvAbove = Math.max(0, ...place.filter(p => p.side < 0).map(p => Math.floor(p.L / 2) + 1)), lvBelow = Math.max(0, ...place.filter(p => p.side > 0).map(p => Math.floor(p.L / 2) + 1));
-  const step = 66, axisY = 24 + lvAbove * step, h = axisY + 34 + lvBelow * step + 10;
+  const step = 66, eraTop = eras.length ? 31 : 0, axisY = 24 + eraTop + lvAbove * step, legH = lanes.length > 1 ? 30 : 0, h = axisY + 34 + lvBelow * step + 10 + legH;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="${VIZ.mapFont}"><rect width="${w}" height="${h}" fill="#fff"/>`;
+  let eraEnd = [-1e9, -1e9]; // 3.0: right edge of the last label in each of two rows, so era names don't print over each other
+  eras.slice().sort((p, q) => p.a - q.a).forEach((x, i) => { const xa = X(x.a), xb = Math.max(xa + 3, X(x.b)), lab = x.label.slice(0, 40), half = lab.length * 3.4 + 4, cx = Math.min(w - half - 2, Math.max(half + 2, (xa + xb) / 2)), row = cx - half > eraEnd[0] ? 0 : cx - half > eraEnd[1] ? 1 : 0; eraEnd[row] = cx + half;
+    s += `<rect x="${xa.toFixed(1)}" y="4" width="${(xb - xa).toFixed(1)}" height="${h - 8 - legH}" fill="${i % 2 ? '#eef1f4' : '#f3f1ea'}"/><text x="${cx.toFixed(1)}" y="${16 + row * 13}" text-anchor="middle" font-size="11" font-weight="600" letter-spacing=".3" fill="#6b6a60">${esc(lab)}</text>`; });
+  if (legH) s += `<g transform="translate(${pad} ${h - 20})">${lanes.map((l, i) => { const x = lanes.slice(0, i).reduce((n, q) => n + 34 + q.length * 6.6, 0); return `<circle cx="${x + 6}" cy="0" r="5" fill="${SERIES[i % SERIES.length]}"/><text x="${x + 16}" y="4" font-size="12" fill="${VIZ.ink}">${esc(l.slice(0, 30))}</text>`; }).join('')}</g>`;
   const cand = [1 / 12, 1 / 4, 1 / 2, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]; const tstep = cand.find(c => (hi - lo) / c <= 10) || 1000;
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   s += `<line x1="${pad - 10}" x2="${w - pad + 10}" y1="${axisY}" y2="${axisY}" stroke="#9aa1a8" stroke-width="1.5"/>`;
   for (let t = Math.ceil(lo / tstep - 1e-9) * tstep; t <= hi + 1e-9; t += tstep) { const x = X(t); const sub = tstep < 1 ? Math.round((t - Math.floor(t)) * 12) % 12 : 0; const lab = tstep < 1 ? (sub ? MON[sub] : yearLabel(Math.round(t))) : yearLabel(t); s += `<line x1="${x}" x2="${x}" y1="${axisY - 4}" y2="${axisY + 4}" stroke="#9aa1a8"/><text x="${x}" y="${axisY + 18}" text-anchor="middle" font-size="11" fill="#6f7a84" font-weight="${sub ? 400 : 700}">${lab}</text>`; }
   place.forEach(p => {
     const lv = Math.floor(p.L / 2) + 1, x = p.x, anc = p.flip ? 'end' : 'start', tx = p.flip ? x - 5 : x + 5;
-    if (p.e.b !== null) { const x2 = X(p.e.b); s += `<rect x="${x}" y="${axisY - 4}" width="${Math.max(3, x2 - x)}" height="8" rx="4" fill="${SERIES[0]}" fill-opacity=".55"/>`; }
+    const col = laneCol(p.e);
+    if (p.e.b !== null) { const x2 = X(p.e.b); s += `<rect x="${x}" y="${axisY - 4}" width="${Math.max(3, x2 - x)}" height="8" rx="4" fill="${col}" fill-opacity=".55"/>`; }
     let top; // y of the date line
     if (p.side < 0) { const bottom = axisY - 14 - (lv - 1) * step; top = bottom - p.lines.length * 15; s += `<line x1="${x}" x2="${x}" y1="${axisY}" y2="${bottom}" stroke="#b7bdc3"/>`; }
     else { top = axisY + 40 + (lv - 1) * step; s += `<line x1="${x}" x2="${x}" y1="${axisY}" y2="${top - 12}" stroke="#b7bdc3"/>`; }
-    s += `<circle cx="${x}" cy="${axisY}" r="5" fill="${SERIES[0]}" stroke="#fff" stroke-width="2"/>`;
+    s += `<circle cx="${x}" cy="${axisY}" r="5" fill="${col}" stroke="#fff" stroke-width="2"/>`;
     s += `<text x="${tx}" y="${top}" text-anchor="${anc}" font-size="11" font-weight="700" fill="#52514e">${esc(p.e.date || '')}</text>`;
     p.lines.forEach((l, i) => { s += `<text x="${tx}" y="${top + 15 + i * 15}" text-anchor="${anc}" font-size="13" fill="${VIZ.ink}">${esc(l)}</text>`; });
   });
@@ -9660,17 +11046,24 @@ function openTimelineFig(spec) {
   if (!spec) {
     const src = boardOn && BG() === 'timeline' ? boardNotes() : P.notes;
     const ev = src.filter(n => dateKey(n.date) !== null).map(n => ({ id: n.id, date: n.date, label: n.title || firstLine(n.body), on: true })).sort((a, b) => dateKey(a.date) - dateKey(b.date));
-    if (!ev.length) { toast('No dated notes yet. Give notes an event date (when it happened) first; they then appear on the board’s Timeline view.'); return; }
-    spec = { type: 'timeline', w: 960, events: ev, caption: '', source: '' };
+    spec = { type: 'timeline', w: 960, events: ev.length ? ev : [{ id: uid('te'), date: '', label: '', on: true, own: true }], eras: [], caption: '', source: '' }; // 3.0: with no dated notes, start one by hand
   }
   tfSpec = spec;
   $('#tfCaption').value = spec.caption || ''; $('#tfSource').value = spec.source || '';
-  $('#tfList').innerHTML = spec.events.map((e, i) => `<div class="tf-ev"><input type="checkbox" data-i="${i}" data-f="on" ${e.on !== false ? 'checked' : ''}><input data-i="${i}" data-f="date" value="${esc(e.date)}" class="tf-date"><input data-i="${i}" data-f="label" value="${esc(e.label)}"></div>`).join('');
+  spec.eras = Array.isArray(spec.eras) ? spec.eras : [];
+  $('#tfList').innerHTML = spec.events.map((e, i) => `<div class="tf-ev"><input type="checkbox" data-i="${i}" data-f="on" ${e.on !== false ? 'checked' : ''} aria-label="Show this event"><input data-i="${i}" data-f="date" value="${esc(e.date || '')}" class="tf-date" placeholder="Date" aria-label="Date"><input data-i="${i}" data-f="label" value="${esc(e.label || '')}" placeholder="What happened" aria-label="What happened"><input data-i="${i}" data-f="lane" value="${esc(e.lane || '')}" class="tf-lane" placeholder="Group" list="tfLanes" aria-label="Group, for its color"><button class="ghost small" data-tfdel="${i}" aria-label="Remove this event" title="Remove">×</button></div>`).join('')
+    + `<datalist id="tfLanes">${[...new Set(spec.events.map(e => e.lane).filter(Boolean))].map(l => `<option value="${esc(l)}">`).join('')}</datalist>`;
+  $('#tfEras').innerHTML = spec.eras.map((x, i) => `<div class="tf-ev"><input data-e="${i}" data-f="date" value="${esc(x.date || '')}" class="tf-date" placeholder="431–404 BCE" aria-label="Era dates"><input data-e="${i}" data-f="label" value="${esc(x.label || '')}" placeholder="Name of the era" aria-label="Era name"><button class="ghost small" data-tfera="${i}" aria-label="Remove this era" title="Remove">×</button></div>`).join('') || '<p class="small muted" style="margin:2px 0">None. An era is a shaded span behind the events: a war, a reign, a term in office.</p>';
   $('#tfOk').textContent = specTarget ? 'Update timeline' : 'Insert timeline';
   $('#tfDlg').showModal(); tfPreview();
 }
 const tfPreview = debounce(() => { const r = timelineSVG(tfSpec); $('#tfStage').innerHTML = r.svg; const svg = $('#tfStage svg'); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; }, 120);
-$('#tfList').addEventListener('input', e => { const t = e.target, ev = tfSpec.events[+t.dataset.i]; if (!ev) return; ev[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; tfPreview(); });
+$('#tfList').addEventListener('input', e => { const t = e.target, ev = tfSpec.events[+t.dataset.i]; if (!ev) return; ev[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value.slice(0, 300); tfPreview(); });
+$('#tfList').addEventListener('click', e => { const b = e.target.closest('[data-tfdel]'); if (!b) return; tfSpec.events.splice(+b.dataset.tfdel, 1); openTimelineFig(tfSpec); });
+$('#tfEras').addEventListener('input', e => { const t = e.target, x = tfSpec.eras[+t.dataset.e]; if (!x) return; x[t.dataset.f] = t.value.slice(0, 120); tfPreview(); });
+$('#tfEras').addEventListener('click', e => { const b = e.target.closest('[data-tfera]'); if (!b) return; tfSpec.eras.splice(+b.dataset.tfera, 1); openTimelineFig(tfSpec); });
+$('#tfAddEv').addEventListener('click', () => { tfSpec.events.push({ id: uid('te'), date: '', label: '', on: true, own: true }); openTimelineFig(tfSpec); const r = $$('#tfList .tf-date'); if (r.length) r[r.length - 1].focus(); });
+$('#tfAddEra').addEventListener('click', () => { tfSpec.eras.push({ date: '', label: '' }); openTimelineFig(tfSpec); const r = $$('#tfEras .tf-date'); if (r.length) r[r.length - 1].focus(); });
 $('#tfAll').addEventListener('click', () => { const on = !tfSpec.events.every(e => e.on !== false); tfSpec.events.forEach(e => e.on = on); openTimelineFig(tfSpec); });
 $('#tfCancel').addEventListener('click', () => { $('#tfDlg').close(); specTarget = null; });
 $('#bdTlFig').addEventListener('click', () => { specTarget = null; openTimelineFig(); });
@@ -9913,7 +11306,7 @@ $('#acroList').addEventListener('click', e => {
 function openAcronyms() {
   acroIssues();
   const used = acroScan();
-  $('#acRows').innerHTML = acroList().slice().sort((a, b) => a.short.localeCompare(b.short)).map(a => `<div class="ac-row" data-id="${a.id}"><input data-f="short" value="${esc(a.short)}" class="ac-s"><input data-f="long" value="${esc(a.long)}"><span class="small muted">${used[a.short] ? (used[a.short].uses.length + used[a.short].defs.length) + '× here' : ''}</span><button class="ghost small" data-del="${a.id}" title="Remove">✕</button></div>`).join('') || '<div class="small muted">None yet. Acronyms you spell out in the text, like “Islamic Revolutionary Guard Corps (IRGC)”, are added here automatically.</div>';
+  $('#acRows').innerHTML = acroList().slice().sort((a, b) => a.short.localeCompare(b.short)).map(a => `<div class="ac-row" data-id="${esc(a.id)}"><input data-f="short" value="${esc(a.short)}" class="ac-s"><input data-f="long" value="${esc(a.long)}"><span class="small muted">${used[a.short] ? (used[a.short].uses.length + used[a.short].defs.length) + '× here' : ''}</span><button class="ghost small" data-del="${esc(a.id)}" title="Remove">✕</button></div>`).join('') || '<div class="small muted">None yet. Acronyms you spell out in the text, like “Islamic Revolutionary Guard Corps (IRGC)”, are added here automatically.</div>';
   $('#acIgnore').value = (P.acroIgnore || []).join(', ');
   $('#acDlg').showModal();
 }
@@ -10098,9 +11491,9 @@ async function ghStoreToken(tok = ghToken()) {
     } else { localStorage.setItem(GH_TOKEN_KEY, tok); if (P) localStorage.removeItem(ghSealKey()); }
   } catch (e) { console.warn('GitHub token', e); }
 }
-async function ghUnsealToken() {
+async function ghUnsealToken(older) {
   if (!LOCK || !P) return; let raw = null; try { raw = localStorage.getItem(ghSealKey()); } catch (e) {} if (!raw) return;
-  try { const x = JSON.parse(raw); ghTokenMem = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(x.iv) }, LOCK.key, b64ToBytes(x.data))); } catch (e) {}
+  for (const k of [LOCK.key, older].filter(Boolean)) { try { const x = JSON.parse(raw); ghTokenMem = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(x.iv) }, k, b64ToBytes(x.data))); return; } catch (e) {} }
 }
 function ghPath() { const c = ghCfg(); return c.paths[P.id] || `${(c.folder || 'anabasis').replace(/^\/+|\/+$/g, '')}/${fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}.json`; }
 function ghErr(status, body) {
@@ -10113,7 +11506,7 @@ function ghErr(status, body) {
 }
 async function gh(path, opt = {}) {
   const tok = ghToken(); if (!tok) throw new Error('Add a GitHub token first.');
-  const r = await netFetch('https://api.github.com' + path, { method: opt.method || 'GET', headers: Object.assign({ Authorization: 'Bearer ' + tok, Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opt.body ? { 'Content-Type': 'application/json' } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
+  const r = await netFetch('https://api.github.com' + path, { wait: opt.method && opt.method !== 'GET' ? 600000 : NET_WAIT, method: opt.method || 'GET', headers: Object.assign({ Authorization: 'Bearer ' + tok, Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opt.body ? { 'Content-Type': 'application/json' } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
   if (!r.ok) { const e = new Error(ghErr(r.status, await r.text())); e.status = r.status; throw e; }
   return opt.raw ? r.text() : r.status === 204 ? null : r.json();
 }
@@ -10337,7 +11730,8 @@ function scaleBarSVG(spec, proj) {
   const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].filter(n => n <= km).pop() || 1;
   const px = (x2 - x1) * nice / km, mi = Math.round(nice * 0.621371 * 10) / 10;
   const X = x2 - px;
-  return `<g font-size="10.5" fill="#1d2733"><rect x="${X - 8}" y="${y - 20}" width="${px + 16}" height="31" rx="3" fill="#fff" fill-opacity=".85"/><rect x="${X}" y="${y - 4}" width="${px / 2}" height="4" fill="#1d2733"/><rect x="${X + px / 2}" y="${y - 4}" width="${px / 2}" height="4" fill="#fff" stroke="#1d2733" stroke-width=".8"/><text x="${X}" y="${y - 8}" text-anchor="start">0</text><text x="${X + px}" y="${y - 8}" text-anchor="end">${nice.toLocaleString()} km (${mi.toLocaleString()} mi)</text></g>`;
+  const lab = `${nice.toLocaleString()} km (${mi.toLocaleString()} mi)`, tw = lab.length * 5.6, roomy = px - tw > 14; // 3.0: a short bar drops the "0" so the two labels can't overlap
+  return `<g font-size="10.5" fill="#1d2733"><rect x="${X + px - Math.max(px, tw) - 8}" y="${y - 20}" width="${Math.max(px, tw) + 16}" height="31" rx="3" fill="#fff" fill-opacity=".85"/><rect x="${X}" y="${y - 4}" width="${px / 2}" height="4" fill="#1d2733"/><rect x="${X + px / 2}" y="${y - 4}" width="${px / 2}" height="4" fill="#fff" stroke="#1d2733" stroke-width=".8"/>${roomy ? `<text x="${X}" y="${y - 8}" text-anchor="start">0</text><text x="${X + px}" y="${y - 8}" text-anchor="end">${lab}</text>` : `<text x="${X + px}" y="${y - 8}" text-anchor="end">${lab}</text>`}</g>`;
 }
 function locatorSVG(spec, proj) {
   if (spec.locator === false || spec.view.scale < 700) return '';
@@ -10497,6 +11891,7 @@ function closeToNotes() {
 let PX = [];
 function renderCloseToNotes() {
   if (!$('#pxList') || !curDoc()) return;
+  if (refsHold) { setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(renderCloseToNotes, { timeout: 3000 }) : renderCloseToNotes()), 50); return; } // a project being opened: after it's on screen
   const on = PREFS.pxOn !== false; $('#pxToggle').checked = on;
   const hl = window.CSS && CSS.highlights && window.Highlight;
   if (!on) { PX = []; $('#pxCount').textContent = ''; if (hl) CSS.highlights.delete('cp-close'); $('#pxList').innerHTML = '<li class="muted small none">Turn on to find sentences that repeat a note’s wording without quotation marks.</li>'; return; }
@@ -10752,14 +12147,15 @@ $('#pkCopySub').addEventListener('click', async () => { try { await navigator.cl
 const CARD_THEMES = { paper: { bg: '#f4f2ec', ink: '#16202c', accent: '#b5841f', sub: '#4a5763' }, navy: { bg: '#16263d', ink: '#f3f1ea', accent: '#e0b04f', sub: '#aab5c1' }, white: { bg: '#ffffff', ink: '#14181d', accent: '#24456e', sub: '#52514e' } };
 const CARD_SIZES = { square: [1080, 1080], wide: [1200, 675], tall: [1080, 1350] };
 function drawCard() {
+  if (document.fonts && !document.fonts.check('400 20px "Charis SIL"')) { document.fonts.load('400 20px "Charis SIL"').then(() => document.fonts.load('700 20px "Charis SIL"')).then(() => { if (document.fonts.check('400 20px "Charis SIL"')) drawCard(); }).catch(() => {}); } // 3.0: draw again once the embedded serif is ready, so the card looks the same on every computer
   const c = $('#pkCanvas'), [W, H] = CARD_SIZES[$('#pkSize').value], T = CARD_THEMES[$('#pkTheme').value], g = c.getContext('2d');
   c.width = W; c.height = H; g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
   const pad = Math.round(W * .09), q = $('#pkQuote').value.trim() || 'Pick a sentence, or type a quote.';
-  g.fillStyle = T.accent; g.font = `700 ${Math.round(W * .2)}px Georgia, serif`; g.textBaseline = 'top'; g.fillText('“', pad - W * .02, pad - W * .06);
+  g.fillStyle = T.accent; g.font = `700 ${Math.round(W * .2)}px "Charis SIL", Georgia, serif`; g.textBaseline = 'top'; g.fillText('“', pad - W * .02, pad - W * .06);
   let size = Math.round(W * .062), lines;
-  const wrap = sz => { g.font = `500 ${sz}px Georgia, "Times New Roman", serif`; const words = q.split(/\s+/), L = []; let cur = ''; words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W - pad * 2 && cur) { L.push(cur); cur = w; } else cur = t; }); L.push(cur); return L; };
+  const wrap = sz => { g.font = `400 ${sz}px "Charis SIL", Georgia, "Times New Roman", serif`; const words = q.split(/\s+/), L = []; let cur = ''; words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W - pad * 2 && cur) { L.push(cur); cur = w; } else cur = t; }); L.push(cur); return L; };
   for (; size > 22; size -= 2) { lines = wrap(size); if (lines.length * size * 1.32 < H - pad * 2 - W * .2) break; }
-  g.fillStyle = T.ink; g.font = `500 ${size}px Georgia, "Times New Roman", serif`;
+  g.fillStyle = T.ink; g.font = `400 ${size}px "Charis SIL", Georgia, "Times New Roman", serif`;
   const top = pad + W * .12 + Math.max(0, (H - pad * 2 - W * .22 - lines.length * size * 1.32) / 2);
   lines.forEach((l, i) => g.fillText(l, pad, top + i * size * 1.32));
   const who = $('#pkWho').value.trim(), handle = $('#pkHandle').value.trim();
@@ -10799,7 +12195,7 @@ async function cpSave(name, note, auto = false) {
 }
 async function cpText(id) {
   const t = await idb.get(CPK(id)); if (!t) return null;
-  if (t[0] === '{' && t.slice(0, 200).includes('"encrypted"')) { try { const env = JSON.parse(t); if (!env.encrypted) return t; if (!LOCK) return null; const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, LOCK.key, b64ToBytes(env.data)); return new TextDecoder().decode(pt); } catch (e) { return null; } }
+  const env = envOf(t); if (env) { if (!LOCK) return null; try { return await openEnvText(env, LOCK.key); } catch (e) { return null; } }
   return t;
 }
 async function cpLoad(id) { if (CP_CACHE[id]) return CP_CACHE[id]; const t = await cpText(id); if (!t) return null; try { CP_CACHE[id] = normalize(JSON.parse(t)); return CP_CACHE[id]; } catch (e) { return null; } }
@@ -10808,7 +12204,106 @@ async function renderCheckpoints() {
   for (const c of list) have[c.id] = !!(await idb.get(CPK(c.id)).catch(() => null));
   $('#cpList').innerHTML = list.length ? list.map(c => `<li class="${c.auto ? 'cp-auto' : ''}" data-id="${c.id}"><div class="cp-h"><b>${esc(c.name)}</b><span class="muted small">${dfWhen(c.date)} · ${c.words.toLocaleString()} words · ${c.docs} docs · ${c.notes} notes · ${c.sources} sources</span>${c.note ? `<span class="small">${esc(c.note)}</span>` : ''}${have[c.id] ? '' : '<span class="small cp-missing">Saved in another browser; not available here.</span>'}</div><div class="cp-acts">${have[c.id] ? '<button class="small" data-a="cmp">Compare</button><button class="small" data-a="restore">Restore</button><button class="small ghost" data-a="dl">Download</button>' : ''}<button class="small ghost danger" data-a="del">Delete</button></div><div class="cp-diff hidden"></div></li>`).join('') : '<li class="muted small none">No checkpoints yet. Save one before a big restructure, or at a milestone such as sending the manuscript out.</li>';
 }
-function openCheckpoints() { $('#cpName').value = ''; $('#cpNote').value = ''; $('#cpName').placeholder = `Checkpoint ${cpList().filter(c => !c.auto).length + 1}`; $('#cpDlg').showModal(); renderCheckpoints(); }
+/* ---------- Backups (3.0): copies kept without asking, in this browser and in a folder you choose ----------
+   In this browser: a copy of the whole project at your first change in a session and every half hour you're working (the newest 12, plus the first of each
+   day for a week), sealed with the project's key when it's locked, kept apart from the project so making one never
+   marks it unsaved. In a folder (Chrome and Edge): each Save also writes a dated copy there, the newest 10 kept. */
+const BK_KEEP = 12, BK_DAYS = 7, BK_EVERY = 30 * 60000, BK_FOLDER_KEEP = 10;
+const BKL = () => `bkl:${P.id}`, BKD = id => `bk:${P.id}:${id}`, BKA = k => `bka:${P.id}:${k}`;
+/* 3.0: a backup names its pictures rather than holding them; each picture is kept once, under its fingerprint, for
+   every backup that has it (a picture-heavy book's twenty backups were twenty copies of every picture). Sealed
+   like the backups when the project is locked. Backups made before this hold their pictures and open as before. */
+const A_HASH = new WeakMap(); // a picture's fingerprint, kept while its data is the same string
+async function assetHash(a) {
+  const d = (a && a.data) || '', c = A_HASH.get(a); if (c && c.d === d) return c.h;
+  // two independent 32-bit hashes and the length, worked out in place: no copy of a picture is made to fingerprint it
+  let h1 = 0x811c9dc5, h2 = 5381; for (let i = 0; i < d.length; i++) { const c = d.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = (Math.imul(h2, 33) + c) | 0; }
+  const h = (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + d.length.toString(36); A_HASH.set(a, { d, h }); return h;
+}
+async function bkPack() {
+  syncEditor(); qmFlush();
+  const refs = {}, keys = [], have = new Set((await bkList()).flatMap(x => x.assets || []));
+  for (const [id, a] of Object.entries(P.assets || {})) {
+    const data = (a && a.data) || '', k = await assetHash(a);
+    refs[id] = Object.assign({}, a, { data: undefined, ref: k }); keys.push(k);
+    if (!have.has(k)) { await idb.set(BKA(k), LOCK ? await sealText(data) : data); have.add(k); }
+  }
+  return { text: JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), docs: P.docs.map(qmLean), assets: refs, assetsIn: 'bka' })), keys: [...new Set(keys)] };
+}
+async function bkUnpack(text) { // the backup's pictures put back
+  if (!text.includes('"assetsIn":"bka"')) return text;
+  const o = JSON.parse(text);
+  for (const a of Object.values(o.assets || {})) {
+    if (!a || !a.ref) continue;
+    let d = await idb.get(BKA(a.ref)) || ''; const env = envOf(d);
+    if (env) { try { d = LOCK ? await openEnvText(env, LOCK.key) : ''; } catch (e) { d = ''; } }
+    a.data = d; delete a.ref;
+  }
+  delete o.assetsIn; return JSON.stringify(o);
+}
+let bkLast = 0, bkEdits = false, bkBusy = false, bkDirH; // bkDirH: the backup folder this session (also kept in IndexedDB)
+async function bkList() { try { const a = JSON.parse((await idb.get(BKL())) || '[]'); return Array.isArray(a) ? a.filter(x => x && typeof x.id === 'string' && /^\d{4}-\d\d-\d\dT/.test(String(x.date))).map(x => Object.assign(x, { assets: Array.isArray(x.assets) ? x.assets.filter(k => typeof k === 'string' && /^[0-9a-z]{1,24}$/.test(k)) : [] })) : []; } catch (e) { return []; } }
+async function bkTake(reason = 'auto') {
+  if (!P || POPOUT || PREFS.autoBackup === false || bkBusy) return null;
+  bkBusy = true;
+  try {
+    const { text, keys } = await bkPack(), id = uid('bk');
+    await idb.set(BKD(id), LOCK ? await sealText(text) : text);
+    const list = await bkList(); list.unshift({ id, date: nowISO(), words: P.docs.reduce((n, d) => n + cpW(d), 0), docs: P.docs.length, reason: reason === 'before' ? 'before' : 'auto', assets: keys });
+    const keep = new Set(list.slice(0, BK_KEEP).map(x => x.id)), days = new Set();
+    list.slice().reverse().forEach(x => { const d = x.date.slice(0, 10); if (!days.has(d) && Date.now() - new Date(x.date) < BK_DAYS * 864e5) { days.add(d); keep.add(x.id); } });
+    for (const x of list) if (!keep.has(x.id)) await idb.set(BKD(x.id), '');
+    const kept = list.filter(x => keep.has(x.id)), used = new Set(kept.flatMap(x => x.assets || []));
+    for (const k of new Set(list.filter(x => !keep.has(x.id)).flatMap(x => x.assets || []))) if (!used.has(k)) await idb.set(BKA(k), '');
+    await idb.set(BKL(), JSON.stringify(kept));
+    bkLast = Date.now(); bkEdits = false; return list[0];
+  } catch (e) { console.warn('backup', e); return null; } finally { bkBusy = false; }
+}
+function bkMaybe() { bkEdits = true; if (PREFS.autoBackup === false || Date.now() - bkLast < BK_EVERY) return; bkTake(); }
+async function bkText(id) {
+  let t = await idb.get(BKD(id)); if (!t) return null;
+  const env = envOf(t); if (env) { if (!LOCK) return null; try { t = await openEnvText(env, LOCK.key); } catch (e) { return null; } }
+  return bkUnpack(t);
+}
+async function renderBackups() {
+  $('#bkOn').checked = PREFS.autoBackup !== false;
+  const list = await bkList();
+  $('#bkList').innerHTML = list.length ? list.map(x => `<li data-bk="${esc(x.id)}"><div class="cp-h"><b>${esc(dfWhen(x.date))}</b><span class="muted small">${nf(+x.words || 0)} words · ${+x.docs || 0} docs${x.reason === 'before' ? ' · taken before a restore' : ''}</span></div><div class="cp-acts"><button class="small" data-a="restore">Restore</button><button class="small ghost" data-a="dl">Download</button></div></li>`).join('')
+    : `<li class="muted small none">${PREFS.autoBackup === false ? 'Automatic backups are off.' : 'The first one is made after half an hour of work.'}</li>`;
+  const h = await bkDirGet();
+  $('#bkDir').classList.toggle('hidden', !window.showDirectoryPicker);
+  if (!window.showDirectoryPicker) $('#bkDirNote').textContent = 'Each time you choose Save, a dated copy can also go to a folder you pick. This browser can’t write to folders; Chrome and Edge can.';
+  $('#bkDirName').textContent = h && h.name ? `Saving copies to “${h.name}”` : ''; $('#bkDirOff').classList.toggle('hidden', !h); $('#bkDir').textContent = h ? 'Choose another folder…' : 'Choose a backup folder…';
+}
+$('#bkOn').addEventListener('change', e => { PREFS.autoBackup = e.target.checked; savePrefs(); renderBackups(); });
+$('#bkList').addEventListener('click', async e => {
+  const li = e.target.closest('[data-bk]'), a = e.target.closest('[data-a]')?.dataset.a; if (!li || !a) return;
+  const x = (await bkList()).find(y => y.id === li.dataset.bk); if (!x) return;
+  if (a === 'dl') { const p = await bkText(x.id), t = p && LOCK ? await sealText(p) : p; if (t) download(fileSafe(`${P.title} backup ${x.date.slice(0, 16).replace('T', ' ').replace(':', '')}`) + '.json', t, 'application/json'); return; }
+  const t = await bkText(x.id); if (!t) { toast('That backup can’t be opened here.'); return; }
+  if (!(await ask('Restore this backup?', `The project goes back to how it was ${dfWhen(x.date)}. A backup of how it is now is taken first, so you can come back.`, 'Restore'))) { $('#cpDlg').open || $('#cpDlg').showModal(); return; }
+  await bkTake('before'); $('#cpDlg').open && $('#cpDlg').close();
+  await loadProjectText(t, null, '', null, { restore: true }); toast('Restored. The backup taken just before is at the top of the list.'); // going back is what was asked for: no “this browser has newer work” question
+});
+async function bkDirGet() { if (bkDirH !== undefined) return bkDirH; try { bkDirH = (await idb.get('bkdir')) || null; } catch (e) { bkDirH = null; } return bkDirH; }
+async function bkFolderPerm(h, ask) { try { if (await h.queryPermission({ mode: 'readwrite' }) === 'granted') return true; return ask && (await h.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { return false; } }
+$('#bkDir').addEventListener('click', async () => {
+  try { const h = await window.showDirectoryPicker({ id: 'anabasis-backups', mode: 'readwrite' }); bkDirH = h; await idb.set('bkdir', h).catch(() => {}); toast(`Backups will also go to “${h.name}” each time you save.`); renderBackups(); }
+  catch (e) { if (e.name !== 'AbortError') toast('That folder can’t be used: ' + e.message); }
+});
+$('#bkDirOff').addEventListener('click', async () => { bkDirH = null; await idb.set('bkdir', null).catch(() => {}); toast('Backups no longer go to that folder. The copies already there stay.'); renderBackups(); });
+async function bkToFolder(data, ext) {
+  const h = await bkDirGet(); if (!h || !h.getFileHandle) return;
+  if (!(await bkFolderPerm(h, true))) { toast('Your backup folder needs permission again: choose Save once more, or Checkpoints → Backup folder.'); return; }
+  try {
+    const stamp = new Date(), pad = n => String(n).padStart(2, '0'), prefix = `${fileSafe(P.title)} backup `;
+    const name = `${prefix}${stamp.getFullYear()}-${pad(stamp.getMonth() + 1)}-${pad(stamp.getDate())} ${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}${ext}`;
+    const w = await (await h.getFileHandle(name, { create: true })).createWritable(); await w.write(data); await w.close();
+    const mine = []; for await (const [n, en] of h.entries()) if (en.kind === 'file' && n.startsWith(prefix) && n.endsWith(ext) && /\d{4}-\d\d-\d\d \d{6}/.test(n)) mine.push(n);
+    mine.sort().reverse().slice(BK_FOLDER_KEEP).forEach(n => h.removeEntry(n).catch(() => {}));
+  } catch (e) { toast('The backup copy couldn’t be written to your backup folder: ' + e.message); }
+}
+function openCheckpoints() { $('#cpName').value = ''; $('#cpNote').value = ''; $('#cpName').placeholder = `Checkpoint ${cpList().filter(c => !c.auto).length + 1}`; $('#cpDlg').showModal(); renderCheckpoints(); renderBackups(); }
 $('#cpSave').addEventListener('click', async () => { try { const m = await cpSave($('#cpName').value.trim(), $('#cpNote').value.trim()); $('#cpName').value = ''; $('#cpNote').value = ''; renderCheckpoints(); toast(`Saved “${m.name}”.`); } catch (e) { toast('The checkpoint couldn’t be saved: ' + e.message); } });
 $('#cpList').addEventListener('click', async e => {
   const li = e.target.closest('[data-id]'), a = e.target.closest('[data-a]')?.dataset.a; if (!li || !a) return;
@@ -10877,6 +12372,43 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
+  '3.0.0': ['Anabasis 3.0 lives at anabasis.zerohistory.net. Your 2.12 projects open here: choose Save in 2.12, then Open the file here. 2.12 stays at its old address, and can’t open 3.0’s files.',
+    'One .anabasis file for each project: the whole project, every picture, and a plain Markdown copy of every chapter you can read without Anabasis.',
+    'Merge another copy of this project (Export menu): bring in the edits from another device or a co-author. Both sets are kept, down to the word; a sentence you both rewrote is kept twice, outlined, for you to choose.',
+    'Sync folders: keep the file in Drive, iCloud or OneDrive with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself.',
+    'A stronger lock: your password, a recovery key you print, or a passkey (Touch ID, Face ID, Windows Hello). Locked projects merge too.',
+    'Automatic backups every half hour of work (Project checkpoints), and a backup folder that gets a dated copy each time you save.',
+    'The manuscript map: every chapter as a column of section cards, to drag between chapters. And Projects: every project in this browser, and a search across them all.',
+    'Long books stay quick: a million words with thousands of sources open in seconds, and typing never stalls.',
+    'Stay on this version (Settings) until you choose to update; About this copy (Help) checks whether a copy is exactly as released.',
+    'Also: screenplay and video script tools, the research station, Known and unknown, Explain it plainly, an annotated bibliography, slope charts, timeline eras, words on maps, review copies for comments only, and a Socrates and an Oracle that follow the thread.'],
+  '3.0.0-alpha.3': ['The third test build: sync folders, backups, a stronger lock, the manuscript map, Projects, script tools and more. Keep backups of anything you write here.',
+    'Sync folders: keep the project file in a folder Drive, iCloud or OneDrive syncs, with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself. Locked projects merge too, with no password to enter.',
+    'Automatic backups every half hour of work, kept in this browser (Project checkpoints), and a backup folder that gets a dated copy each time you save.',
+    'A stronger lock: a key of the project’s own, opened by your password, a recovery key you print or save, or a passkey (Touch ID, Face ID, Windows Hello).',
+    'The manuscript map: every chapter as a column of section cards. Drag a section to another chapter, or a chapter to another place in the book.',
+    'Projects (Project home): every project opened in this browser, and a search across all of them.',
+    'Stay on this version (Settings) keeps the version you have until you choose to update. About this copy (Help) says whether the copy you’re using is official, and checks any anabasis.html against the releases.',
+    'Script tools: scenes with their length and cast, numbered scenes, a clean copy, sides and a shot list; a rundown with cue times for video and podcast scripts.',
+    'The Oracle follows the thread of what you’ve said, and Socrates listens harder: a definition that only repeats the word is sent back, and “I don’t know” becomes a research question.',
+    'Also: pre-writing tools (a mind map, a question grid), WordStar blocks and markers, Explain it plainly, an annotated bibliography, review copies for comments only, slope charts, timeline eras, words on maps, your settings in another browser, and a faster start on older computers.'],
+  '3.0.0-alpha.2': ['The second test build: new templates and parts, paper details, screenplays, research tools, co-author comments from Word and PDF, known and unknown, quick print, walkthroughs, tables, captions and writing patterns. Keep backups of anything you write here.',
+    'Paper details in Page setup: affiliation, ORCID, funding, conflicts of interest, correspondence and a running head, in the title block and every export.',
+    'Screenplays: scene headings, action, characters, parentheticals, dialogue and transitions in standard format. Tab changes the element, Enter moves to the next, and Fountain files go in and out. Video and podcast scripts get cues (VO, SOT, B-roll and more) in Insert.',
+    'New kinds of project: journal article, thesis chapter, grant proposal, book review, memoir, how-to guide, podcast and screenplay, each with its own plan.',
+    'Research: the station shows where the research stands, from question to draft, and the next step; Connections draws your notes and sources as a graph of what links to what; and a key to research abbreviations (cf., ibid., s.v., fl. and forty more) says what each means and inserts it.',
+    'Note text on a citation can now go before the citation (“On the route, see Xenophon…”) as well as after it.',
+    'Tables: align a column, merge and split cells, sort by a column (numbers as numbers), choose a look (grid, lines, plain, striped) and add a note under the table, from More in the table bar. Captions: label a figure Map, Chart, Photo, Plate, Exhibit and more, each numbered on its own; put the caption above or below; number by chapter (Figure 2.3).',
+    'The writing record shows when you write most, how long your sessions run, your pace while typing, and when you’d reach the project’s target at your recent pace.',
+    'Quick print (Export menu, or ⌘/Ctrl Alt P): the selection, margin notes, an earlier draft, notes as a list or as index cards, sources as a reading list or annotated bibliography, the plan, the research log, known and unknown, or the scratch pad, to paper or PDF.',
+    'Help has six walkthroughs on the real buttons: start a project, cite a source, check your claims, work with a co-author, finish a manuscript, keep your work safe.',
+    'The research journal has a Known and unknown section: what you know (and how), what you only think, and what you don’t know yet. Change something’s state as you learn, and Anabasis dates it, logs it, and counts what you learned this week.',
+    'Co-authors can work in Word or on a PDF: Export → Import a review now takes their Word document (comments and tracked changes) or annotated PDF (highlights, notes, strike-throughs), and puts each comment in the margin under their name and each change in as a suggestion, on your original chapter.',
+    'The Alpha button at the top says what to try and opens Report a problem, which fills in the version, browser, device and storage, and nothing from your project.'],
+  '3.0.0-alpha.1': ['This is a test build of Anabasis 3.0. Keep your 2.12 project files, and keep backups of anything you write here.',
+    'Projects save as one .anabasis file: the project as a small SQLite database, with a plain Markdown copy of every document inside, so your writing can be read without Anabasis. 2.x .json projects open as before.',
+    'Merge another copy of this project (Export menu): edit a copy on another device, or send one to a co-author, then bring the two together. If you both rewrote the same sentence, both versions are kept, outlined, so you choose.',
+    'Templates has become a parts library: front matter (foreword, author’s note, dramatis personae, a note on translation), sidebars and case studies inside a chapter, back matter (afterword, appendix, further reading, credits), and sections for papers and reports (BLUF, executive summary, methodology, limitations, data availability and more).'],
   '2.12.0': ['Themes: Map sheet, Night march, Parchment, High contrast, or your own colors, checked for contrast as you choose them (Settings → Themes).',
     'Workspaces: any part full screen with another beside it, smaller (notes large and sources small, sources large and the writing small). And Project home is yours to arrange, with new cards for tasks, pinned notes, a question from Socrates and a quick note.',
     'Tasks for a chapter or a section, with due dates and reminders (the checklist button in the document bar). Drafting colors for passages, with a key of what each color means. Code snippets, kept as typed and never run.',
@@ -10965,11 +12497,24 @@ const WHATS_NEW = {
     'The fact-check sheet records who checked each claim, with page numbers.'],
   '1.4.0': ['The research journal: research design, hypotheses tracked against evidence, a dated log and a search log, with a research memo and a methods appendix.'],
 };
-const vcmp = (a, b) => { const x = String(a).replace(/^v/, '').split('.').map(Number), y = String(b).replace(/^v/, '').split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; };
+const vcmp = (a, b) => { // 2.12.0 < 3.0.0-alpha.1 < 3.0.0-alpha.2 < 3.0.0-beta.1 < 3.0.0
+  const [ca, pa = ''] = String(a).replace(/^v/, '').split('-'), [cb, pb = ''] = String(b).replace(/^v/, '').split('-');
+  const x = ca.split('.').map(Number), y = cb.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  if (pa === pb) return 0; if (!pa) return 1; if (!pb) return -1;
+  const u = pa.split('.'), v = pb.split('.');
+  for (let i = 0; i < Math.max(u.length, v.length); i++) {
+    if (u[i] === v[i]) continue; if (u[i] == null) return -1; if (v[i] == null) return 1;
+    const m = Number(u[i]), n = Number(v[i]);
+    if (!isNaN(m) && !isNaN(n)) return m > n ? 1 : -1; return u[i] > v[i] ? 1 : -1;
+  }
+  return 0;
+};
 function showWhatsNew(since) {
   // the newest versions, always reaching back to the feature release they patch (so 2.7.3 still shows what 2.7 brought)
-  const all = Object.keys(WHATS_NEW).filter(v => !since || vcmp(v, since) > 0).sort((a, b) => vcmp(b, a));
-  const minor = all.length ? all[0].split('.').slice(0, 2).join('.') + '.' : '';
+  // a release shows releases only: the test builds' notes are folded into it
+  const all = Object.keys(WHATS_NEW).filter(v => (!since || vcmp(v, since) > 0) && (IS_ALPHA || !v.includes('-'))).sort((a, b) => vcmp(b, a));
+  const minor = all.length ? all[0].split('-')[0].split('.').slice(0, 2).join('.') + '.' : '';
   const vs = all.filter((v, i) => i < 3 || v.startsWith(minor));
   if (!vs.length) vs.push(Object.keys(WHATS_NEW).sort((a, b) => vcmp(b, a))[0]);
   $('#wnTitle').textContent = since ? `What’s new in Anabasis ${APP_VERSION}` : 'What’s new';
@@ -10981,7 +12526,7 @@ function wnCheck() {
   PREFS.seenVersion = APP_VERSION; savePrefs();
   if (FIRST_VISIT || vcmp(seen, APP_VERSION) >= 0 || !WHATS_NEW[APP_VERSION]) return;
   let tries = 0; // wait politely for the tour or any open dialog (an unlock prompt, say) to finish
-  const go = () => { if ((!$('#tour').classList.contains('hidden') || document.querySelector('dialog[open]')) && ++tries < 40) { setTimeout(go, 1500); return; } if (!document.querySelector('dialog[open]')) showWhatsNew(seen); };
+  const go = () => { if ((!$('#tour').classList.contains('hidden') || dlgOpenFirst()) && ++tries < 40) { setTimeout(go, 1500); return; } if (!dlgOpenFirst()) showWhatsNew(seen); };
   setTimeout(go, 700);
 }
 $('#wnOk').addEventListener('click', () => $('#wnDlg').close());
@@ -10992,45 +12537,239 @@ function envInfo() {
     || (/Chrome\/(\d+)/.exec(ua) && ['Chrome', RegExp.$1]) || (/Version\/([\d.]+).*Safari/.exec(ua) && ['Safari', RegExp.$1]) || ['Unknown browser', ''];
   const os = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? (/iPhone/.test(ua) ? 'iPhone' : 'iPad') : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'unknown';
   const where = document.querySelector('meta[name=anabasis-installable]') ? (matchMedia('(display-mode: standalone)').matches ? 'installed app' : 'hosted copy') : location.protocol === 'file:' ? 'downloaded file' : 'web page';
-  return [`Anabasis ${APP_VERSION}`, `${b[0]} ${b[1]} on ${os}`.trim(), `${where}, window ${innerWidth}×${innerHeight}, ${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'} theme`];
+  const out = [`Anabasis ${APP_VERSION}`, `${b[0]} ${b[1]} on ${os}`.trim(), `${where}, window ${innerWidth}×${innerHeight}, ${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'} theme`];
+  const st = FB_STORAGE; if (st && st.supported) out.push(`storage ${st.persisted ? 'protected' : 'not protected'}${st.quota ? `, ${fmtBytes(st.usage)} of ${fmtBytes(st.quota)}` : ''}`);
+  if (IS_ALPHA && RECENT_ERRORS.length) out.push('recent errors: ' + RECENT_ERRORS.slice(-3).join(' | '));
+  return out;
 }
+let FB_STORAGE = null;
+const RECENT_ERRORS = []; // the last few error messages, for an alpha report: messages only, shown to you before anything is sent
+window.addEventListener('error', e => { RECENT_ERRORS.push(String((e && e.message) || 'error').replace(/^Uncaught (Error: )?/, '').slice(0, 160)); if (RECENT_ERRORS.length > 10) RECENT_ERRORS.shift(); });
+window.addEventListener('unhandledrejection', e => { RECENT_ERRORS.push(String((e && e.reason && (e.reason.message || e.reason)) || 'rejection').slice(0, 160)); if (RECENT_ERRORS.length > 10) RECENT_ERRORS.shift(); });
 const FB_KINDS = { bug: 'Something went wrong', idea: 'An idea', q: 'A question' };
 function fbText() {
   const kind = $('#fbKind').value, msg = $('#fbMsg').value.trim();
-  return { kind, msg, title: `${kind === 'bug' ? 'Problem' : kind === 'idea' ? 'Idea' : 'Question'}: ${(msg.split('\n')[0] || FB_KINDS[kind]).slice(0, 80)}`,
+  return { kind, msg, title: `${IS_ALPHA ? '[' + TEST_NAME.replace(/ \d+$/, '') + '] ' : ''}${kind === 'bug' ? 'Problem' : kind === 'idea' ? 'Idea' : 'Question'}: ${(msg.split('\n')[0] || FB_KINDS[kind]).slice(0, 80)}`,
     body: `${msg || '(Describe what happened, or what would help.)'}\n\n---\n${envInfo().map(x => '- ' + x).join('\n')}` };
 }
-function openFeedback() {
+async function openFeedback() {
+  try { FB_STORAGE = await storageStatus(); } catch (e) {}
   $('#fbEnv').textContent = envInfo().join(' · ');
   $('#helpDlg').open && $('#helpDlg').close(); $('#fbDlg').showModal(); $('#fbMsg').focus();
 }
 $('#fbCopy').addEventListener('click', async () => { const f = fbText(); const t = `${f.title}\n\n${f.body}`; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into an email or message.'); } catch (e) { $('#fbMsg').value = t; $('#fbMsg').select(); toast('Select and copy the text in the box.'); } });
 $('#fbGitHub').addEventListener('click', () => {
-  const f = fbText(), u = `https://github.com/gmichaelrapp/anabasis/issues/new?title=${encodeURIComponent(f.title)}&body=${encodeURIComponent(f.body)}&labels=${f.kind === 'bug' ? 'bug' : f.kind === 'idea' ? 'enhancement' : 'question'}`;
+  const f = fbText(), u = `https://github.com/gmichaelrapp/anabasis/issues/new?title=${encodeURIComponent(f.title)}&body=${encodeURIComponent(f.body)}&labels=${(f.kind === 'bug' ? 'bug' : f.kind === 'idea' ? 'enhancement' : 'question') + (IS_ALPHA ? ',alpha' : '')}`;
   window.open(u, '_blank', 'noopener'); $('#fbDlg').close();
 });
 $('#fbClose').addEventListener('click', () => $('#fbDlg').close());
 
+/* ---------- usage summary: which tools you open, counted on this device; sent only if you choose, shown in full first ----------
+   Only names Anabasis itself defines are counted (its dialogs, commands and export kinds), so nothing you wrote can
+   end up in a count. The summary adds the version and browser (as in feedback) and the size of the open project. */
+const USE_NAMES = {}; // dialog id -> its heading as Anabasis ships it, read before anything can change it
+$$('dialog[id]').forEach(d => { const h = d.querySelector('h3'); USE_NAMES[d.id] = ((h && h.textContent) || d.id).replace(/\s+/g, ' ').trim().slice(0, 60); });
+const USE_SKIP = new Set(['askDlg', 'usageDlg', 'palDlg']); // a yes/no question, this dialog, and the palette (counted by what you run)
+const USE_STYLES = new Set(Object.keys(STYLES)); // the styles Anabasis ships; ones added later (your own) are reported only as 'a custom style'
+const USE_MAX_KEYS = 400;
+let USE_CMDS = null; // the commands Anabasis defines, fixed at start-up: anything added later isn't counted
+let useSaveT = 0;
+function useOn() { return PREFS.useCount !== false; }
+function useBump(k) {
+  if (!useOn() || POPOUT || typeof k !== 'string' || !k) return;
+  if (k.startsWith('c:') && !(USE_CMDS && USE_CMDS.has(k.slice(2)))) return;
+  let u = PREFS.uses; if (!u || typeof u !== 'object' || Array.isArray(u)) u = PREFS.uses = {};
+  if (!(k in u) && Object.keys(u).length >= USE_MAX_KEYS) return;
+  u[k] = Math.min(1e6, (+u[k] | 0) + 1);
+  if (!PREFS.usesSince) PREFS.usesSince = todayKey();
+  clearTimeout(useSaveT); useSaveT = setTimeout(savePrefs, 1500);
+}
+function useDay() { // days with Anabasis open, counted once a day
+  if (!USE_CMDS) USE_CMDS = new Set(COMMANDS.map(c => String(c[0]).slice(0, 80)));
+  if (!useOn() || POPOUT) return; const t = todayKey();
+  if (PREFS.useDayLast === t) return;
+  PREFS.useDayLast = t; PREFS.useDays = Math.min(1e5, (+PREFS.useDays | 0) + 1); if (!PREFS.usesSince) PREFS.usesSince = t; savePrefs();
+}
+{ const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { if (this.id && !USE_SKIP.has(this.id) && USE_NAMES[this.id]) useBump('d:' + this.id); return show.apply(this, arguments); }; }
+const roundTo = (n, step) => Math.round(n / step) * step;
+function usageSummary() {
+  const u = (PREFS.uses && typeof PREFS.uses === 'object') ? PREFS.uses : {};
+  const label = k => k.startsWith('d:') ? 'opened ' + (USE_NAMES[k.slice(2)] || k.slice(2)) : k.startsWith('c:') ? 'command: ' + k.slice(2) : k.startsWith('x:') ? 'export: ' + k.slice(2) : k.startsWith('s:') ? 'palette search opened a ' + k.slice(2) : k;
+  const rows = Object.entries(u).filter(([k, n]) => typeof k === 'string' && +n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const env = envInfo().filter(x => !x.startsWith('recent errors'));
+  const lines = ['Anabasis usage summary', '', ...env.map(x => '- ' + x)];
+  lines.push(`- counting since ${PREFS.usesSince || todayKey()}, on ${nf(+PREFS.useDays || 1)} day${+PREFS.useDays === 1 ? '' : 's'} with Anabasis open`);
+  if (P) {
+    let words = 0; try { words = P.docs.reduce((a, d) => a + docWords(d), 0); } catch (e) {}
+    const st = [...new Set(P.docs.map(d => USE_STYLES.has(d.style) ? d.style : 'a custom style'))].slice(0, 4).join(', ');
+    lines.push(`- open project: ${PKINDS[P.goal && P.goal.kind] ? P.goal.kind : 'no kind set'}; ${nf(P.docs.length)} document${P.docs.length === 1 ? '' : 's'}, about ${nf(words < 1000 ? roundTo(words, 100) : roundTo(words, 1000))} words, ${nf(P.notes.length)} notes, ${nf(P.sources.length)} sources; citation style ${st || 'none'}`);
+  }
+  lines.push('', rows.length ? 'What you opened and used, most first:' : 'Nothing counted yet.');
+  rows.slice(0, 150).forEach(([k, n]) => lines.push(`${String(n).padStart(5)}  ${label(k)}`));
+  if (rows.length > 150) lines.push(`  …and ${rows.length - 150} more used less often`);
+  return lines.join('\n');
+}
+async function openUsage() {
+  try { FB_STORAGE = await storageStatus(); } catch (e) {}
+  $('#usageText').textContent = usageSummary(); $('#usageOn').checked = useOn();
+  $$('dialog[open]').forEach(d => d.id !== 'usageDlg' && d.close()); $('#usageDlg').showModal();
+}
+$('#usageOn').addEventListener('change', () => { PREFS.useCount = $('#usageOn').checked; savePrefs(); if (PREFS.useCount) useDay(); });
+$('#usageClear').addEventListener('click', async () => {
+  if (!await ask('Clear the counts?', 'This deletes the usage counts kept on this device. Nothing else changes.', 'Clear')) { $('#usageDlg').open || $('#usageDlg').showModal(); return; }
+  delete PREFS.uses; delete PREFS.usesSince; delete PREFS.useDays; delete PREFS.useDayLast; savePrefs(); useDay();
+  $('#usageText').textContent = usageSummary(); $('#usageDlg').open || $('#usageDlg').showModal(); toast('Counts cleared.');
+});
+$('#usageCopy').addEventListener('click', async () => { const t = $('#usageText').textContent; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into an email or message.'); } catch (e) { toast('Couldn’t copy. Select the text and copy it.'); } });
+$('#usageGitHub').addEventListener('click', () => {
+  const t = $('#usageText').textContent, title = `Usage summary: Anabasis ${APP_VERSION}`;
+  let body = t; while (encodeURIComponent(body).length > 6500) body = body.slice(0, body.lastIndexOf('\n')); // GitHub refuses very long addresses
+  if (body !== t) body += '\n(shortened to fit; use Copy for all of it)';
+  window.open(`https://github.com/gmichaelrapp/anabasis/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent('```\n' + body + '\n```')}&labels=usage${IS_ALPHA ? ',alpha' : ''}`, '_blank', 'noopener');
+  $('#usageDlg').close();
+});
+$('#usageClose').addEventListener('click', () => $('#usageDlg').close());
+$('#helpUsage').addEventListener('click', () => openUsage());
+
+/* ---------- About this copy (3.0): where this copy is running from, and Check a copy against the releases ----------
+   The official addresses are fixed here. A copy anywhere else may be fine (someone hosting it for a class), but it
+   isn't the publisher's: say so plainly. Check a copy hashes a file on this device and compares the fingerprint
+   with the digests GitHub keeps for every release asset; only the release list is fetched. */
+const OFFICIAL_HOSTS = { 'anabasis.zerohistory.net': 'the official web address', 'alpha.zerohistory.net': 'the official address for test builds', 'zerohistory.net': 'the earlier official address', 'gmichaelrapp.github.io': 'the official GitHub Pages copy' };
+const CP_ICON = { ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M12 8v5M12 16.5v.01"/></svg>',
+  file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>' };
+function copyWhere(loc = location) {
+  const host = loc.hostname, path = loc.pathname;
+  if (loc.protocol === 'file:') return { kind: 'file', head: 'A downloaded file', text: 'This copy is a file on this computer. To check it’s exactly as released, choose Check a file below and pick it.' };
+  const official = loc.protocol === 'https:' && OFFICIAL_HOSTS[host] && (host !== 'gmichaelrapp.github.io' || path.startsWith('/anabasis/')) && (host !== 'zerohistory.net' || path.startsWith('/anabasis/'));
+  if (official) return { kind: 'ok', head: 'Official copy', text: `Served from ${OFFICIAL_HOSTS[host]}, ${host}, over a secure connection.` };
+  if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(host)) return { kind: 'file', head: 'A copy on this computer', text: 'Served from this computer (localhost), as when you build Anabasis yourself.' };
+  return { kind: 'warn', head: 'Not an official address', text: `This copy is served from ${host}, which isn’t one of Zero History’s addresses. It may be a copy someone you trust runs for you; if not, use the official one at anabasis.zerohistory.net. Your projects here stay in this browser, for this address only.` };
+}
+const cpBox = (w, extra = '') => `<div class="copy-where ${w.kind}">${CP_ICON[w.kind]}<div><p><b>${esc(w.head)}</b></p><p class="small">${esc(w.text)}</p>${extra}</div></div>`;
+function openCopyInfo() {
+  const w = copyWhere();
+  $('#copyWhere').outerHTML = `<div id="copyWhere" role="status">${cpBox(w, `<p class="small muted">Anabasis ${esc(APP_VERSION)}${IS_ALPHA ? ', a test build' : ''}${IS_HOSTED && matchMedia('(display-mode: standalone)').matches ? ', installed as an app' : ''}${HOLD_ON ? ', staying on this version (Settings)' : ''}. <a href="https://anabasis.zerohistory.net/versions/" target="_blank" rel="noopener">Earlier versions</a> · <a href="https://anabasis.zerohistory.net/releases/" target="_blank" rel="noopener">Every release and its fingerprint</a></p>`)}</div>`;
+  $('#copyResult').innerHTML = ''; $$('dialog[open]').forEach(d => d.id !== 'copyDlg' && d.close()); $('#copyDlg').showModal();
+}
+async function sha256Hex(buf) { const h = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function releaseDigests() { // every published release's anabasis.html, by fingerprint
+  const out = new Map();
+  for (let page = 1; page <= 5; page++) {
+    const r = await netFetch(`https://api.github.com/repos/gmichaelrapp/anabasis/releases?per_page=100&page=${page}`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status === 403 ? 'GitHub is limiting requests from this network for now. Try again in an hour.' : `GitHub answered ${r.status}.`);
+    const list = await r.json(); if (!Array.isArray(list)) throw new Error('GitHub sent something unexpected.');
+    list.forEach(rel => { if (!rel || rel.draft) return; (Array.isArray(rel.assets) ? rel.assets : []).forEach(a => {
+      const m = /^sha256:([0-9a-f]{64})$/.exec(String(a && a.digest || ''));
+      if (m && a.name === 'anabasis.html') out.set(m[1], { tag: String(rel.tag_name || '').replace(/^v/, '').slice(0, 40), date: String(rel.published_at || '').slice(0, 10), pre: !!rel.prerelease });
+    }); });
+    if (list.length < 100) break;
+  }
+  return out;
+}
+async function checkCopyFile(f) {
+  const R = $('#copyResult');
+  if (!f) return;
+  if (f.size > 160 * 1048576) { R.innerHTML = cpBox({ kind: 'warn', head: 'Not an Anabasis release', text: 'This file is far larger than any release of Anabasis.' }); return; }
+  R.innerHTML = '<p class="small muted">Working out the fingerprint…</p>';
+  let fp;
+  try { fp = await sha256Hex(await f.arrayBuffer()); } catch (e) { R.innerHTML = cpBox({ kind: 'warn', head: 'Couldn’t read the file', text: String(e.message || e) }); return; }
+  const fpLine = `<p class="copy-fp">SHA-256 ${fp}</p>`;
+  R.innerHTML = `<p class="small muted">Comparing it with the releases on GitHub…</p>${fpLine}`;
+  let known;
+  try { known = await releaseDigests(); }
+  catch (e) { R.innerHTML = cpBox({ kind: 'file', head: 'Couldn’t reach GitHub to compare', text: `${e.message || e} You can compare the fingerprint below with the SHA256SUMS.txt file on the release’s page yourself.` }, fpLine); return; }
+  const hit = known.get(fp);
+  R.innerHTML = hit ? cpBox({ kind: 'ok', head: `Anabasis ${hit.tag}, exactly as released`, text: `This file matches the ${hit.pre ? 'test build' : 'release'} published on GitHub${hit.date ? ' on ' + fmtDay(new Date(hit.date + 'T12:00')) : ''}, byte for byte.${vcmp(hit.tag, APP_VERSION) < 0 ? ` A newer version (${APP_VERSION}) is the one you’re using now.` : ''}` }, fpLine)
+    : cpBox({ kind: 'warn', head: 'Doesn’t match any release', text: `This file isn’t exactly any of the ${known.size} releases on GitHub. It may have been changed, saved again by a browser, or built by someone else from the source. Don’t trust it with private work unless you know where it came from; download a fresh copy from anabasis.zerohistory.net.` }, fpLine);
+}
+$('#copyPick').addEventListener('click', () => { $('#copyFile').value = ''; $('#copyFile').click(); });
+$('#copyFile').addEventListener('change', () => checkCopyFile($('#copyFile').files[0]));
+$('#copyClose').addEventListener('click', () => $('#copyDlg').close());
+$('#helpCopy').addEventListener('click', () => openCopyInfo());
+{ const w = copyWhere(); if (w.kind !== 'file') { $('#helpCopy').innerHTML = `${CP_ICON[w.kind]}${w.kind === 'ok' ? 'Official copy' : 'Not an official address'}`; $('#helpCopy').classList.add('copy-badge', w.kind); } } // the official-copy badge
+
+/* ---------- the alpha: a badge, what to try, and a warning before the browser's space runs out ---------- */
+async function openAlpha() {
+  $('#alphaVer').textContent = TEST_NAME;
+  const st = await storageStatus().catch(() => ({ supported: false }));
+  $('#alphaStorage').textContent = !st.supported ? 'This browser doesn’t report its storage.' : (st.persisted ? 'Storage in this browser is protected' : 'Storage in this browser isn’t protected yet (it usually is once you install the app or use it a few times)') + (st.quota ? `; using ${fmtBytes(st.usage)} of ${fmtBytes(st.quota)}.` : '.');
+  $('#alphaDlg').showModal();
+}
+if (IS_ALPHA) {
+  $('#alphaBadge').classList.remove('hidden');
+  if (PREFS.alphaSeen !== APP_VERSION) $('#alphaBadge').classList.add('fresh'); // a dot until you've looked, rather than a dialog in your way
+  $('#alphaBadge').addEventListener('click', () => { $('#alphaBadge').classList.remove('fresh'); PREFS.alphaSeen = APP_VERSION; savePrefs(); openAlpha(); });
+  $('#alphaClose').addEventListener('click', () => $('#alphaDlg').close());
+  $('#alphaNew').addEventListener('click', () => { $('#alphaDlg').close(); showWhatsNew(''); });
+  $('#alphaUsage').addEventListener('click', () => { $('#alphaDlg').close(); openUsage(); });
+  $('#alphaReport').addEventListener('click', () => { $('#alphaDlg').close(); $('#fbKind').value = 'bug'; openFeedback(); });
+}
+let storageWarned = false, storageAt = 0;
+async function storageWatch() { // once a session, when this browser's space for Anabasis is four-fifths used
+  if (storageWarned || Date.now() - storageAt < 300000) return; storageAt = Date.now();
+  const st = await storageStatus().catch(() => null);
+  if (st && st.quota && st.usage / st.quota > 0.8) { storageWarned = true; toast(`This browser’s space for Anabasis is nearly full (${fmtBytes(st.usage)} of ${fmtBytes(st.quota)}). Save your project file, and remove pictures or saved pages you no longer need.`, { label: 'Save now', fn: () => saveProject() }); }
+}
+
 /* ---------- Is there a newer version? (downloaded copies only, and only if you say so) ---------- */
 const IS_HOSTED = !!document.querySelector('meta[name=anabasis-installable]');
 async function updCheck(manual) {
-  if (IS_HOSTED && !manual) return null;
+  if (IS_HOSTED && !manual && !HOLD_ON) return null;
   try {
-    const r = await netFetch('https://api.github.com/repos/gmichaelrapp/anabasis/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    const r = await netFetch('https://api.github.com/repos/gmichaelrapp/anabasis/releases' + (IS_ALPHA ? '?per_page=20' : '/latest'), { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
-    const j = await r.json(), tag = String(j.tag_name || '').replace(/^v/, '');
+    let j = await r.json();
+    if (IS_ALPHA) j = (Array.isArray(j) ? j : []).filter(x => !x.draft && String(x.tag_name || '').startsWith('v' + APP_VERSION.split('.')[0] + '.')).sort((a, b) => vcmp(b.tag_name, a.tag_name))[0] || {}; // the newest build of this major version, test builds included
+    const tag = String(j.tag_name || '').replace(/^v/, '');
     PREFS.updAt = Date.now(); savePrefs();
-    if (tag && vcmp(tag, APP_VERSION) > 0) { $('#updMsg').textContent = `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`; $('#updBar').classList.remove('hidden'); return tag; }
+    if (tag && vcmp(tag, APP_VERSION) > 0) { $('#updMsg').textContent = HOLD_ON ? `Anabasis ${tag} is out. You’re staying on ${APP_VERSION}. Save your project file, then choose Update now.` : `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`; $('#updBar [data-ub=get]').textContent = HOLD_ON ? 'Update now' : 'Get it'; $('#updBar').classList.remove('hidden'); return tag; }
     if (manual) toast(`You have the newest version (${APP_VERSION}).`);
     return '';
   } catch (e) { if (manual) toast(PREFS.offline ? e.message : 'Couldn’t reach GitHub to check. Try again later.'); return null; }
 }
 $('#updBar').addEventListener('click', e => {
   const a = e.target.closest('[data-ub]'); if (!a) return;
-  if (a.dataset.ub === 'get') window.open('https://github.com/gmichaelrapp/anabasis/releases/latest', '_blank', 'noopener');
+  if (a.dataset.ub === 'get') { if (HOLD_ON) { updateNow(); return; } window.open('https://github.com/gmichaelrapp/anabasis/releases/latest', '_blank', 'noopener'); }
   $('#updBar').classList.add('hidden');
 });
-function updMaybe() { if (!IS_HOSTED && PREFS.updCheck && !PREFS.offline && Date.now() - (PREFS.updAt || 0) > 7 * DAY) updCheck(false); }
+function updMaybe() { if ((!IS_HOSTED || HOLD_ON) && (PREFS.updCheck || HOLD_ON) && !PREFS.offline && Date.now() - (PREFS.updAt || 0) > 7 * DAY) updCheck(false); }
+/* ---------- updates you control (3.0): stay on a version, update in one click ----------
+   The hosted copy's service worker keeps each version's files in a cache named for the folder it's served from
+   (tools/site/build_site.py). Staying on a version writes that cache's name into <tag>-hold; the worker then serves
+   it first and never clears it. Turning it off, or Update now, removes the hold, and the next load is the newest. */
+let HOLD_ON = false;
+async function swInfo() {
+  if (!IS_HOSTED || !('serviceWorker' in navigator) || !('caches' in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => null); if (!reg) return null;
+  // the worker names caches anabasis-[alpha-]<folder>-<version>: find this version's, rather than guess the prefix
+  const part = new URL(reg.scope).pathname.replace(/[^A-Za-z0-9]+/g, '_'), mine = (await caches.keys()).find(k => /^anabasis-(alpha-)?/.test(k) && k.endsWith(part + '-' + APP_VERSION) && k.length === k.indexOf(part) + part.length + 1 + APP_VERSION.length);
+  const tag = mine ? mine.slice(0, -(APP_VERSION.length + 1)) : (IS_ALPHA && /^alpha\./.test(location.hostname) ? 'anabasis-alpha-' : 'anabasis-') + part;
+  return { tag, cache: tag + '-' + APP_VERSION, hold: tag + '-hold', key: new URL('./hold', reg.scope).href };
+}
+async function holdState() { const w = await swInfo(); if (!w) return null; const r = await caches.has(w.hold).then(y => y ? caches.open(w.hold).then(c => c.match(w.key)) : null).catch(() => null); const n = r ? await r.text() : ''; return Object.assign(w, { held: n, mine: n === w.cache, ready: await caches.has(w.cache) }); }
+async function holdSet(on) {
+  const w = await holdState(); if (!w) return false;
+  if (!on) { await caches.delete(w.hold); HOLD_ON = false; try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ anabasis: 'tidy' }); } catch (e) {} return true; }
+  if (!w.ready) { toast('This copy isn’t fully kept for offline use yet. Reload once, then try again.'); return false; }
+  await caches.open(w.hold).then(c => c.put(w.key, new Response(w.cache, { headers: { 'Content-Type': 'text/plain' } }))); HOLD_ON = true; return true;
+}
+async function holdRender() {
+  const row = $('#stHoldRow'); if (!row) return;
+  const w = await holdState(); row.classList.toggle('hidden', !w);
+  if (!w) return;
+  $('#stHold').checked = w.mine; $('#stHold').parentElement.lastChild.textContent = ` Stay on this version (${APP_VERSION}) until I choose to update`;
+  $('#stHoldNote').textContent = w.mine ? 'You’re staying on this version. Anabasis checks once a week and tells you when there’s a newer one; updating is one click. Save your project file before you update.' : 'New versions arrive by themselves when you reload. Tick this to keep the one you have; Anabasis tells you when there’s a newer one, and updating is one click.';
+}
+$('#stHold').addEventListener('change', async e => {
+  const ok = await holdSet(e.target.checked); if (!ok) e.target.checked = false;
+  if (ok) toast(e.target.checked ? `Staying on ${APP_VERSION}. You’ll be told when there’s a newer version.` : 'New versions will arrive when you reload.');
+  if (ok && e.target.checked) { PREFS.updAt = 0; savePrefs(); } holdRender();
+});
+async function updateNow() { await holdSet(false); toast('Updating…'); setTimeout(() => location.reload(), 400); }
+holdState().then(w => { HOLD_ON = !!(w && w.mine); if (HOLD_ON) setTimeout(updMaybe, 4000); }).catch(() => {});
 
 const TOUR = [
   { t: 'Welcome to Anabasis', x: 'A writing and research desk for nonfiction: drafts, notes, sources and your research record in one project. Your work stays on this device. There’s no account and no server; Anabasis goes online only when you look up a source or back up to GitHub. This tour takes about two minutes.' },
@@ -11046,22 +12785,23 @@ const TOUR = [
 ];
 let tourAt = -1;
 function tourVisible(sel) { const el = sel && $(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(el).visibility !== 'hidden' ? el : null; }
-function startTour() {
+function startTour() { TOUR_STEPS = null; TOUR_DONE = 'Start writing';
   if (homeOn) closeHome(); if (boardOn) closeBoard(); if (planOn) closePlan();
   tourAt = -1; $('#tour').classList.remove('hidden'); tourGo(1);
 }
-function endTour() { $('#tour').classList.add('hidden'); tourAt = -1; PREFS.toured = true; savePrefs(); editor.focus({ preventScroll: true }); }
+function endTour() { $('#tour').classList.add('hidden'); tourAt = -1; TOUR_STEPS = null; TOUR_DONE = 'Start writing'; PREFS.toured = true; savePrefs(); editor.focus({ preventScroll: true }); }
 function tourGo(dir) {
   let i = tourAt;
-  do { i += dir; } while (i > 0 && i < TOUR.length && TOUR[i].sel && !tourVisible(TOUR[i].sel));
-  if (i < 0) i = 0; if (i >= TOUR.length) { endTour(); return; }
+  const T = TOUR_STEPS || TOUR;
+  do { i += dir; } while (i > 0 && i < T.length && T[i].sel && !tourVisible(T[i].sel));
+  if (i < 0) i = 0; if (i >= T.length) { endTour(); return; }
   tourAt = i; tourPlace();
 }
 function tourPlace() {
-  const st = TOUR[tourAt], el = tourVisible(st.sel), box = $('#tourBox'), spot = $('#tourSpot');
+  const T = TOUR_STEPS || TOUR, st = T[tourAt], el = tourVisible(st.sel), box = $('#tourBox'), spot = $('#tourSpot');
   $('#tourTitle').textContent = st.t; $('#tourText').textContent = st.x;
-  $('#tourStep').textContent = `${tourAt + 1} of ${TOUR.length}`;
-  $('#tourBack').disabled = tourAt === 0; $('#tourNext').textContent = tourAt === TOUR.length - 1 ? 'Start writing' : 'Next';
+  $('#tourStep').textContent = `${tourAt + 1} of ${T.length}`;
+  $('#tourBack').disabled = tourAt === 0; $('#tourNext').textContent = tourAt === T.length - 1 ? TOUR_DONE : 'Next';
   const W = innerWidth, H = innerHeight, bw = Math.min(360, W - 24);
   box.style.width = bw + 'px';
   if (!el) { spot.style.display = 'none'; box.style.left = (W - bw) / 2 + 'px'; box.style.top = Math.max(24, H / 2 - 120) + 'px'; }
@@ -11081,7 +12821,7 @@ addEventListener('resize', () => { if (tourAt >= 0) tourPlace(); });
 $('#helpTour').addEventListener('click', () => { $('#helpDlg').close(); startTour(); });
 $('#helpFeedback').addEventListener('click', openFeedback);
 $('#helpNew').addEventListener('click', () => { $('#helpDlg').close(); showWhatsNew(''); });
-$('#helpUpd').addEventListener('click', () => { if (IS_HOSTED) { toast('This copy updates itself. Reload the page to get the newest version.'); return; } updCheck(true); });
+$('#helpUpd').addEventListener('click', () => { if (IS_HOSTED && !HOLD_ON) { toast('This copy updates itself. Reload the page to get the newest version.'); return; } updCheck(true); });
 $('#aboutVersion').textContent = APP_VERSION;
 
 /* Labels written as a sibling of their field get tied to it, so screen readers announce every field by name. */
@@ -11346,7 +13086,7 @@ $('#qDlg').addEventListener('close', () => setTimeout(() => { socPend = null; },
    ================================================================ */
 const TRIPOD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M6 7a6 6 0 0 0 12 0"/><path d="M8.5 12 6 20M15.5 12 18 20M12 13v7"/></svg>';
 let ORS = null;
-const ORC = { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, selfTalk: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false };
+const ORC = { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, selfTalk: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false, who: '', whoAt: -9, topicAt: -9, askKind: '', askObj: '', offered: {}, rawNow: '', pushed: {} };
 function orcScript() {
   if (ORS) return ORS;
   const S = { subs: {}, syn: {}, groups: [], none: [] }; let g = null, rule = null;
@@ -11444,13 +13184,15 @@ function orcReply(text) {
 }
 const ORC_STOP = new Set('about above after again against also although among another because been before being between both cannot could does doing down during each either enough every from further have having here into itself just more most much must neither never other otherwise over perhaps quite rather really same should since some such than that their them then there these they thing things this those though through under until very want were what when where whether which while whom whose will with within without would your yours chapter draft today maybe probably think believe know feel source sources evidence write writing still about really'.split(' '));
 // what the conversation is about: a quoted phrase, a known name, a capitalised name, or the longest content word
+const ORC_LEAD = /^(Maybe|Perhaps|Probably|Possibly|Actually|Honestly|Really|Still|Also|Then|Now|Just|Well|Yet|Even|Only|Because|If|Since|Though|Although|While|After|Before|Once|Every|Some|Most|Many|Our|Their|His|Her|Its|These|Those|There|Here|Not|Nothing|Everything|Something|Anyway|Plus|Instead|Otherwise|Sometimes|Usually|Clearly|Obviously|Surely|Basically|Anything|Let|Let's|Should|Could|Would|Can|Do|Does|Did|Is|Are|Was|Were|Will|Have|Has|Had|Hmm|Oh|Hey|Right|Sure|Yeah|Nope|Thanks|Please|You|Your|Me|Am|Like|Kind|Sort|Lots|All|Any|No|Yes|Ok|Okay|So|And|But|Or|The|A|An|It|It's|This|That|That's|I|I'm|I've|I'd|I'll|We|They|He|She|My|What|Why|How|When|Where|Who|Which|Too|Very|Much|First|Second|Last|Next|Again|Today|Tomorrow|Yesterday)$/;
 function orcTopic(text) {
   const q = /["“]([^"”]{2,60})["”]/.exec(text); if (q) return q[1].trim();
   const low = text.toLowerCase();
   const ent = (P.entities || []).map(e => [e.name, ...(e.variants || [])]).flat().filter(n => n && n.length > 2).sort((a, b) => b.length - a.length).find(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(text));
   if (ent) return ent;
   const MONTHS = /^(January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Today|Yesterday|Tomorrow)$/;
-  const caps = [...text.matchAll(/(?:^|[^.!?]\s)((?:[A-Z][\wÀ-ɏ'-]+)(?:\s+(?:of|the|de|al|von|van|[A-Z][\wÀ-ɏ'-]+))*)/g)].map(m => m[1]).filter(w => !/^(I|I'm|I've|The|A|An|And|But|So|It|This|That|What|Why|How|When|Where|Who|Which|My|We|They|He|She|Yes|No|Ok|Okay|Oracle)$/.test(w) && !MONTHS.test(w));
+  // 3.0: a capital at the start of a sentence is grammar, not a name ("Maybe the real problem…"), and a name doesn't end in "of" or "the"
+  const caps = [...text.matchAll(/(?:^|[^.!?]\s)((?:[A-Z][\wÀ-ɏ'-]+)(?:\s+(?:of|the|de|al|von|van|[A-Z][\wÀ-ɏ'-]+))*)/g)].map(m => m[1]).map(w => { const ws = w.split(/\s+/); while (ws.length && (ORC_LEAD.test(ws[0]) || /^(of|the|de|al|von|van)$/i.test(ws[0]))) ws.shift(); while (ws.length > 1 && /^(of|the|de|al|von|van)$/.test(ws[ws.length - 1])) ws.pop(); return ws.join(' '); }).filter(w => w && !/^(of|the|de|al|von|van)\b/.test(w) && !/^(I|I'm|I've|I'd|I'll|The|A|An|And|But|So|It|It's|This|That|That's|What|Why|How|When|Where|Who|Which|My|We|They|He|She|Yes|No|Ok|Okay|Oracle)$/.test(w) && !MONTHS.test(w));
   if (caps.length) return caps.sort((a, b) => b.length - a.length)[0];
   const w = (low.match(/[a-zÀ-ɏ][a-zÀ-ɏ'-]{4,}/g) || []).filter(x => !ORC_STOP.has(x)).sort((a, b) => b.length - a.length)[0];
   return w || '';
@@ -11793,7 +13535,8 @@ function orcTopicStem(topic) {
   const kind = /^[A-ZÀ-Ý]/.test(topic) ? socNameKind(topic) : 'term', suits = kind === 'name' ? ['person', 'event'] : kind === 'event' ? ['event', 'term'] : [kind];
   const G = socData().filter(g => g.suits.some(x => suits.includes(x))); if (!G.length) return '';
   SOCX = socContext(topic);
-  return orcStem(socPick(G[Math.floor(Math.random() * G.length)], topic, kind), topic);
+  for (let i = 0; i < 8; i++) { const q = orcStem(socPick(G[Math.floor(Math.random() * G.length)], topic, kind), topic); if (q && !q.includes('___')) return q; } // 3.0: never a question with a blank left in it
+  return '';
 }
 // "yes", "no", "hmm": answered against what it just asked
 const ORC_SHORT = /^(?:(yes|yeah|yep|yup|sure|definitely|absolutely|of course|correct|i do|it is|it does)|(no|nope|nah|not really|not exactly|i do not think so|i don'?t think so)|(maybe|perhaps|possibly|i guess|i suppose|kind of|sort of|could be|partly)|(hmm+|hm+|um+|uh+|er+|ok|okay|k|right|i see|well|so|huh)|(exactly|true|fair|fair enough|good point|agreed|indeed|that'?s true|that'?s fair))[\s.!?…,]*$/i;
@@ -11891,6 +13634,7 @@ const ORC_RE = {
 function orcTurn(raw) {
   let text = String(raw || '').trim(); if (!text) return;
   orcPush('you', `<p>${esc(text)}</p>`, text);
+  ORC.rawNow = text; ORC.o3turn = false; ORC.prevKind = ORC.askKind; ORC.prevObj = ORC.askObj; ORC.prevObjId = ORC.askObjId; ORC.prevClaim = ORC.askClaim; ORC.askKind = ''; ORC.askObj = ''; ORC.askObjId = ''; ORC.askClaim = '';
   if (typeof orc2Pre === 'function') text = orc2Pre(text);
   ORC.said++; ORC.acts.length > 400 && (ORC.acts = ORC.acts.slice(-200));
   if (ORC_RE.sure.test(text)) ORC.certainty++;
@@ -11940,8 +13684,8 @@ function orcTurn(raw) {
   if (fx) { text = fx.focus; fx.rest.forEach(r => { const q = r.split(/\s+/).slice(0, 10).join(' ') + (r.split(/\s+/).length > 10 ? '…' : ''); ORC.mem.push({ t: vary(`{You also said|Earlier you mentioned}: “${q.replace(/[.!]$/, '')}”. {What did you mean by it?|Say more about that?|Does that still hold?}`), at: ORC.said - 3 }); }); ORC.mem = ORC.mem.slice(-6); }
   const norm = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim(), wc = norm ? norm.split(' ').length : 0;
   const same = wc >= 5 ? orcSame(norm) : null;
-  (fx ? full.split(/(?<=[.!?…])\s+(?=["“A-ZÀ-Ý])/) : [text]).forEach(t => { const n = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim(); ORC.you.push({ t: t.trim(), n, w: n ? n.split(' ').length : 0, at: ORC.said, feel: !!orcFeel(t) }); }); if (ORC.you.length > 60) ORC.you.splice(0, ORC.you.length - 60);
-  const out = (html, ask) => { ORC.last = text; ORC.asked = ask || htmlToText(html).trim().split(/\n/).pop(); orcSay(html); };
+  (fx ? full.split(/(?<=[.!?…])\s+(?=["“A-ZÀ-Ý])/) : [ORC.rawNow || text]).forEach(t => { const n = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim(); ORC.you.push({ t: t.trim(), n, w: n ? n.split(' ').length : 0, at: ORC.said, feel: !!orcFeel(t) }); }); if (ORC.you.length > 60) ORC.you.splice(0, ORC.you.length - 60);
+  const out = (html, ask, o3) => { ORC.last = text; ORC.asked = ask || htmlToText(html).trim().split(/\n/).pop(); if (o3) { ORC.askKind = o3.kind || ''; ORC.askObj = o3.obj || ''; ORC.askObjId = o3.objId || ''; } else { ORC.askKind = orc3AskKind(htmlToText(html)); ORC.askObj = ORC.askKind === 'author' ? ORC.who : ORC.askKind === 'cut' ? orc3CutObj(text) : ''; } ORC.askClaim = ORC.askKind ? (ORC.rawNow || text) : ''; orcSay(html); };
   // talk about the talk
   if (ORC_RE.rude.test(text)) return out(`<p>${orcOne('rude', ['Fair. I’m a blunt instrument: a script, no AI, and questions are most of what I have.', 'That’s fair. I only turn your words around and look things up in your notes.'])} If that isn’t what you need right now, try one of these. ${orcBtn('Check in', () => orcCheckin(false))} ${orcBtn('What’s open?', () => orcStatus('open'))} ${orcBtn('Ask Socrates', () => openSocrates({ fresh: true }))}</p>`);
   if (ORC_RE.meta.test(text)) return out(`<p>${orcOne('meta', ['Because the answers are yours, and you’ll trust them more than mine. I’m a script with a good memory for your notes, not an AI.', 'Questions are most of what I have. I can’t think, but I can look things up in your project: ask what you’ve written about something.', 'Socrates got the same complaint. It didn’t end well for him. But the answers you give are the useful part.'])}</p>`);
@@ -11951,18 +13695,20 @@ function orcTurn(raw) {
   if (ORC_RE.praise.test(text) && wc <= 9) return out(`<p>${orcOne('praise', ['Good. Keep going while it’s moving: what’s next?', 'Then let’s not stop. What do you need to know next?', 'Good. Say note: if there’s something you want to keep.'])}</p>`);
   if (ORC_RE.hi.test(text)) { const h = orcHour(), g = h < 5 ? 'You’re up late.' : h < 12 ? 'Good morning.' : h < 18 ? 'Hello again.' : 'Good evening.'; return out(`<p>${g} ${ORC.topic ? `Still on ${esc(ORC.topic)}?` : orcOne('hi', ['What are you working on?', 'Where did you leave off?'])}</p>`); }
   let m2;
-  if ((m2 = ORC_SHORT.exec(text))) return out(`<p>${esc(orcShort(m2))}</p>`);
+  if ((m2 = ORC_SHORT.exec(text))) { if (ORC.topicAt === ORC.said - 1) ORC.topicAt = ORC.said; /* a yes or a hmm keeps the subject as it was */ const f = orc3Short(m2); if (f) { ORC.o3turn = true; out(f.html, '', { kind: '' }); return; } return out(`<p>${esc(orcShort(m2))}</p>`); }
   if (same) {
     const q = same.t.split(/\s+/).slice(0, 8).join(' ') + (same.w > 8 ? '…' : '');
     return out(`<p>${orcOne('same', [`You said that before, almost word for word: “${esc(q)}” It seems to matter. What is it about it that won’t let go?`, `That’s the second time you’ve said it. What would it take to settle it, so you can move on?`, `You keep coming back to that. Is it the heart of the chapter, or the thing in its way?`])}</p>`);
   }
   const unsure = ORC_RE.unsure.test(text); if (unsure) ORC.unsure++;
   const topic = orcStrong(text);
-  if (topic) { ORC.topic = topic; ORC.topics[topic.toLowerCase()] = (ORC.topics[topic.toLowerCase()] || 0) + 1; }
-  const feel = orcFeel(text), people = orcPeople(text);
+  if (topic) { ORC.topic = topic; ORC.topicAt = ORC.said; ORC.topics[topic.toLowerCase()] = (ORC.topics[topic.toLowerCase()] || 0) + 1; }
+  { const w = orc3Who(text, topic); if (w) { ORC.who = w; ORC.whoAt = ORC.said; } }
+  const feel = orcFeel(text), o3 = feel ? null : orc3Say(text), people = o3 ? '' : orcPeople(text);
   let html = '';
   if (feel) html = `<p>${esc(feel)}</p>`;
-  else if (people) html = people;
+  else if (o3) { html = o3.html; ORC.o3turn = true; }
+  else if (people) html = people + orc3Ground(text);
   else {
     const r = orcReply(text);
     if (r) html = `<p>${esc(r.text)}</p>`;
@@ -11991,7 +13737,7 @@ function orcTurn(raw) {
   if (unsure && ORC.unsure >= 3 && ORC.unsure % 3 === 0) html += orcNudge();
   else if (topic && ORC.topics[topic.toLowerCase()] === 4) html += `<p class="orc-nudge">We keep coming back to <b>${esc(topic)}</b>. ${orcBtn('Everything about ' + esc(topic), () => openDesk('about', topic))} or <b>argue the other side</b> of what you think about it?</p>`;
   else if (ORC.said >= 24 && !ORC.longSaid) { ORC.longSaid = true; html += `<p class="orc-nudge">We’ve been at this a while. Keep what’s useful before it scrolls away? ${orcBtn('Save this conversation to the journal', orcSaveJournal)}</p>`; }
-  out(html);
+  out(html, undefined, o3);
 }
 function orcSaveJournal() {
   const lines = ORC.log.map(m => `${m.who === 'you' ? 'You' : 'Oracle'}: ${m.text.replace(/\s+/g, ' ').trim()}`).join('\n');
@@ -11999,7 +13745,7 @@ function orcSaveJournal() {
   jLog('did', 'Talked it through with the Oracle.\n\n' + lines, { tags: ['oracle'] }); markDirty(); renderResearch();
   toast('Saved the conversation to today’s journal.');
 }
-function orcNew() { Object.assign(ORC, { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false }); orcGreet(); }
+function orcNew() { Object.assign(ORC, { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false, who: '', whoAt: -9, topicAt: -9, askKind: '', askObj: '', offered: {}, rawNow: '', pushed: {} }); orcGreet(); }
 function orcMount(body) {
   body.innerHTML = `<div class="orc">
     <div class="orc-head"><span class="orc-badge" aria-hidden="true">${TRIPOD}</span><div class="orc-t"><b>The Oracle</b><span class="small muted">Questions from your own words and notes. No AI: it reflects, it doesn’t think.</span></div><button class="small" id="orcSave" title="Save this conversation to today’s journal">Save to journal</button><button class="small ghost" id="orcNew">New</button></div>
@@ -12026,7 +13772,7 @@ $('#spBody').addEventListener('click', e => {
    to the passage when there is one. */
 let SOC = null, socRange = null, socDeal = [], socKindNow = 'none';
 const socSeen = new Set();
-const OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg>';
+const OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg>';
 const SOC_TAG = {};
 function socData() {
   if (SOC) return SOC;
@@ -12178,7 +13924,7 @@ $('#socShuffle').addEventListener('click', () => socShuffle());
    State the claim, say what its key word means, meet a passage from your own project that pushes against it,
    mend the claim, answer one last question, and keep the before and after in the journal. No AI: the passage
    is found by the same word-weighted search the Oracle uses. */
-const SOC_OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5 8 7.6h8l2.5-2.1V14a6.5 6.5 0 0 1-13 0z"/><circle cx="9.3" cy="11" r="2"/><circle cx="14.7" cy="11" r="2"/><path d="m11.2 13.6.8 1.3.8-1.3"/></svg>';
+const SOC_OWL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-3.6 0-6 2.4-6 5.6 0 1 .2 1.9.6 2.7-.4.9-.6 1.9-.6 3 0 3 2.6 5.2 6 5.2s6-2.2 6-5.2c0-1.1-.2-2.1-.6-3 .4-.8.6-1.7.6-2.7C18 6.4 15.6 4 12 4z"/><circle cx="9.6" cy="9.4" r="1.8"/><circle cx="14.4" cy="9.4" r="1.8"/><path d="m11.3 11.6.7 1.1.7-1.1"/><path d="M7.4 14.5c.6 2.3 2 3.8 3.3 4.4M16.6 14.5c-.6 2.3-2 3.8-3.3 4.4"/></svg>';
 const SX = { step: '', claim: '', term: '', def: '', against: null, ex: '', answer: '', revised: '', test: '', testA: '', log: [] };
 // Socrates' voice: ironic, patient, a gadfly who claims to know nothing
 const SOC_V = {
@@ -12240,7 +13986,7 @@ function socTalkTerm(claim) {
 }
 function socTalkOpen(claim) {
   if (!$('#socDlg').open) openSocrates({ fresh: true, about: claim || '' });
-  Object.assign(SX, { step: '', claim: '', term: '', def: '', against: null, ex: '', answer: '', revised: '', test: '', testA: '', log: [] });
+  Object.assign(SX, { step: '', claim: '', term: '', def: '', against: null, ex: '', answer: '', revised: '', test: '', testA: '', log: [], pushed: {}, open: '', mark: null, conceded: false, testQ: '' });
   $('#socDone').hidden = true; $('#socForm').hidden = false;
   socTalkView(true); WK.id = '';
   claim = (claim || '').trim();
@@ -12249,16 +13995,23 @@ function socTalkOpen(claim) {
 }
 function socTalkStart(claim) {
   SX.claim = claim.replace(/^["“]|["”]$/g, ''); SX.term = socTalkTerm(SX.claim); SX.step = 'define';
-  socSays(`<p>You say: <b>“${esc(SX.claim)}”</b> ${esc(socV('open'))}</p><p>${esc(socV('define', { t: SX.term }))}</p>`);
+  SX.mark = sx3Marked(SX.claim);
+  const reg = SX.mark ? ` <span class="soc-reg">${esc(sx3MarkLine(SX.mark))}</span>` : '';
+  socSays(`<p>You say: <b>“${esc(SX.claim)}”</b> ${esc(socV('open'))}${reg}</p><p>${esc(socV('define', { t: SX.term }))}</p>`);
 }
 // a passage from your own project that pushes against the claim: close in words, with a turn of contrast in it
 function socTalkAgainst() {
   const hits = zxFind(SX.claim + ' ' + SX.term, { kinds: ['para', 'note'], n: 12, min: 1 }).filter(h => !rmNorm(h.it.tx).includes(rmNorm(SX.claim).slice(0, 60)));
   const turn = /\b(but|however|although|though|yet|except|only|instead|despite|unless|contrary|whereas|not|never|fewer|less|rather|hardly|doubt\w*)\b/i;
   const qs = new Set(zxToks(SX.claim + ' ' + SX.term)), sents = t => (t.match(/[^.!?]+[.!?]+["”’)]*|[^.!?]+$/g) || [t]).map(x => x.trim()).filter(x => !/\?["”’)]*$/.test(x) && x.split(/\s+/).length >= 5);
-  const ok = hits.filter(x => x.hit >= Math.min(2, qs.size) && sents(x.it.tx).length);
-  const h = ok.find(x => sents(x.it.tx).some(y => turn.test(y))) || ok[0]; if (!h) return null;
-  const sent = sents(h.it.tx).sort((a, b) => zxToks(b).filter(w => qs.has(w)).length + (turn.test(b) ? 1 : 0) - zxToks(a).filter(w => qs.has(w)).length - (turn.test(a) ? 1 : 0))[0];
+  // 3.0: a sentence that only says the claim again is agreement, not a test; it can't be the passage held against it
+  const cq = new Set(zxToks(SX.claim)), echo = y => { const t = zxToks(y); if (!t.length || !cq.size) return false; const k = t.filter(w => cq.has(w)).length; return k / Math.min(t.length, cq.size) >= 0.6; };
+  const usable = x => sents(x.it.tx).filter(y => !echo(y)), strong = /\b(but|however|although|though|yet|except|instead|despite|unless|contrary|whereas|rather than|on the other hand|nevertheless|still)\b/i;
+  const score = y => zxToks(y).filter(w => qs.has(w)).length + (strong.test(y) ? 3 : turn.test(y) ? 1 : 0);
+  // a sentence with a real turn in it may share only one word with the claim; anything else needs two
+  const ok = hits.filter(x => usable(x).length && (x.hit >= Math.min(2, qs.size) || usable(x).some(y => strong.test(y))));
+  const h = ok.slice().sort((a, b) => Math.max(...usable(b).map(score)) - Math.max(...usable(a).map(score)))[0]; if (!h) return null;
+  const sent = usable(h).sort((a, b) => score(b) - score(a))[0];
   return { it: h.it, ex: sent.length > 240 ? sent.slice(0, 237).replace(/\s+\S*$/, '') + '…' : sent };
 }
 function socTalkAnswer(text) {
@@ -12267,7 +14020,9 @@ function socTalkAnswer(text) {
   SX.log.push({ who: 'you', text }); socTalkRender();
   if (SX.step === 'ask') return socTalkStart(text);
   if (SX.step === 'define') {
-    SX.def = text; SX.step = 'counter';
+    const weak = sx3WeakDef(text, SX.term);
+    if (weak && !SX.pushed.define) { SX.pushed.define = true; return socSays(`<p>${esc(weak)}</p>`); }
+    SX.def = SX.def ? SX.def + ' ' + text : text; SX.step = 'counter';
     const a = socTalkAgainst();
     if (a) {
       SX.against = a.it; SX.ex = a.ex;
@@ -12278,31 +14033,78 @@ function socTalkAnswer(text) {
     return socSays(`<p>${esc(socV('none', { t: SX.term }))}</p>`);
   }
   if (SX.step === 'counter') {
-    SX.answer = text; SX.step = 'revise';
+    const how = sx3Reply(text);
+    if (how === 'dismiss' && !SX.pushed.counter && SX.ex) { SX.pushed.counter = true; SX.answer = text; return socSays(`<p>${esc(sx3Dismiss(text))}</p>`); }
+    SX.answer = SX.answer && SX.pushed.counter ? SX.answer + ' / ' + text : text; SX.step = 'revise';
+    if (how === 'concede') { SX.conceded = true; return socSays(`<p>${esc(vary('{Then the claim must bend.|Good: you gave ground where the evidence asked you to.|Then we have learned something.}'))} ${esc(socV('revise'))}</p>`); }
     const holds = /^(it\s+)?(survives|holds|stands|still (holds|stands)|is fine|no change|unchanged|same|yes)\b/i.test(text);
     return socSays(`<p>${esc(socV(holds ? 'same' : 'revise'))}</p>`);
   }
   if (SX.step === 'revise') {
-    SX.revised = /^(same|unchanged|no change|as before)\b/i.test(text) ? SX.claim : text; SX.step = 'test';
+    const same = /^(same|unchanged|no change|as before)\b/i.test(text) || rmNorm(text) === rmNorm(SX.claim) || sx3Unsure(text);
+    if (same && SX.conceded && !SX.pushed.revise) { SX.pushed.revise = true; return socSays(`<p>${esc(vary('{You granted that it did not survive, and yet you say it just as before.|A moment ago you gave ground. Now you take it all back?}'))} ${esc(vary('{Which is it?|Try again: what must change?}'))}</p>`); }
+    SX.revised = same ? SX.claim : text; SX.step = 'test';
+    const hedge = sx3Hedge(SX.claim, SX.revised);
+    if (hedge) { const r = SX.revised.trim().replace(/[.!]+$/, ''); SX.testQ = `If ${r.charAt(0).toLowerCase() + r.slice(1)}, what accounts for the rest?`; SX.test = vary(`{You say “${hedge}” now.|“${hedge}”: a careful word.}`) + ' ' + vary(`{Then what accounts for the rest, and does your draft say so?|Then what accounts for the part “${hedge}” leaves out?}`); return socSays(`<p>${esc(socV('test', { q: SX.test }))}</p>`); }
     const G = socData().filter(g => ['evidence', 'implications', 'alternatives', 'assumptions'].includes(g.id)), g = G[Math.floor(Math.random() * G.length)];
     const k0 = socKindNow; socKindNow = 'claim'; SOCX = socContext(SX.revised);
     SX.test = socText(socPick(g, SX.revised, 'claim'), SX.revised); socKindNow = k0;
     return socSays(`<p>${esc(socV('test', { q: SX.test }))}</p>`);
   }
-  if (SX.step === 'test') { SX.testA = text; SX.step = 'done'; return socTalkDone(); }
+  if (SX.step === 'test') { SX.testA = text; SX.open = sx3Unsure(text) ? (SX.testQ || SX.test) : ''; SX.step = 'done'; return socTalkDone(); }
 }
 function socTalkDone() {
   $('#socForm').hidden = true;
   const changed = rmNorm(SX.revised) !== rmNorm(SX.claim);
-  socSays(`<p>${esc(socV('close'))}</p>`);
+  socSays(`<p>${SX.open ? esc(vary('{Then that is where to look next. Not knowing is where inquiry starts.|Good: an honest “I don’t know” is worth more than a confident guess. Keep the question.}')) : esc(socV('close'))}</p>`);
   const d = $('#socDone'); d.hidden = false;
-  d.innerHTML = `<dl class="soc-sum"><dt>Before</dt><dd>${esc(SX.claim)}</dd><dt>What you mean by “${esc(SX.term)}”</dt><dd>${esc(SX.def)}</dd>${SX.ex ? `<dt>Tested against</dt><dd>“${esc(SX.ex)}”</dd>` : ''}<dt>${changed ? 'After' : 'After (unchanged)'}</dt><dd><b>${esc(SX.revised)}</b></dd></dl>
-    <div class="soc-acts"><button class="primary" id="sxSave">Save to the journal</button><button id="sxCopy">Copy the claim</button><button class="ghost" id="sxAgain">Examine another</button></div>`;
+  d.innerHTML = `<dl class="soc-sum"><dt>Before</dt><dd>${esc(SX.claim)}</dd><dt>What you mean by “${esc(SX.term)}”</dt><dd>${esc(SX.def)}</dd>${SX.ex ? `<dt>Tested against</dt><dd>“${esc(SX.ex)}”</dd>` : ''}<dt>${changed ? 'After' : 'After (unchanged)'}</dt><dd><b>${esc(SX.revised)}</b></dd>${SX.open ? `<dt>Still open</dt><dd>${esc(SX.open)}</dd>` : ''}</dl>
+    <div class="soc-acts"><button class="primary" id="sxSave">Save to the journal</button>${SX.open ? '<button id="sxQ">Add it as a research question</button>' : ''}<button id="sxCopy">Copy the claim</button><button class="ghost" id="sxAgain">Examine another</button></div>`;
   $('#sxSave').focus();
+  if (SX.open) $('#sxQ').addEventListener('click', e => { const it = plNewItem('', null, { type: 'question', title: SX.open.slice(0, 300), status: 'open' }); markDirty(); renderResearch(); e.target.disabled = true; e.target.textContent = 'Added'; toast('Added to your research questions.'); if (it) SX.qId = it.id; });
 }
+/* Socrates listens (3.0): a definition that only repeats the word, a counter-passage waved away, ground given and
+   then taken back, a claim hedged, and "I don't know" taken as the start of an inquiry rather than the end of one. */
+function sx3WeakDef(text, term) {
+  const t = text.trim().replace(/[.!]+$/, ''), w = t.split(/\s+/).filter(Boolean), stems = new Set(String(term).toLowerCase().split(/\s+/).map(wstem).filter(x => x.length > 2));
+  if (/^(you know|it'?s obvious|obvious(ly)?|everyone knows|it means what it says|what it says|the usual|the normal meaning|i don'?t know|dunno|idk|no idea|not sure)\b/i.test(t)) return vary('{That is what everyone says, and so it tells us nothing.|If it were obvious, we would not disagree about it.} {Tell me what would count as “' + term + '”, and what would not.|Give me an example of it, and one of something that is not quite it.}');
+  const own = w.map(x => wstem(x.replace(/[^\p{L}'’-]/gu, '')));
+  const inner = own.filter(x => x && !stems.has(x) && !ZX_STOP.has(x) && !ORC_STOP.has(x) && !/^(mean|means|meant|is|are|the|a|an|of|to|it|that)$/.test(x));
+  if (stems.size && own.some(x => stems.has(x)) && inner.length < 3) return vary('{You have used the word to define itself.|That is the word again, in a new coat.} {Say it without “' + term + '”: what would I see, if I were there?|What would count as “' + term + '”, and what would not?}');
+  if (w.length < 4) return vary('{That is short, and short definitions hide a great deal.|A few words can mean many things.} {What would count as “' + term + '”, and what would not?|Give me one example, and one near miss.}');
+  return '';
+}
+function sx3Reply(text) {
+  const t = text.toLowerCase();
+  if (/\b(you'?re right|fair( point| enough)?|good point|true|i concede|granted|it doesn'?t|it does not|no,? it doesn'?t|not really|it needs? (to change|changing|work)|i was wrong|overstated|too strong)\b/.test(t) && !/\b(not true|isn'?t true|not fair)\b/.test(t)) return 'concede';
+  if (/\b(doesn'?t matter|does not matter|irrelevant|not relevant|beside the point|don'?t care|ignore it|whatever|wrong|exaggerat\w*|biased|unreliable|lying|lies|can'?t be trusted|propaganda|not important|no bearing)\b/.test(t)) return 'dismiss';
+  return '';
+}
+function sx3Dismiss(text) {
+  if (/\b(exaggerat\w*|biased|unreliable|lying|lies|can'?t be trusted|propaganda)\b/i.test(text)) {
+    const X = ((text.match(/\b[A-ZÀ-Ý][\p{L}'’-]{2,}\b/gu) || []).filter(w => !ORC_LEAD.test(w))[0]) || 'this witness';
+    return vary(`{You doubt ${X}. Do you doubt ${X} everywhere, or only here?|Then ${X} is not to be trusted. Everywhere, or only where ${X} disagrees with you?}`) + ' ' + vary(`{If you rely on ${X} elsewhere in your draft, what makes this place different?|What would a fair reader make of trusting a source when it helps and not when it hurts?}`);
+  }
+  return vary('{You set it aside quickly.|That was quick.} {Why does it not count: because it is wrong, or because it is about something else?|If it does not matter, say why, so a reader who thinks it does will follow you.}');
+}
+function sx3Hedge(before, after) {
+  const H = /\b(mostly|largely|mainly|chiefly|partly|in part|often|usually|generally|primarily|to some extent|in large part|more than|less than|at least in part|probably|likely)\b/i, m = H.exec(after);
+  return m && !H.test(before) ? m[1].toLowerCase() : '';
+}
+const sx3Unsure = t => /^\s*(i\s+)?(don'?t know|do not know|dunno|no idea|not sure|unsure|idk|i'?m not sure|hard to say|can'?t say|\?+|hmm+|no clue)\b/i.test(t) || t.trim().length < 3;
+// the claim as you marked it in the draft, if you did: its status, and whether anything cites it
+function sx3Marked(claim) {
+  const q = new Set(zxToks(claim)); if (q.size < 3) return null;
+  let best = null;
+  rmAll('cl').forEach(p => { const t = zxToks(p.text || ''); if (!t.length) return; const k = t.filter(w => q.has(w)).length / Math.min(t.length, q.size); if (k >= 0.6 && (!best || k > best.k)) best = { p, k }; });
+  if (!best) return null;
+  const c = clById(best.p.pid) || { status: 'open' }, d = rmDoc(best.p.docId);
+  return { p: best.p, st: c.status, cites: (best.p.cites || []).length, doc: d ? d.title || 'Untitled' : '' };
+}
+function sx3MarkLine(m) { const st = (CL_ST[m.st] || CL_ST.open).short.toLowerCase(); return `You marked this as a claim in “${m.doc}”: ${st}, ${m.cites ? `with ${m.cites} ${m.cites === 1 ? 'citation' : 'citations'}` : 'with nothing citing it yet'}.`; }
 function socTalkSave() {
   const where = SX.against ? (SX.against.k === 'note' ? `note “${SX.against.title}”` : `“${SX.against.d.title || 'Untitled'}”`) : '';
-  const e = jLog('idea', `Examined a claim with Socrates.\n\nBefore: ${SX.claim}\nWhat I mean by “${SX.term}”: ${SX.def}${SX.ex ? `\nTested against (${where}): “${SX.ex}”\nMy answer: ${SX.answer}` : `\nAgainst it: ${SX.answer}`}\nAfter: ${SX.revised}${SX.test ? `\n\n${SX.test}\n${SX.testA}` : ''}`, { tags: ['socrates'] });
+  const e = jLog('idea', `Examined a claim with Socrates.\n\nBefore: ${SX.claim}${SX.mark ? `\n(${sx3MarkLine(SX.mark)})` : ''}\nWhat I mean by “${SX.term}”: ${SX.def}${SX.ex ? `\nTested against (${where}): “${SX.ex}”\nMy answer: ${SX.answer}` : `\nAgainst it: ${SX.answer}`}\nAfter: ${SX.revised}${SX.test ? `\n\n${SX.test}\n${SX.testA}` : ''}${SX.open ? '\nStill open.' : ''}`, { tags: ['socrates'] });
   if (SX.against && SX.against.k === 'note') e.links.push({ k: 'note', id: SX.against.n.id });
   markDirty(); renderResearch(); toast('Saved to today’s journal, before and after.');
   $('#sxSave').disabled = true; $('#sxSave').textContent = 'Saved';
@@ -12512,7 +14314,39 @@ let deskOn = false, deskView = 'threads', deskSel = null, deskJ = [];
 const TILE_TYPES = [['stat', 'Number'], ['chart', 'Chart'], ['map', 'Map of places'], ['timeline', 'Timeline'], ['table', 'Table'], ['text', 'Text'], ['image', 'Image'], ['video', 'Video']];
 const TILE_NAME = Object.fromEntries(TILE_TYPES);
 const AGG = [['latest', 'Latest value'], ['sum', 'Total'], ['avg', 'Average'], ['max', 'Highest'], ['min', 'Lowest'], ['count', 'Number of rows'], ['first', 'First value']];
-const dsById = id => (P.datasets || []).find(d => d.id === id);
+const dsById = id => (/^proj:/.test(id || '') ? projDataset(id.slice(5)) : (P.datasets || []).find(d => d.id === id));
+/* data from this project (3.0): datasets built from the project as it is, kept up to date by themselves, for any
+   dashboard or chart. Nothing is stored: each is worked out when it's used (and reused for a moment). */
+const PROJ_DS = [['words', 'Words by chapter'], ['cites', 'Citations by chapter'], ['days', 'Words written, the last 90 days'], ['srctype', 'Sources by type'], ['srcyear', 'Sources by year published'], ['notekind', 'Notes by kind']];
+let projCache = { t: 0, m: null };
+function projDataset(k) {
+  const lab = (PROJ_DS.find(x => x[0] === k) || [])[1]; if (!lab) return null;
+  if (Date.now() - projCache.t > 1500 || projCache.p !== P) projCache = { t: Date.now(), m: new Map(), p: P };
+  if (projCache.m.has(k)) return projCache.m.get(k);
+  if (curDocId) syncEditor();
+  const count = (list, key) => { const m = new Map(); list.forEach(x => { const v = key(x); if (v) m.set(v, (m.get(v) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]); };
+  const docs = binderOrder().filter(d => d.role !== 'notes'), box = d => { const t = document.createElement('template'); t.innerHTML = d.html || ''; return t.content; };
+  let cols, rows;
+  if (k === 'words') { cols = ['Chapter', 'Words', 'Target']; rows = docs.map(d => [d.title || 'Untitled', String(docWords(d)), d.target ? String(d.target) : '']); }
+  else if (k === 'cites') { cols = ['Chapter', 'Citations', 'Sources cited']; rows = docs.map(d => { const c = box(d), cs = [...c.querySelectorAll('.cite')], ids = new Set(cs.flatMap(x => (x.dataset.ids || x.dataset.id || '').split(',').filter(Boolean))); return [d.title || 'Untitled', String(cs.length), String(ids.size)]; }); }
+  else if (k === 'days') { cols = ['Date', 'Words']; rows = []; const days = (P.stats && P.stats.days) || {}; for (let i = 89; i >= 0; i--) { const dt = new Date(); dt.setDate(dt.getDate() - i); const key = todayKey(dt); rows.push([key, String((days[key] || {}).a || 0)]); } }
+  else if (k === 'srctype') { cols = ['Type', 'Sources']; rows = count(P.sources || [], s => DESC_BY_TYPE[s.csl && s.csl.type] || (s.csl && s.csl.type) || 'Other').map(([a, b]) => [a, String(b)]); }
+  else if (k === 'srcyear') { cols = ['Year', 'Sources']; const by = count(P.sources || [], s => { const y = s.csl && s.csl.issued && s.csl.issued['date-parts'] && s.csl.issued['date-parts'][0] && s.csl.issued['date-parts'][0][0]; return y ? String(y) : ''; }); rows = by.sort((a, b) => +a[0] - +b[0]).map(([a, b]) => [a, String(b)]); }
+  else { cols = ['Kind', 'Notes']; rows = count(P.notes || [], n => ({ quote: 'Quotations', paraphrase: 'Paraphrases', summary: 'Summaries', idea: 'Ideas' }[n.kind] || (n.kind ? n.kind[0].toUpperCase() + n.kind.slice(1) : 'Other'))).map(([a, b]) => [a, String(b)]); }
+  const ds = { id: 'proj:' + k, name: 'This project: ' + lab.toLowerCase(), cols, rows, sourceId: '', note: 'Built from this project as it is now; it updates by itself.', live: true };
+  projCache.m.set(k, ds); return ds;
+}
+// a dashboard of the project, in one go: words, pace, sources and notes
+function projectDashboard() {
+  const b = newDashboard(); b.title = (P.title || 'This project') + ': the work so far'; b.subtitle = 'Built from the project; it updates as you write.';
+  const T = (type, ds, extra) => normTile(Object.assign({ id: uid('tl'), type, ds: 'proj:' + ds }, extra));
+  b.tiles = [T('stat', 'words', { title: 'Words so far', col: 'Words', agg: 'sum', w: 1, h: 1 }), T('stat', 'days', { title: 'Words, last 90 days', col: 'Words', agg: 'sum', w: 1, h: 1 }),
+    T('stat', 'srctype', { title: 'Sources', col: 'Sources', agg: 'sum', w: 1, h: 1 }), T('stat', 'notekind', { title: 'Notes', col: 'Notes', agg: 'sum', w: 1, h: 1 }),
+    T('chart', 'words', { title: 'Words by chapter', kind: 'hbar', labelCol: 'Chapter', valueCols: ['Words'], w: 2, h: 2 }), T('chart', 'days', { title: 'Words written each day', kind: 'bar', labelCol: 'Date', valueCols: ['Words'], w: 2, h: 2 }),
+    T('chart', 'cites', { title: 'Citations by chapter', kind: 'hbar', labelCol: 'Chapter', valueCols: ['Citations'], w: 2, h: 2 }), T('chart', 'srctype', { title: 'Sources by type', kind: 'hbar', labelCol: 'Type', valueCols: ['Sources'], w: 2, h: 2 }),
+    T('chart', 'srcyear', { title: 'Sources by year published', kind: 'bar', labelCol: 'Year', valueCols: ['Sources'], w: 2, h: 2 }), T('chart', 'notekind', { title: 'Notes by kind', kind: 'hbar', labelCol: 'Kind', valueCols: ['Notes'], w: 2, h: 2 })].filter(Boolean);
+  b.modified = nowISO(); markDirty(); return b;
+}
 const dbById = id => (P.dashboards || []).find(d => d.id === id);
 const colIdx = (ds, name) => ds ? ds.cols.indexOf(name) : -1;
 const colVals = (ds, name) => { const i = colIdx(ds, name); return i < 0 ? [] : ds.rows.map(r => r[i]); };
@@ -12526,7 +14360,7 @@ function colType(ds, i) {
   return 'text';
 }
 function pickFile(accept) {
-  return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.hidden = true; i.addEventListener('change', () => { res(i.files[0] || null); i.remove(); }); document.body.append(i); i.click(); });
+  return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = pickAccept(accept); i.hidden = true; i.addEventListener('change', () => { res(i.files[0] || null); i.remove(); }); document.body.append(i); i.click(); });
 }
 function gridFromText(text) {
   const g = parseGrid(text); if (!g) return null;
@@ -12536,7 +14370,7 @@ function gridFromText(text) {
   return { cols: head, rows: g.body.map(r => head.map((_, i) => r[i] == null ? '' : String(r[i]))) };
 }
 function newDataset(name, grid, extra) { const d = Object.assign({ id: uid('ds'), name: name || 'Data', cols: grid.cols, rows: grid.rows, sourceId: '', note: '', created: nowISO(), modified: nowISO() }, extra); (P.datasets = P.datasets || []).push(d); markDirty(); return d; }
-function datasetCSV(ds) { const q = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v); return [ds.cols, ...ds.rows].map(r => r.map(q).join(',')).join('\n'); }
+function datasetCSV(ds) { const q = v => { const t = csvSafe(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }; return [ds.cols, ...ds.rows].map(r => r.map(q).join(',')).join('\n'); }
 function importDataset(replace) {
   return new Promise(res => {
     const d = $('#dsImpDlg'), tbls = tablesAsText();
@@ -12598,6 +14432,7 @@ function tileChartSpec(t, px) {
   let idx;
   if (t.kind === 'hist') idx = pick(t.valueCols.slice(0, 1));
   else if (t.kind === 'choro') idx = pick([t.labelCol, ...t.valueCols.slice(0, 1)]);
+  else if (t.kind === 'slope') idx = pick([t.labelCol, ...t.valueCols.slice(0, 2)]);
   else if (t.kind === 'scatter') idx = pick([t.labelCol, ...t.valueCols.slice(0, 3), t.groupCol || '']);
   else idx = pick([t.labelCol, ...t.valueCols]);
   if (!idx.length) return null;
@@ -12688,7 +14523,8 @@ function deskData() {
   if (!dataSel || !(dsById(dataSel) || dbById(dataSel))) dataSel = (dbs[0] || ds[0] || {}).id || null;
   const li = (x, kind) => `<li class="${x.id === dataSel ? 'on' : ''}" data-j="${DJ(() => { dataSel = x.id; renderDesk(); })}"><span class="t">${esc((kind === 'db' ? x.title : x.name) || 'Untitled')}</span><em>${kind === 'db' ? x.tiles.length : x.rows.length}</em></li>`;
   const side = `<aside class="desk-side j-side d-side"><h6>Dashboards <button class="ghost small hl" data-j="${DJ(() => { const b = newDashboard(); dataSel = b.id; dbEdit = true; renderDesk(); })}" aria-label="New dashboard">＋</button></h6><ul class="desk-list" aria-label="Dashboards">${dbs.map(x => li(x, 'db')).join('') || '<li class="muted small">None yet</li>'}</ul>
-    <h6>Datasets <button class="ghost small hl" data-j="${DJ(async () => { const d = await importDataset(); if (d) { dataSel = d.id; renderDesk(); } })}" aria-label="Add a dataset">＋</button></h6><ul class="desk-list" aria-label="Datasets">${ds.map(x => li(x, 'ds')).join('') || '<li class="muted small">None yet</li>'}</ul></aside>`;
+    <h6>Datasets <button class="ghost small hl" data-j="${DJ(async () => { const d = await importDataset(); if (d) { dataSel = d.id; renderDesk(); } })}" aria-label="Add a dataset">＋</button></h6><ul class="desk-list" aria-label="Datasets">${ds.map(x => li(x, 'ds')).join('') || '<li class="muted small">None yet</li>'}</ul>
+    <h6>From this project</h6><ul class="desk-list" aria-label="Data from this project">${PROJ_DS.map(([k]) => li(projDataset(k), 'ds')).join('')}</ul><button class="small" data-j="${DJ(() => { const b = projectDashboard(); dataSel = b.id; dbEdit = false; renderDesk(); toast('A dashboard of this project: it updates as you write. Edit its tiles, or export it as a web page.'); })}">Dashboard of this project</button></aside>`;
   const cur = dbById(dataSel), curDs = dsById(dataSel);
   let main = '';
   if (!cur && !curDs) main = `<div class="desk-empty"><p><b>Show your data, with its sources.</b></p><p>Add a dataset (a CSV or a table from one of your documents), then lay out a dashboard: headline numbers, charts, maps of places, timelines, searchable tables, text, images and video. Every tile credits its source, and the whole dashboard exports as one web page you can publish.</p><p><button class="primary" data-j="${DJ(async () => { const d = await importDataset(); if (d) { dataSel = d.id; renderDesk(); } })}">Import a CSV…</button> <button data-j="${DJ(() => { const d = datasetFromDocTable(); if (d) { dataSel = d.id; renderDesk(); } })}">Use a table from this document</button> <button data-j="${DJ(() => { const d = newDataset('Example: defense spending', gridFromText(DEMO_CSV)); d.note = 'Illustrative figures for trying out the dashboard.'; const b = newDashboard(); b.title = 'Defense spending at a glance'; b.tiles = [Object.assign(newTile('stat', d), { title: 'Poland, 2024', col: 'Poland', agg: 'latest', suffix: '% of GDP', fmt: 'd1' }), Object.assign(newTile('stat', d), { title: 'Estonia, 2024', col: 'Estonia', agg: 'latest', suffix: '% of GDP', fmt: 'd1' }), Object.assign(newTile('chart', d), { title: 'Share of GDP spent on defense', kind: 'line', labelCol: 'Year', valueCols: ['Poland', 'Estonia', 'Germany'], fmt: 'd1', ylabel: '% of GDP', w: 2, h: 2 }), Object.assign(newTile('table', d), { title: 'All figures', w: 4, h: 2 })]; b.tiles[0].w = b.tiles[1].w = 1; dataSel = b.id; renderDesk(); })}">Try an example</button></p></div>`;
@@ -12700,6 +14536,11 @@ function deskData() {
 }
 const DEMO_CSV = 'Year,Poland,Estonia,Germany\n2019,2.0,2.0,1.3\n2020,2.2,2.3,1.4\n2021,2.2,2.0,1.3\n2022,2.4,2.1,1.4\n2023,3.8,2.7,1.6\n2024,4.1,3.4,2.1';
 function dataSetView(d) {
+  if (d.live) { // from this project: shown, not edited
+    const types = d.cols.map((_, i) => colType(d, i)); $('#deskTools').innerHTML = `<button data-j="${DJ(() => dataInsert(Object.assign(newTile('table', d), { title: d.name.replace(/^This project: /, '') })))}" title="Put this data in the document as a table">Insert as table</button>`;
+    return `<div class="j-head"><h3 class="d-title">${esc(d.name)}</h3></div><p class="small muted">${esc(d.note)} Use it in any dashboard tile or chart: choose it under “From this project”.</p>
+      <div class="tl-tbl d-tbl"><table><thead><tr>${d.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr>${r.map((v, i) => `<td${types[i] === 'number' ? ' class="n"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
   const types = d.cols.map((_, i) => colType(d, i)), srcOpts = sortedSources().map(s => { const l = sourceLabel(s); return `<option value="${s.id}" ${s.id === d.sourceId ? 'selected' : ''}>${esc(((l.who ? l.who + ', ' : '') + l.title).slice(0, 70))}</option>`; }).join('');
   const linked = dlCount(d.id);
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => dataInsert(Object.assign(newTile('table', d), { title: d.name })))}" title="Put this data in the document as a table, with its source">Insert as table</button>${linked ? `<button data-j="${DJ(() => refreshFromData({ ds: d.id }))}" title="Redraw the figures, tables and numbers in your writing that come from this data">Update the writing (${linked})</button>` : ''}<button data-j="${DJ(async () => { if (await importDataset(d)) renderDesk(); })}">Replace data…</button><button data-j="${DJ(() => download(fileSafe(d.name) + '.csv', datasetCSV(d), 'text/csv'))}">Download CSV</button><button class="danger" data-j="${DJ(async () => { const used = (P.dashboards || []).reduce((n, b) => n + b.tiles.filter(t => t.ds === d.id).length, 0); if (!(await ask('Delete this dataset?', `“${d.name}” ${used ? `is used by ${used} tile${used === 1 ? '' : 's'}, which will be left empty` : 'isn’t used by any dashboard'}.${linked ? ` ${linked} figure${linked === 1 ? '' : 's'}, table${linked === 1 ? '' : 's'} or number${linked === 1 ? '' : 's'} in your writing will keep their last values.` : ''}`, 'Delete'))) return; P.datasets = P.datasets.filter(x => x !== d); dataSel = null; markDirty(); renderDesk(); })}">Delete</button>`;
@@ -12893,7 +14734,7 @@ function editTile(b, t) {
 function tlForm() {
   const { t } = tlEditing, ds = dsById(t.ds), cols = ds ? ds.cols : [], types = ds ? ds.cols.map((_, i) => colType(ds, i)) : [];
   const colSel = (id, val, filter, blank) => `<select id="${id}">${blank ? `<option value="">${blank}</option>` : ''}${cols.map((c, i) => filter && !filter.includes(types[i]) ? '' : `<option ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
-  const dsSel = ['stat', 'chart', 'map', 'timeline', 'table'].includes(t.type) ? `<label for="tlDs">Dataset</label><select id="tlDs">${(P.datasets || []).map(d => `<option value="${d.id}" ${d.id === t.ds ? 'selected' : ''}>${esc(d.name)}</option>`).join('') || '<option value="">No datasets yet</option>'}</select>` : '';
+  const dsSel = ['stat', 'chart', 'map', 'timeline', 'table'].includes(t.type) ? `<label for="tlDs">Dataset</label><select id="tlDs">${(P.datasets || []).length ? `<optgroup label="Your datasets">${(P.datasets || []).map(d => `<option value="${d.id}" ${d.id === t.ds ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</optgroup>` : ''}<optgroup label="From this project">${PROJ_DS.map(([k, l]) => `<option value="proj:${k}" ${'proj:' + k === t.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup></select>` : '';
   const srcOpts = sortedSources().map(s => { const l = sourceLabel(s); return `<option value="${s.id}" ${s.id === t.sourceId ? 'selected' : ''}>${esc(((l.who ? l.who + ', ' : '') + l.title).slice(0, 60))}</option>`; }).join('');
   let f = `<label for="tlTitle">${t.type === 'stat' ? 'Label' : 'Title'}</label><input id="tlTitle" value="${esc(t.title)}" placeholder="${t.type === 'stat' ? 'e.g. Poland, 2024' : 'What this shows'}">` + dsSel;
   if (t.type === 'stat') f += `<div class="grid2"><div><label for="tlCol">Column</label>${colSel('tlCol', t.col, null)}</div><div><label for="tlAgg">Show</label><select id="tlAgg">${AGG.map(([k, l]) => `<option value="${k}" ${k === t.agg ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
@@ -13097,7 +14938,7 @@ td.n{width:28px;color:#555}td.st{width:110px;font:12px system-ui,sans-serif}td.c
   download(fileSafe(P.title) + ' - fact-check sheet.html', html, 'text/html');
 }
 function claimsCSV() {
-  const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const q = v => `"${csvSafe(v == null ? '' : v).replace(/"/g, '""')}"`;
   const lines = [['Claim', 'Document', 'Status', 'Sources', 'Ratings', 'Issues', 'Note', 'Checked'].map(q).join(',')].concat(claimRows().map(x => [x.p.text, (rmDoc(x.p.docId) || {}).title || '', CL_ST[x.c.status].label, x.p.cites.map(id => citeFull(id)).join(' | '), x.p.cites.map(srcRating).join(' | '), x.iss.join('; '), x.c.note || '', x.c.status === 'ok' ? [x.c.checkedBy, (x.c.checkedAt || '').slice(0, 10)].filter(Boolean).join(', ') : ''].map(q).join(',')));
   download(fileSafe(P.title) + ' - claims.csv', '\ufeff' + lines.join('\r\n'), 'text/csv');
 }
@@ -13209,7 +15050,7 @@ function lgReview() {
   closeDesk(); toast(`Literature review drafted from ${rows.length} ${rows.length === 1 ? 'source' : 'sources'}.`);
 }
 function lgCsv() {
-  const { g, rows, cell } = lgTable(), q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const { g, rows, cell } = lgTable(), q = v => '"' + csvSafe(v).replace(/"/g, '""') + '"';
   const out = [['Source', 'Title', ...g.cols.map(c => c.name)].map(q).join(',')].concat(rows.map(s => [srcShort(s), sourceLabel(s).title, ...g.cols.map(c => cell(s, c))].map(q).join(',')));
   download('literature-grid.csv', '\ufeff' + out.join('\r\n'), 'text/csv');
 }
@@ -13296,7 +15137,7 @@ function cdExportBook() {
   download('codebook.md', md, 'text/markdown');
 }
 function cdExportCsv() {
-  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const q = v => '"' + csvSafe(v).replace(/"/g, '""') + '"';
   const rows = cdItems().map(x => [cdById(x.code)?.name || '', x.kind === 'note' ? 'Note' : 'Document passage', x.where, x.text].map(q).join(','));
   download('coded-excerpts.csv', '\ufeff' + [['Code', 'Kind', 'Where', 'Excerpt'].map(q).join(','), ...rows].join('\r\n'), 'text/csv');
 }
@@ -13417,6 +15258,9 @@ function aboutDoc() {
    desk. Research questions are the question items in Plan, shared.
    ================================================================ */
 const H_ST = { untested: 'Untested', supported: 'Supported', mixed: 'Mixed evidence', weakened: 'Weakened', refuted: 'Refuted' };
+/* known and unknown (3.0): what you know, what you only think, what you don't know yet, and what turned out wrong */
+const K_ST = { know: 'I know', think: 'I think so', unknown: 'I don’t know yet', wrong: 'Turned out wrong' };
+const K_HOW = { know: 'How you know: a source, a note, a document, or your own reasoning', think: 'Why you think so, and what would settle it', unknown: 'Where you might find out', wrong: 'What showed it was wrong' };
 // Journal prompts for the research process (2.5.1), stage by stage from first idea to peer feedback. Each sets the
 // kind of entry and tags it with its stage, so the row of stages shows which you've written about.
 const J_PROMPTS = [
@@ -13490,13 +15334,13 @@ function deskJournal() {
   const J = jr(), sec = PREFS.jSec || 'design';
   const hs = J.hypotheses, counts = Object.keys(H_ST).map(k => [k, hs.filter(h => h.status === k).length]).filter(x => x[1]);
   const nOpen = J.log.filter(e => e.kind === 'next' && !e.done).length;
-  const nav = [['week', 'This week', nOpen ? nOpen + ' to do' : ''], ['design', 'Research design', ''], ['hyp', 'Hypotheses', hs.length || ''], ['log', 'Log', J.log.length || ''], ['search', 'Searches', J.searches.length || ''], ['guide', 'Research guide', gdChecksLeft() || ''], ['trans', 'Translation', (P.journal.trans && P.journal.trans.glossary.length) || '']];
+  const nav = [['week', 'This week', nOpen ? nOpen + ' to do' : ''], ['design', 'Research design', ''], ['hyp', 'Hypotheses', hs.length || ''], ['known', 'Known and unknown', (J.known || []).length || ''], ['plain', 'Explain it plainly', (J.plain || []).length || ''], ['log', 'Log', J.log.length || ''], ['search', 'Searches', J.searches.length || ''], ['guide', 'Research guide', gdChecksLeft() || ''], ['trans', 'Translation', (P.journal.trans && P.journal.trans.glossary.length) || '']];
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => journalDoc('memo'))}" title="A document summing up the research so far">Research memo</button><button data-j="${DJ(() => journalDoc('appendix'))}" title="Methods, sources, searches and limitations, as back matter">Methods appendix</button>`;
   const side = `<aside class="desk-side j-side"><button class="primary j-today" data-j="${DJ(() => jSection('log', true))}">＋ Today’s entry</button>
     <ul class="desk-list" role="tablist" aria-label="Journal sections">${nav.map(([k, l, n]) => `<li role="tab" aria-selected="${k === sec}" class="${k === sec ? 'on' : ''}" data-j="${DJ(() => jSection(k))}"><span class="t">${l}</span><em>${n}</em></li>`).join('')}</ul>
     ${hs.length ? `<p class="small muted j-sum">${counts.map(([k, n]) => `<span class="h-chip h-${k}">${n} ${H_ST[k].toLowerCase()}</span>`).join(' ')}</p>` : ''}
     ${J.log.length ? `<p class="small muted">Last entry ${esc(relDay(J.log.reduce((a, e) => (e.date > a ? e.date : a), '')))}</p>` : ''}</aside>`;
-  const main = { week: jWeek, design: jDesign, hyp: jHyps, log: jLogView, search: jSearches, guide: jGuide, trans: jTrans }[sec] || jDesign;
+  const main = { week: jWeek, design: jDesign, hyp: jHyps, known: jKnown, plain: jPlain, log: jLogView, search: jSearches, guide: jGuide, trans: jTrans }[sec] || jDesign;
   $('#deskBody').innerHTML = `<div class="desk-split">${side}<div class="desk-main j-main">${main()}</div></div>`;
   jWire(sec); if (sec === 'trans') trWire();
 }
@@ -13668,6 +15512,128 @@ function jHyps() {
   return `<div class="j-head"><h5>Hypotheses</h5><button class="primary" data-j="${DJ(() => { const h = { id: uid('h'), text: '', rationale: '', status: 'untested', questionId: '', links: [], history: [], created: nowISO(), modified: nowISO() }; jr().hypotheses.push(h); markDirty(); renderDesk(); setTimeout(() => $(`[data-h="${h.id}"] textarea`)?.focus(), 30); })}">+ Hypothesis</button></div>
     ${hs.length ? hs.map(card).join('') : `<div class="desk-empty"><p><b>Write down what you think is true, then test it.</b></p><p>A hypothesis is a claim you could be wrong about. Give each one a status (untested, supported, mixed, weakened, refuted) and link the claims, notes and sources that support or challenge it. Every change of status is dated, with your reason, so you can show how your thinking moved.</p></div>`}`;
 }
+function kAdd(state, text = '') { const k = { id: uid('k'), text, how: '', state, history: [], created: nowISO(), modified: nowISO() }; (jr().known = jr().known || []).push(k); markDirty(); return k; }
+function kSince(days) { // learned, overturned and confirmed in the last days
+  const t = Date.now() - days * 864e5, moves = (jr().known || []).flatMap(k => k.history.filter(x => new Date(x.at) >= t).map(x => ({ k, x })));
+  return { learned: moves.filter(m => m.x.from === 'unknown' && m.x.to === 'know').length, confirmed: moves.filter(m => m.x.from === 'think' && m.x.to === 'know').length, wrong: moves.filter(m => m.x.to === 'wrong').length };
+}
+function jKnown() {
+  const K = jr().known || [], by = st => K.filter(k => k.state === st), w = kSince(7);
+  const card = k => `<article class="h-card k-card k-${k.state}" data-k="${esc(k.id)}">
+      <header><textarea data-kf="text" rows="1" aria-label="${esc(K_ST[k.state])}" placeholder="${k.state === 'unknown' ? 'Something you don’t know yet' : 'Something you know or believe'}">${esc(k.text)}</textarea></header>
+      <div class="h-st" role="radiogroup" aria-label="Where this stands">${Object.entries(K_ST).map(([s, l]) => `<label class="h-chip k-${s} ${k.state === s ? 'on' : ''}"><input type="radio" name="kst-${esc(k.id)}" value="${s}" ${k.state === s ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>
+      <textarea data-kf="how" rows="1" class="small" aria-label="${esc(K_HOW[k.state])}" placeholder="${esc(K_HOW[k.state])}">${esc(k.how)}</textarea>
+      ${k.history.length ? `<details class="h-hist"><summary class="small">How this changed (${k.history.length})</summary><ul class="small">${k.history.slice().reverse().map(x => `<li><b>${esc(fmtDay(new Date(x.at)))}</b> ${esc(K_ST[x.from])} → ${esc(K_ST[x.to])}${x.note ? ': ' + esc(x.note) : ''}</li>`).join('')}</ul></details>` : ''}
+      <footer><button class="ghost small danger" data-j="${DJ(async () => { if (await ask('Remove this?', 'It comes off the list; anything it changed in the log stays.', 'Remove')) { jr().known = jr().known.filter(x => x !== k); markDirty(); renderDesk(); } })}">Remove</button></footer>
+    </article>`;
+  const col = (st, blurb) => `<section class="k-col"><h6 class="k-h k-${st}">${esc(K_ST[st])} <span class="badge">${by(st).length}</span></h6><p class="small muted">${blurb}</p>${by(st).map(card).join('')}<button class="small" data-j="${DJ(() => { kAdd(st); renderDesk(); setTimeout(() => $$('#deskBody .k-' + st + ' [data-kf=text]').pop()?.focus(), 30); })}">＋ ${esc(K_ST[st])}</button></section>`;
+  const sum = K.length ? `${by('know').length} known, ${by('think').length} believed but not checked, ${by('unknown').length} not known yet${by('wrong').length ? `, ${by('wrong').length} turned out wrong` : ''}.${w.learned + w.confirmed + w.wrong ? ` This week: ${[w.learned && `learned ${w.learned}`, w.confirmed && `confirmed ${w.confirmed}`, w.wrong && `${w.wrong} turned out wrong`].filter(Boolean).join(', ')}.` : ''}` : '';
+  return `<div class="j-head"><h5>Known and unknown</h5><button data-j="${DJ(() => knownDoc())}" title="A document: what's known, what's believed, and what isn't known yet" ${K.length ? '' : 'disabled'}>As a document</button></div>
+    <p class="small muted">Keep track of what you know, what you only think you know, and what you don’t know yet. When something changes, change its state: Anabasis dates it, and the log and your week show what you learned. ${esc(sum)}</p>
+    <div class="row k-quick"><input id="kQuick" placeholder="Add a line: something you know, think, or don’t know yet" aria-label="Add to known and unknown"><select id="kQuickSt" aria-label="Which">${Object.entries(K_ST).filter(([s]) => s !== 'wrong').map(([s, l]) => `<option value="${s}" ${s === (PREFS.kSt || 'unknown') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><button class="primary" id="kQuickGo">Add</button></div>
+    <div class="k-cols">${col('know', 'With how you know it.')}${col('think', 'Assumptions: believed, not yet checked.')}${col('unknown', 'Gaps: what you’d need to find out.')}${by('wrong').length ? col('wrong', 'Kept, so you remember what fooled you.') : ''}</div>`;
+}
+function kWire(B) {
+  const go = () => { const t = $('#kQuick').value.trim(); if (!t) { $('#kQuick').focus(); return; } const st = $('#kQuickSt').value; PREFS.kSt = st; savePrefs(); kAdd(st, t); renderDesk(); setTimeout(() => $('#kQuick')?.focus(), 30); };
+  $('#kQuickGo')?.addEventListener('click', go);
+  $('#kQuick')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  $$('.k-card', B).forEach(card => {
+    const k = (jr().known || []).find(x => x.id === card.dataset.k); if (!k) return;
+    $$('[data-kf]', card).forEach(f => f.addEventListener('change', () => { k[f.dataset.kf] = f.value.trim(); k.modified = nowISO(); markDirty(); }));
+    $$('.h-st input', card).forEach(r => r.addEventListener('change', async () => {
+      const from = k.state, to = r.value; if (from === to) return;
+      const note = await ask(`${K_ST[from]} → ${K_ST[to]}`, to === 'know' ? 'How do you know now? (optional; it goes in the history and the log)' : 'What changed? (optional; it goes in the history and the log)', 'Save', '');
+      if (note === null) { renderDesk(); return; }
+      k.history.push({ at: nowISO(), from, to, note: note.trim() }); k.state = to; k.modified = nowISO();
+      if (to === 'know' && note.trim() && !k.how) k.how = note.trim();
+      const verb = from === 'unknown' && to === 'know' ? 'Learned' : from === 'think' && to === 'know' ? 'Confirmed' : to === 'wrong' ? 'Turned out wrong' : to === 'unknown' ? 'No longer sure' : 'Changed';
+      jLog('auto', `${verb}: “${(k.text || 'Untitled').slice(0, 140)}”${note.trim() ? ` (${note.trim().slice(0, 200)})` : ''}`);
+      markDirty(); renderDesk();
+    }));
+  });
+}
+/* ---------- Explain it plainly (3.0): the Feynman test. Explain an idea as if to a bright twelve-year-old; where you
+   reach for jargon or get stuck is where your understanding runs out. The check is counting, not judgment: long
+   words, long sentences, academic stock phrases and the project's own acronyms, plus a reading grade. ---------- */
+const FX_JARGON = ['paradigm', 'discourse', 'hegemony', 'hegemonic', 'operationalize', 'operationalise', 'leverage', 'synergy', 'nexus', 'multifaceted', 'problematize', 'problematise', 'interrogate', 'heuristic', 'praxis', 'ontological', 'epistemological', 'epistemic', 'salient', 'salience', 'instantiate', 'reify', 'dialectic', 'dialectical', 'framework', 'modality', 'modalities', 'stakeholder', 'stakeholders', 'utilize', 'utilise', 'facilitate', 'paradigmatic', 'normative', 'exogenous', 'endogenous', 'asymmetric', 'asymmetrical', 'kinetic', 'granular', 'actionable', 'optimize', 'robust', 'holistic', 'ecosystem', 'agency', 'positionality', 'liminal', 'hermeneutic', 'teleological', 'contingent', 'contingency', 'securitize', 'securitization', 'multipolar', 'bandwagoning', 'deterrence', 'escalatory'];
+const fxSyl = w => { w = w.toLowerCase().replace(/[^a-z]/g, ''); if (!w) return 0; if (w.length <= 3) return 1; w = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, ''); const m = w.match(/[aeiouy]{1,2}/g); return Math.max(1, m ? m.length : 1); };
+function fxCheck(text) {
+  const t = String(text || '').trim(); if (!t) return { words: 0, sents: 0, grade: 0, flags: [] };
+  const sents = t.split(/(?<=[.!?])\s+|\n+/).map(x => x.trim()).filter(x => /[A-Za-z]/.test(x));
+  const words = t.match(/[A-Za-z][A-Za-z'’-]*/g) || [], syl = words.reduce((a, w) => a + fxSyl(w), 0);
+  const grade = words.length ? Math.max(0, 0.39 * (words.length / Math.max(1, sents.length)) + 11.8 * (syl / words.length) - 15.59) : 0;
+  const acr = new Set((P.acronyms || []).map(a => String(a.short || a.abbr || a.term || '').toLowerCase()).filter(Boolean));
+  const seen = new Set(), flags = [];
+  words.forEach(w => {
+    const lw = w.toLowerCase().replace(/[’']s$/, ''), key = lw; if (seen.has(key)) return;
+    if (FX_JARGON.includes(lw)) { seen.add(key); flags.push({ kind: 'jargon', w, tip: 'a word specialists use; say what it means instead' }); }
+    else if (/^[A-Z]{2,}s?$/.test(w) || acr.has(lw)) { seen.add(key); flags.push({ kind: 'acronym', w, tip: 'an abbreviation; spell out what it stands for, or what it does' }); }
+    else if (fxSyl(w) >= 5 || (fxSyl(w) >= 4 && w.length >= 12)) { seen.add(key); flags.push({ kind: 'long', w, tip: 'a long word; is there a shorter one?' }); }
+  });
+  sents.forEach(x => { const n = (x.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length; if (n > 25) flags.push({ kind: 'sentence', w: x.slice(0, 60) + (x.length > 60 ? '…' : ''), tip: `${n} words` }); });
+  return { words: words.length, sents: sents.length, grade: Math.round(grade * 10) / 10, flags };
+}
+const FX_KINDS = [['jargon', 'Specialists’ words:', 'Say what each means instead.'], ['acronym', 'Abbreviations:', 'Spell them out, or say what they do.'], ['long', 'Long words:', 'Is there a shorter one?'], ['sentence', 'Long sentences:', 'Try two.']];
+const fxGrade = g => g <= 0 ? '' : g < 7 ? 'easy for a twelve-year-old' : g < 10 ? 'plain' : g < 13 ? 'a high-school reader' : 'hard going: a specialist’s explanation';
+function fxAdd(idea = '') { const x = { id: uid('fx'), idea, text: '', stuck: '', tries: [], created: nowISO(), modified: nowISO() }; (jr().plain = jr().plain || []).push(x); markDirty(); return x; }
+function fxFlagsHTML(c) {
+  if (!c.words) return '<p class="small muted fx-none">Write your explanation, and the check appears here.</p>';
+  const g = fxGrade(c.grade);
+  return `<p class="small fx-sum"><b>${nf(c.words)} words</b> in ${c.sents} sentence${c.sents === 1 ? '' : 's'} · reading grade ${c.grade}${g ? ` (${g})` : ''} · ${c.flags.length ? `${c.flags.length} thing${c.flags.length === 1 ? '' : 's'} to look at` : 'nothing flagged'}</p>`
+    + (c.flags.length ? `<ul class="fx-flags small">${FX_KINDS.map(([k, head, tip]) => { const fs = c.flags.filter(f => f.kind === k); return fs.length ? `<li class="fx-${k}"><span class="fx-k">${head}</span> ${k === 'sentence' ? fs.map(f => `<b>“${esc(f.w)}”</b> (${esc(f.tip)})`).join('; ') : fs.slice(0, 30).map(f => `<b>${esc(f.w)}</b>`).join(', ')}. <span class="muted">${tip}</span></li>` : ''; }).join('')}</ul>` : '');
+}
+function jPlain() {
+  const X = jr().plain || [];
+  const card = x => { const c = fxCheck(x.text); return `<article class="h-card fx-card" data-fx="${esc(x.id)}">
+      <header><input data-ff="idea" value="${esc(x.idea)}" placeholder="The idea, term or argument" aria-label="The idea"></header>
+      <label class="small muted" for="fxt-${esc(x.id)}">Explain it as if to a bright twelve-year-old</label>
+      <textarea id="fxt-${esc(x.id)}" data-ff="text" rows="4" placeholder="No jargon, no shortcuts. If you need a term, say what it means.">${esc(x.text)}</textarea>
+      <div class="fx-check" aria-live="polite">${fxFlagsHTML(c)}</div>
+      <label class="small muted" for="fxs-${esc(x.id)}">Where I got stuck, or had to wave my hands</label>
+      <textarea id="fxs-${esc(x.id)}" data-ff="stuck" rows="1" placeholder="The part you couldn’t explain simply: that’s a gap to fill.">${esc(x.stuck)}</textarea>
+      ${x.tries.length ? `<details class="h-hist"><summary class="small">Earlier attempts (${x.tries.length})</summary><ul class="small">${x.tries.slice().reverse().map(t => `<li><b>${esc(fmtDay(new Date(t.at)))}</b> grade ${t.grade}, ${t.flags} flagged: ${esc(t.text.slice(0, 220))}${t.text.length > 220 ? '…' : ''}</li>`).join('')}</ul></details>` : ''}
+      <footer class="row"><button class="small" data-fxa="gap" title="Adds it under I don’t know yet, in Known and unknown">Make the gap an unknown</button><button class="small" data-fxa="try" title="Keep this version, dated, and start again simpler">Save this attempt</button><span class="spacer"></span><button class="ghost small danger" data-fxa="del">Remove</button></footer>
+    </article>`; };
+  return `<div class="j-head"><h5>Explain it plainly</h5><button data-j="${DJ(() => plainDoc())}" ${X.some(x => x.text) ? '' : 'disabled'} title="A document of your plain explanations">As a document</button></div>
+    <p class="small muted">The Feynman test: explain an idea in plain words, as if to a bright twelve-year-old. Where you reach for jargon or get stuck is where your understanding runs out. Note the gap, go back to the sources, and try again. Each saved attempt is dated, so you can see it get simpler.</p>
+    <div class="row k-quick"><input id="fxQuick" placeholder="An idea to explain: a term, a mechanism, your main argument" aria-label="An idea to explain"><button class="primary" id="fxQuickGo">Start</button></div>
+    ${X.length ? `<div class="fx-list">${X.slice().reverse().map(card).join('')}</div>` : '<div class="desk-empty"><p><b>Can you explain it simply?</b></p><p>Pick the idea your piece depends on most and write it out plainly. The check counts long words, long sentences, specialists’ words and abbreviations, and gives a reading grade. It doesn’t judge whether you’re right; that’s your part.</p></div>'}`;
+}
+function fxWire(B) {
+  const go = () => { const t = $('#fxQuick').value.trim(); fxAdd(t); renderDesk(); setTimeout(() => $('#deskBody .fx-card textarea[data-ff=text]')?.focus(), 30); };
+  $('#fxQuickGo')?.addEventListener('click', go);
+  $('#fxQuick')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  $$('.fx-card', B).forEach(card => {
+    const x = (jr().plain || []).find(y => y.id === card.dataset.fx); if (!x) return;
+    $$('[data-ff]', card).forEach(f => {
+      f.addEventListener('input', () => { x[f.dataset.ff] = f.value; x.modified = nowISO(); markDirty(); if (f.dataset.ff === 'text') { clearTimeout(f._t); f._t = setTimeout(() => { $('.fx-check', card).innerHTML = fxFlagsHTML(fxCheck(x.text)); }, 250); } });
+      f.addEventListener('change', () => { x[f.dataset.ff] = f.value.trim(); x.modified = nowISO(); markDirty(); });
+    });
+    $$('[data-fxa]', card).forEach(b => b.addEventListener('click', async () => {
+      const a = b.dataset.fxa;
+      if (a === 'gap') {
+        const t = (x.stuck || '').trim(); if (!t) { $('[data-ff=stuck]', card).focus(); toast('Write down where you got stuck first.'); return; }
+        kAdd('unknown', x.idea ? `${x.idea}: ${t}` : t); jLog('auto', `Gap found explaining “${(x.idea || 'an idea').slice(0, 100)}”: ${t.slice(0, 200)}`);
+        x.stuck = ''; markDirty(); renderDesk(); toast('Added to Known and unknown, under I don’t know yet.', { label: 'Show', fn: () => jSection('known') });
+      }
+      if (a === 'try') {
+        if (!x.text.trim()) { toast('Write an explanation first.'); return; }
+        const c = fxCheck(x.text); x.tries.push({ at: nowISO(), text: x.text, grade: c.grade, flags: c.flags.length }); x.modified = nowISO(); markDirty(); renderDesk(); toast('Attempt saved. Try it again, simpler.');
+      }
+      if (a === 'del' && await ask('Remove this explanation?', 'It and its earlier attempts come off the list.', 'Remove')) { jr().plain = jr().plain.filter(y => y !== x); markDirty(); renderDesk(); }
+    }));
+  });
+}
+function plainDoc() {
+  const X = (jr().plain || []).filter(x => x.text.trim());
+  const d = newDoc('In plain words', `<p>As of ${esc(fmtDay(new Date()))}.</p>` + X.map(x => `<h2>${esc(x.idea || 'Untitled')}</h2>${jParas(x.text).map(t => `<p>${esc(t)}</p>`).join('')}${x.stuck ? `<p><i>Still unclear: ${esc(x.stuck)}</i></p>` : ''}`).join(''));
+  addDoc(d); renderDocList(); closeDesk && closeDesk(); openDoc(d.id); toast('A document of your plain explanations.');
+}
+function knownDoc() {
+  const K = (jr().known || []).filter(k => k.text), sec = (st, h, lead) => { const ks = K.filter(k => k.state === st); return ks.length ? `<h2>${h}</h2>${lead ? `<p><i>${lead}</i></p>` : ''}<ul>${ks.map(k => `<li>${esc(k.text)}${k.how ? ` <i>(${esc(k.how)})</i>` : ''}</li>`).join('')}</ul>` : ''; };
+  const d = newDoc('What we know, and what we don’t', `<p>As of ${esc(fmtDay(new Date()))}.</p>` + sec('know', 'What we know') + sec('think', 'What we believe but haven’t confirmed', 'Assumptions to check.') + sec('unknown', 'What we don’t know yet', 'Gaps, and where the answers might be.') + sec('wrong', 'What turned out to be wrong'));
+  addDoc(d); renderDocList(); closeDesk && closeDesk(); openDoc(d.id); toast('A document of what’s known and what isn’t, from the journal.');
+}
 function jLogView() {
   const J = jr(), f = PREFS.jKind || '', ft = PREFS.jTag || '', fq = (PREFS.jQ || '').toLowerCase();
   const tags = [...new Set(J.log.flatMap(e => e.tags))].sort();
@@ -13713,6 +15679,8 @@ function jSearches() {
 }
 function jWire(sec) {
   const B = $('#deskBody');
+  if (sec === 'known') kWire(B);
+  if (sec === 'plain') fxWire(B);
   $$('[data-qdone]', B).forEach(cb => cb.addEventListener('change', () => { const i = plItem(cb.dataset.qdone); if (!i) return; i.status = cb.checked ? 'answered' : 'open'; jLog('auto', `Question ${cb.checked ? 'answered' : 'reopened'}: “${i.title || 'Untitled'}”`, { links: [{ k: 'q', id: i.id }] }); markDirty(); rmRefresh(); }));
   $$('[data-jd]', B).forEach(t => t.addEventListener('change', () => { jr().design[t.dataset.jd] = t.value; markDirty(); }));
   $('#jTplGo')?.addEventListener('click', () => { const v = $('#jTpl').value; if (v) jApplyTpl(v); else $('#jTpl').focus(); });
@@ -13767,7 +15735,7 @@ function jWire(sec) {
   }
 }
 function searchesCSV() {
-  const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const q = v => `"${csvSafe(v == null ? '' : v).replace(/"/g, '""')}"`;
   const rows = [['Date', 'Where', 'Terms', 'Filters', 'Results', 'Kept', 'Notes']].concat(jr().searches.slice().sort((a, b) => a.date.localeCompare(b.date)).map(s => [s.date, s.where, s.terms, s.filters, s.results, s.kept, s.notes]));
   download(fileSafe(P.title) + ' - search log.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -13810,7 +15778,7 @@ function researchLoose() {
 }
 
 COMMANDS.push(
-  ['Journal: today’s entry', () => openJournal('log', true)], ['Beside the writing: notes', () => splitOpen('notes')], ['Beside the writing: sources', () => splitOpen('sources')], ['Beside the writing: research desk', () => splitOpen('desk')], ['Beside the writing: another document', () => splitOpen('doc')], ['New window: notes', () => popOut('notes')], ['New window: sources', () => popOut('sources')], ['New window: research desk', () => popOut('desk', { dv: deskView })], ['Data and dashboards', () => openDesk('data')], ['Update from data: redraw figures, tables and numbers', () => refreshFromData()], ['Journal: this week (weekly review)', () => openJournal('week')], ['Journal: make a summary of this week', () => weekDoc(0)], ['Journal: research design', () => openJournal('design')], ['Journal: hypotheses', () => openJournal('hyp')], ['Journal: log a search', () => openJournal('search')],
+  ['Journal: today’s entry', () => openJournal('log', true)], ['Journal: known and unknown (what you know, think, and don’t know yet)', () => openJournal('known')], ['Journal: explain it plainly (the Feynman test)', () => openJournal('plain')], ['Beside the writing: notes', () => splitOpen('notes')], ['Beside the writing: sources', () => splitOpen('sources')], ['Beside the writing: research desk', () => splitOpen('desk')], ['Beside the writing: another document', () => splitOpen('doc')], ['New window: notes', () => popOut('notes')], ['New window: sources', () => popOut('sources')], ['New window: research desk', () => popOut('desk', { dv: deskView })], ['Data and dashboards', () => openDesk('data')], ['Update from data: redraw figures, tables and numbers', () => refreshFromData()], ['Journal: this week (weekly review)', () => openJournal('week')], ['Journal: make a summary of this week', () => weekDoc(0)], ['Journal: research design', () => openJournal('design')], ['Journal: hypotheses', () => openJournal('hyp')], ['Journal: log a search', () => openJournal('search')],
   ['Journal: make a research memo', () => journalDoc('memo')], ['Journal: make a methods appendix', () => journalDoc('appendix')],
   ['Open an example project: thesis chapter', () => openStarter('thesis')], ['Open an example project: long-form article', () => openStarter('article')], ['Open an example project: white paper', () => openStarter('whitepaper')],
   ['Open an example project: book proposal', () => openStarter('proposal')], ['Open an example project: investigative piece', () => openStarter('investigation')],
@@ -14155,7 +16123,7 @@ const STARTERS = {
       { title: 'Chapter 2: An Army That Had to Eat', blocks: [
         ['h1', 'An Army That Had to Eat'],
         ['p', 'Histories of the retreat of the Ten Thousand usually turn on courage and command. This chapter argues that ⟪th:Logistics|the march is better read as a long negotiation with hunger⟫, one that shaped the army’s route, its pace and its politics.{c:lee:21–24}'],
-        ['p', '⟪cl:ok|Xenophon’s narrative names food or forage at nearly every halt⟫{c:xen:Book IV} and ties several of the army’s hardest choices to it. ⟪q:numbers|The army that left Cunaxa was far larger than its hoplite count suggests, because servants, women and traders travelled with it.⟫{c:lee:259–275}'],
+        ['p', '⟪cl:ok|Xenophon’s narrative names food or forage at nearly every halt⟫{c:xen:Book IV} and ties several of the army’s hardest choices to it. ⟪q:numbers|The army that left Cunaxa was far larger than its hoplite count suggests, because servants, women and traders traveled with it.⟫{c:lee:259–275}'],
         ['h2', 'Living off the land'],
         ['p', '⟪th:Logistics|Where villages had grain, the army stopped; where they had none, it moved on quickly or fought its way to the next stores.⟫ ⟪cl:need|Daily needs ran into many tons of grain for a force of this size⟫, a figure the chapter still has to establish from comparable armies.{fn:Engels’s method for Alexander’s army, which counts rations per person and per pack animal, is the model here; the numbers have to be rebuilt for a smaller, slower force.}'],
         ['p', '⟪rv:Verify a fact|7|Check the halt-by-halt list against Lee’s appendix|Of the stops Xenophon describes in the Carduchian mountains, most turn on the question of supplies.⟫{c:lee:31}'],
@@ -14681,7 +16649,7 @@ formatted, install Pandoc (pandoc.org) and run, inside that document's folder:
 
   pandoc "NAME.md" --citeproc -o "NAME.docx"
 
-Anabasis: https://zerohistory.net/anabasis/
+Anabasis: https://anabasis.zerohistory.net/
 ` });
   download(root + '.zip', zipStore(files), 'application/zip');
   toast(`Archive: ${all.length} document${all.length === 1 ? '' : 's'}, ${P.notes.length} note${P.notes.length === 1 ? '' : 's'}, ${P.sources.length} source${P.sources.length === 1 ? '' : 's'} and the project file, as plain files.`);
@@ -14890,6 +16858,13 @@ const TB_ICON = {
   keys: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
 };
 if (window.ResizeObserver) { const ro = new ResizeObserver(pbSoon); PBARS.forEach(p => ro.observe(p.bar)); }
+// 3.0: the top bar's content changes without its size changing ("Unsaved changes · kept in browser" appearing, the lock
+// badge, the resume notice, a longer project title), so fit it again then too; its own fitting (pb-off) doesn't count
+if (window.MutationObserver) {
+  const mo = new MutationObserver(ms => { if (ms.some(m => m.type !== 'attributes' || String(m.oldValue || '').replace(/\s*pb-off\b/g, '').trim() !== String(m.target.getAttribute(m.attributeName) || '').replace(/\s*pb-off\b/g, '').trim())) pbSoon(); });
+  ['saveState', 'lockBadge', 'autoResume', 'alphaBadge'].forEach(id => { const el = document.getElementById(id); if (el) mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'], attributeOldValue: true }); });
+  const pt = document.getElementById('projTitle'); if (pt) pt.addEventListener('input', pbSoon);
+}
 addEventListener('resize', pbSoon);
 document.fonts && document.fonts.ready.then(pbSoon);
 
@@ -14993,7 +16968,7 @@ $('#spResize').addEventListener('pointerdown', e => {
 });
 $('#spResize').addEventListener('keydown', e => { if (!/^Arrow(Left|Right)$/.test(e.key)) return; e.preventDefault(); const sp = $('#split'), left = document.body.classList.contains('split-left'), d = (e.key === 'ArrowLeft') !== left ? 40 : -40; sp.style.width = Math.max(300, Math.min(innerWidth * .72, sp.offsetWidth + d)) + 'px'; PREFS.splitW = sp.offsetWidth; savePrefs(); spAria(); });
 document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey; if (document.querySelector('dialog[open]')) return;
+  const mod = e.metaKey || e.ctrlKey; if (dlgOpenFirst()) return;
   if (mod && (e.key === '\\' || e.code === 'Backslash')) { e.preventDefault(); if (e.shiftKey) { if (SPLIT.on) splitSwap(); } else splitToggle(); }
   if (e.key === 'F7' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openProofread(); return; }
   if (e.key === 'F6' && SPLIT.on && !POPOUT) { e.preventDefault(); if ($('#split').contains(document.activeElement)) editor.focus(); else splitFocus(); }
@@ -15643,7 +17618,7 @@ $('#btnPad').addEventListener('click', () => padOpen());
 $('#btnNoteTpl').addEventListener('click', openNoteTpls);
 $('#btnTrash').addEventListener('click', openTrash);
 document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey, dlgOpen = !!document.querySelector('dialog[open]');
+  const mod = e.metaKey || e.ctrlKey, dlgOpen = dlgOpenAny();
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyN') { e.preventDefault(); if (!dlgOpen) padOpen(); }
   if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); if (!dlgOpen) openSwitcher(); }
 });
@@ -16085,7 +18060,7 @@ function trGlossaryDoc() {
   const d = newDoc('Glossary', h); d.role = 'back'; d.style = curDoc()?.style || DEFAULT_STYLE; addDoc(d); renderDocList(); closeDesk(); toast('Glossary added as back matter.');
 }
 function trCsv() {
-  const T = trj(), sys = T.system || tlFor(T.from), q = v => `"${String(v || '').replace(/"/g, '""')}"`;
+  const T = trj(), sys = T.system || tlFor(T.from), q = v => `"${csvSafe(v || '').replace(/"/g, '""')}"`;
   const rows = [['term', 'language', 'transliteration', 'rendering', 'avoid', 'why'], ...T.glossary.map(g => [g.term, g.lang || T.from, sys ? transliterate(g.term, sys) : '', g.render, g.avoid.join('; '), g.note])];
   download(fileSafe(P.title || 'Anabasis') + ' - translation glossary.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -16289,7 +18264,7 @@ function twDoc(w, mode) {
   toast(left && mode === 'trans' ? `Document made. ${left} untranslated ${left === 1 ? 'segment is' : 'segments are'} highlighted in it.` : 'Document made.');
 }
 function twCsv(w) {
-  const q = v => `"${String(v || '').replace(/"/g, '""')}"`;
+  const q = v => `"${csvSafe(v || '').replace(/"/g, '""')}"`;
   const rows = [['segment', 'original', 'translation', 'status'], ...w.segs.map((s, i) => [i + 1, s.o, s.t, TW_ST[s.st]])];
   download(fileSafe(w.title || 'translation') + '.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -16300,9 +18275,9 @@ $('#deskBody').addEventListener('click', twClick);
    PDF text is read once with the reader's own pdf.js and kept in this browser (IndexedDB, 'ftx:' + source id),
    beside the PDF itself; it's re-read when the PDF changes. Nothing leaves the computer. */
 const FTX = {};
-const ftxStore = {
-  get: id => idbReq('readonly', st => st.get('ftx:' + id)),
-  set: (id, v) => idbReq('readwrite', st => st.put(v, 'ftx:' + id)),
+const ftxStore = { // 3.0: sealed with the project's key when it's locked, like the PDFs the text comes from
+  get: id => idbReq('readonly', st => st.get('ftx:' + id)).then(v => openVal(v)),
+  set: async (id, v) => { const x = await sealVal(v); return idbReq('readwrite', st => st.put(x, 'ftx:' + id)); },
 };
 async function ftxIndex(onProgress) {
   let keys = []; try { keys = (await pdfStore.keys() || []).map(String).filter(k => k.startsWith('pdf:')).map(k => k.slice(4)); } catch (e) { return { n: 0, scanned: [] }; }
@@ -16413,6 +18388,7 @@ function libItemFrom(s) {
 }
 /* save one source, or all of them; a source already on the shelf is updated, keeping notes from other projects */
 async function libAdd(sources) {
+  if (LOCK && !(await lockOutOk('your library (shared by every project in this browser)'))) return { added: 0, updated: 0, cancelled: true };
   await libLoad(); let added = 0, updated = 0;
   sources.forEach(s => {
     const it = libItemFrom(s), have = LIB.items.find(x => x.key === it.key);
@@ -16429,7 +18405,7 @@ function libIntoProject(items, withNotes) {
   const have = new Map(P.sources.map(s => [libKey(s), s])); let added = 0, skipped = 0, notes = 0;
   items.forEach(it => {
     if (have.has(it.key)) { skipped++; return; }
-    const s = Object.assign({ id: uid('s'), csl: JSON.parse(JSON.stringify(it.csl)), created: nowISO(), modified: nowISO() }, it.osint ? { osint: JSON.parse(JSON.stringify(it.osint)) } : {}, it.stype ? { stype: it.stype } : {}, it.annotation ? { annotation: it.annotation } : {});
+    const s = Object.assign({ id: uid('s'), csl: cslTidy(it.csl), created: nowISO(), modified: nowISO() }, it.osint ? { osint: JSON.parse(JSON.stringify(it.osint)) } : {}, it.stype ? { stype: it.stype } : {}, it.annotation ? { annotation: it.annotation } : {});
     P.sources.push(s); have.set(it.key, s); added++;
     if (withNotes) it.notes.forEach(n => { P.notes.push(Object.assign(newNote(), JSON.parse(JSON.stringify(n)), { sourceId: s.id, tags: Array.isArray(n.tags) ? [...n.tags] : [] })); notes++; });
   });
@@ -16467,7 +18443,7 @@ $('#libList').addEventListener('click', async e => {
   }
 });
 $('#libAddSel').addEventListener('click', () => { const items = LIB.items.filter(x => libSel.has(x.lid)); const r = libIntoProject(items, $('#libNotes').checked); libSel.clear(); libRender(); toast(`${r.added} added to this project${r.notes ? `, with ${r.notes} ${r.notes === 1 ? 'note' : 'notes'}` : ''}${r.skipped ? `; ${r.skipped} already here` : ''}.`); });
-$('#libSaveAll').addEventListener('click', async () => { if (!P.sources.length) { toast('This project has no sources yet.'); return; } const r = await libAdd(P.sources); libRender(); toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`); });
+$('#libSaveAll').addEventListener('click', async () => { if (!P.sources.length) { toast('This project has no sources yet.'); return; } const r = await libAdd(P.sources); if (r.cancelled) return; libRender(); toast(`${r.added} added to the library${r.updated ? `, ${r.updated} updated` : ''}.`); });
 $('#libExport').addEventListener('click', async () => { await libLoad(); download('Anabasis library ' + todayKey() + '.json', JSON.stringify({ app: 'Anabasis library', version: 1, saved: nowISO(), items: LIB.items }, null, 1), 'application/json'); });
 $('#libImport').addEventListener('click', () => $('#libFile').click());
 $('#libFile').addEventListener('change', async e => {
@@ -16532,7 +18508,7 @@ $('#subList').addEventListener('click', e => {
   const [gone] = S.splice(i, 1); markDirty(); subsRender(); toast('Deleted.', { label: 'Undo', fn: () => { S.splice(i, 0, gone); markDirty(); if ($('#subDlg').open) subsRender(); } });
 });
 $('#subCsv').addEventListener('click', () => {
-  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, title = id => (P.docs.find(d => d.id === id) || {}).title || '';
+  const q = v => `"${csvSafe(v ?? '').replace(/"/g, '""')}"`, title = id => (P.docs.find(d => d.id === id) || {}).title || '';
   const rows = [['piece', 'outlet', 'editor', 'kind', 'sent', 'status', 'follow up', 'fee', 'notes'], ...subsOf().map(x => [title(x.docId), x.outlet, x.editor, x.kind, x.sent, SUB_NAME[x.status], x.followUp, x.fee, x.notes])];
   download(fileSafe(P.title || 'Anabasis') + ' - submissions.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 });
@@ -16580,12 +18556,13 @@ function paint(){D.querySelectorAll('.rv-c').forEach(function(m){var p=m.parentN
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function add(o){o.id='o'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);o.at=new Date().toISOString();ops.push(o);save();paint();getSelection().removeAllRanges();}
 D.getElementById('rvComment').onclick=function(){var s=sel();if(!s){alert('Select the words you want to comment on.');return;}if(s.err){alert(s.err);return;}var t=prompt('Your comment:','');if(!t||!t.trim())return;who();s.type='comment';s.text=t.trim();add(s);};
-D.getElementById('rvChange').onclick=function(){var s=sel();if(!s){alert('Select the words to change, or click where text should go.');return;}if(s.err){alert(s.err);return;}
+var CO=R.mode==='comments';if(CO)ops=ops.filter(function(o){return o.type==='comment';});
+if(!CO)D.getElementById('rvChange').onclick=function(){var s=sel();if(!s){alert('Select the words to change, or click where text should go.');return;}if(s.err){alert(s.err);return;}
  var t=prompt(s.quote?'Replace “'+s.quote.slice(0,60)+(s.quote.length>60?'…':'')+'” with (leave empty to delete it):':'Text to insert here:',s.quote);if(t===null)return;if(t===s.quote)return;if(!s.quote&&!t)return;who();s.type='change';s.with=t;add(s);};
 var MK={},ASK={aq:'Your question for the author:',ins:'Replace with:',sp:'Spelled out (optional):',chk:'What to check (optional):'};[].forEach.call(D.querySelectorAll('#rvMark option'),function(o){if(o.value)MK[o.value]=o.textContent;});
-D.getElementById('rvMark').onchange=function(){var k=this.value;this.value='';if(!k)return;var s=sel();if(!s||!s.quote){alert('Select the words to mark first.');return;}if(s.err){alert(s.err);return;}var t='';if(ASK[k]){t=prompt(ASK[k],k==='ins'?s.quote:'');if(t===null)return;t=t.trim();if(!t&&(k==='aq'||k==='ins'))return;}who();s.type='mark';s.k=k;s.text=t;add(s);};
+if(!CO)D.getElementById('rvMark').onchange=function(){var k=this.value;this.value='';if(!k)return;var s=sel();if(!s||!s.quote){alert('Select the words to mark first.');return;}if(s.err){alert(s.err);return;}var t='';if(ASK[k]){t=prompt(ASK[k],k==='ins'?s.quote:'');if(t===null)return;t=t.trim();if(!t&&(k==='aq'||k==='ins'))return;}who();s.type='mark';s.k=k;s.text=t;add(s);};
 D.getElementById('rvList').onclick=function(e){var b=e.target.closest('[data-del]');if(!b)return;ops=ops.filter(function(o){return o.id!==b.dataset.del;});save();paint();};
-D.getElementById('rvSave').onclick=function(){if(!ops.length){alert('There’s nothing to send yet.');return;}who();var blob=new Blob([JSON.stringify({app:'Anabasis review',v:1,id:R.id,docId:R.docId,title:R.title,reviewer:me,made:new Date().toISOString(),ops:ops},null,1)],{type:'application/json'});
+D.getElementById('rvSave').onclick=function(){if(!ops.length){alert('There’s nothing to send yet.');return;}who();var blob=new Blob([JSON.stringify({app:'Anabasis review',v:1,id:R.id,docId:R.docId,title:R.title,reviewer:me,mode:CO?'comments':'full',made:new Date().toISOString(),ops:ops},null,1)],{type:'application/json'});
  var a=D.createElement('a');a.href=URL.createObjectURL(blob);a.download=R.title.replace(/[\\/:*?"<>|]+/g,' ').slice(0,80)+' - review by '+(me||'reviewer').replace(/[\\/:*?"<>|]+/g,' ')+'.json';D.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
  D.getElementById('rvDone').hidden=false;};
 D.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&e.altKey&&(e.code==='KeyM')){e.preventDefault();D.getElementById('rvComment').click();}});
@@ -16593,10 +18570,17 @@ paint();})();`;
 function openReviewSend() {
   const d = curDoc(); if (!d) return; syncEditor();
   $('#rvsTitle').textContent = `Send “${d.title || 'Untitled'}” for review`;
-  $('#rvsMsg').value = PREFS.rvMsg || 'Thanks for reading this. Select any words to comment on them or suggest a change, then press “Save my review” and send me the file it makes.';
+  const mode = PREFS.rvMode === 'comments' ? 'comments' : 'full';
+  $$('#rvsDlg input[name=rvsMode]').forEach(i => { i.checked = i.value === mode; });
+  $('#rvsMsg').value = PREFS.rvMsg || RV_MSG[mode];
   $('#rvsDlg').showModal();
 }
-function reviewPageHTML(d, msg) {
+// what a reviewer is asked to do: comment and suggest changes, or (3.0) comment only
+const RV_MSG = { full: 'Thanks for reading this. Select any words to comment on them or suggest a change, then press “Save my review” and send me the file it makes.',
+  comments: 'Thanks for reading this. Select any words to comment on them, then press “Save my review” and send me the file it makes.' };
+$('#rvsDlg').addEventListener('change', e => { if (e.target.name !== 'rvsMode') return; const m = $('#rvsMsg'); if (Object.values(RV_MSG).includes(m.value.trim())) m.value = RV_MSG[e.target.value]; });
+const rvSentOf = d => (Array.isArray(d && d.rvSent) ? d.rvSent : []).filter(x => x && typeof x.id === 'string');
+function reviewPageHTML(d, msg, mode = 'full', id = uid('rv')) {
   const tmp = document.createElement('div'); tmp.innerHTML = editor.innerHTML;
   $$('[contenteditable]', tmp).forEach(e => e.removeAttribute('contenteditable'));
   $$('.cite,.fn,.flag', tmp).forEach(e => { e.removeAttribute('title'); [...e.attributes].filter(a => a.name.startsWith('data-') && a.name !== 'data-text').forEach(a => e.removeAttribute(a.name)); });
@@ -16606,8 +18590,8 @@ function reviewPageHTML(d, msg) {
   $$('[data-cmt],[data-rm],[data-ref],[data-qn]', tmp).forEach(e => ['data-cmt', 'data-rm', 'data-ref', 'data-qn', 'data-k'].forEach(a => e.removeAttribute(a)));
   const blocks = rvBlocks(tmp);
   blocks.forEach((el, i) => { el.dataset.b = i; el.dataset.h = rvHash(rvBlockText(el)); });
-  const id = uid('rv'), L = langOf(docLang(d)), me = PREFS.myName || d.meta.author || '';
-  const R = { id, docId: d.id, title: d.title || 'Untitled' };
+  const L = langOf(docLang(d)), me = PREFS.myName || d.meta.author || '';
+  const R = { id, docId: d.id, title: d.title || 'Untitled', mode: mode === 'comments' ? 'comments' : 'full' }, CO = R.mode === 'comments';
   const css = `body{margin:0;font:17px/1.65 Georgia,"Times New Roman",serif;color:#1d232b;background:#f5f2ec}
 main{max-width:680px;margin:0 auto;padding:110px 28px 160px;background:#fff;min-height:100vh;box-shadow:0 0 0 1px #e4ded3}
 header.rv{position:fixed;top:0;left:0;right:0;z-index:5;background:#1d2d44;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:10px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -16626,14 +18610,17 @@ del.sg{color:#a3271b}ins.sg{color:#1f6b45}h1,h2,h3{line-height:1.25}img{max-widt
 @media (max-width:1100px){aside.rv{position:static;width:auto;margin:0 auto;max-width:680px;border-radius:0}main{padding-top:120px}}
 @media print{header.rv,aside.rv{display:none}main{padding:0;box-shadow:none}}`;
   return `<!DOCTYPE html><html lang="${esc(docLang(d))}"${L.rtl ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(R.title)}: for review</title><meta name="generator" content="Anabasis ${APP_VERSION}"><style>${css}</style></head><body>
-<header class="rv"><b>${esc(R.title)}</b><span>for review${me ? ' · from ' + esc(me) : ''}</span><span class="sp"></span><span id="rvN"></span><button id="rvComment" title="Select words first (Ctrl/Cmd Alt M)">Comment</button><button id="rvChange" title="Select words to change, or click where to insert">Suggest a change</button><select id="rvMark" aria-label="Editing mark" title="Mark the selected words the way a copyeditor would"><option value="">Editing mark…</option>${EDM_ORDER.map(k => `<option value="${k}">${esc(EDM[k].sym + " – " + EDM[k].name)}</option>`).join("")}</select><button id="rvSave" class="go">Save my review</button></header>
+<header class="rv"><b>${esc(R.title)}</b><span>for ${CO ? 'comments' : 'review'}${me ? ' · from ' + esc(me) : ''}</span><span class="sp"></span><span id="rvN"></span><button id="rvComment" title="Select words first (Ctrl/Cmd Alt M)">Comment</button>${CO ? '' : `<button id="rvChange" title="Select words to change, or click where to insert">Suggest a change</button><select id="rvMark" aria-label="Editing mark" title="Mark the selected words the way a copyeditor would"><option value="">Editing mark…</option>${EDM_ORDER.map(k => `<option value="${k}">${esc(EDM[k].sym + " – " + EDM[k].name)}</option>`).join("")}</select>`}<button id="rvSave" class="go">Save my review</button></header>
 <aside class="rv" aria-label="Your notes"><ol id="rvList"></ol><p id="rvDone" hidden>Saved. Send the file that downloaded to ${me ? esc(me) : 'the author'}.</p></aside>
 <main>${msg ? `<p class="msg">${esc(msg).replace(/\n/g, '<br>')}</p>` : ''}<div class="doc">${titleBlockHTML(d)}${tmp.innerHTML}</div></main>
 <script>var R=${JSON.stringify(R).replace(/</g, '\\u003c')};${RV_PAGE_JS}</scr` + `ipt></body></html>`;
 }
 $('#rvsGo').addEventListener('click', () => {
-  const d = curDoc(), msg = $('#rvsMsg').value.trim(); PREFS.rvMsg = msg; savePrefs(); $('#rvsDlg').close();
-  download(fileSafe(d.title || 'Untitled') + ' - for review.html', reviewPageHTML(d, msg), 'text/html');
+  const d = curDoc(), msg = $('#rvsMsg').value.trim(), mode = $('#rvsDlg input[name=rvsMode]:checked')?.value === 'comments' ? 'comments' : 'full';
+  PREFS.rvMsg = Object.values(RV_MSG).includes(msg) ? '' : msg; PREFS.rvMode = mode; savePrefs(); $('#rvsDlg').close();
+  const id = uid('rv'), html = reviewPageHTML(d, msg, mode, id);
+  d.rvSent = rvSentOf(d).concat({ id, mode, at: nowISO() }).slice(-200); markDirty(); // which copies went out, and what they allow
+  download(fileSafe(d.title || 'Untitled') + (mode === 'comments' ? ' - for comments.html' : ' - for review.html'), html, 'text/html');
   toast('Review file saved. Send it to your reviewer; they open it in any browser, and send back the file it makes. Then use Import a review.');
 });
 $('#rvsCancel').addEventListener('click', () => $('#rvsDlg').close());
@@ -16687,17 +18674,23 @@ function rvApply(rev, doc) {
 }
 $('#rviFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (await importFeedbackFile(f)) return; // a co-author's Word document or annotated PDF
   let rev; try { rev = JSON.parse(await f.text()); } catch (err) { toast('That file isn’t a review from Anabasis.'); return; }
   if (!rev || rev.app !== 'Anabasis review' || !Array.isArray(rev.ops)) { toast('That file isn’t a review from Anabasis.'); return; }
   let doc = P.docs.find(d => d.id === rev.docId);
   if (!doc) { if (!(await ask('Import into this document?', `The review is of “${rev.title || 'a document'}”, which isn’t in this project. Place its notes in “${curDoc().title}” where the text matches?`, 'Import here'))) return; doc = curDoc(); }
   if (doc.id !== curDocId) openDoc(doc.id);
+  // a copy sent for comments only takes comments back, whatever the file says; so does a file that says it's comments only
+  const sent = rvSentOf(doc).find(x => x.id === rev.id), co = (sent && sent.mode === 'comments') || rev.mode === 'comments';
+  const left = co ? rev.ops.filter(o => !(o && o.type === 'comment')).length : 0;
+  if (co) rev = Object.assign({}, rev, { ops: rev.ops.filter(o => o && o.type === 'comment') });
   syncEditor(); try { snapshot(curDoc(), `Before ${rev.reviewer || 'a reviewer'}’s review`); } catch (err) { /* drafts unavailable */ }
   const { placed, lost, who } = rvApply(rev, curDoc());
   onEdit(); syncEditor(); markDirty(); try { renderMargin(); } catch (err) { /* margin not shown */ }
   const nC = placed.filter(o => o.type === 'comment').length, nM = placed.filter(o => o.type === 'mark').length, nS = placed.length - nC - nM;
   renderEditMarks();
-  toast(`${who}’s review: ${nC} ${nC === 1 ? 'comment' : 'comments'}${nM ? `, ${nM} editing ${nM === 1 ? 'mark' : 'marks'}` : ''} and ${nS} suggested ${nS === 1 ? 'change' : 'changes'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
+  toast(co ? `${who}’s comments: ${nC} added.${left ? ` The copy was sent for comments only, so ${left} other ${left === 1 ? 'note was' : 'notes were'} left out.` : ''}${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`
+    : `${who}’s review: ${nC} ${nC === 1 ? 'comment' : 'comments'}${nM ? `, ${nM} editing ${nM === 1 ? 'mark' : 'marks'}` : ''} and ${nS} suggested ${nS === 1 ? 'change' : 'changes'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
   if (lost.length) infoDialog(`${lost.length} ${lost.length === 1 ? 'note' : 'notes'} from ${esc(who)} couldn’t be placed`, `<p>The text they refer to has changed since you sent the draft. Here they are, so nothing is lost:</p><ul>${lost.map(o => `<li>${o.type === 'comment' ? `<b>Comment</b> on “${esc(o.quote.slice(0, 120))}”: ${esc(o.text)}` : `<b>Change</b> “${esc(o.quote.slice(0, 120))}” to “${esc(o.with)}”`}</li>`).join('')}</ul>`);
 });
 function openReviewImport() { $('#rviFile').click(); }
@@ -16773,7 +18766,7 @@ $('#rdPage').addEventListener('change', () => { if ($('#ocrDlg').open && R.ocr) 
 
 /* ---------- wiring ---------- */
 document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey, dlgOpen = !!document.querySelector('dialog[open]:modal');
+  const mod = e.metaKey || e.ctrlKey, dlgOpen = dlgOpenModal();
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyO') { e.preventDefault(); if (!dlgOpen) { if ($('#spcDlg').open) $('#spcDlg').close(); else openChars(); } }
 });
 $('#panelBody').addEventListener('change', e => {
@@ -16922,7 +18915,7 @@ $('#markMenu').addEventListener('click', e => { if (e.target.closest('button')?.
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyJ') {
-    e.preventDefault(); if (document.querySelector('dialog[open]')) return;
+    e.preventDefault(); if (dlgOpenFirst()) return;
     const s = getSelection();
     if (s.rangeCount && !s.isCollapsed && editor.contains(s.anchorNode)) slushSelection(false); else openSlush();
   }
@@ -16965,11 +18958,11 @@ function navEntries(root, kind, depth = 3) {
     let q = 0;
     return $$('p.eq.num', root).map(p => ({ el: p, lv: 1, label: `(${++q})`, text: p.getAttribute('data-tex') || '' }));
   }
-  let f = 0, t = 0; const out = [];
+  const out = [], nums = figNumbers(root);
   $$('figure:not(.av)', root).forEach(fig => {
-    const isT = fig.classList.contains('tbl'), n = isT ? ++t : ++f;
+    const isT = fig.classList.contains('tbl');
     if ((kind === 'fig' && isT) || (kind === 'tbl' && !isT)) return;
-    out.push({ el: fig, lv: 1, isT, label: (isT ? 'Table ' : 'Figure ') + n + '.', text: capText(fig.querySelector(':scope > figcaption')) });
+    out.push({ el: fig, lv: 1, isT, label: nums.get(fig).label, text: capText(fig.querySelector(':scope > figcaption')) });
   });
   return out;
 }
@@ -17327,7 +19320,7 @@ document.addEventListener('click', e => { if (popEl && popEl.classList.contains(
 $('#markMenu').addEventListener('click', e => { if (e.target.closest('button')?.dataset.m === 'edm') { $('#markMenu').classList.remove('open'); setTimeout(openEdmMenu, 0); } });
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); if (!document.querySelector('dialog[open]')) openEdmMenu(); }
+  if (mod && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); if (!dlgOpenFirst()) openEdmMenu(); }
 });
 COMMANDS.push(['Editing mark on the selection (copyeditor’s marks)', () => openEdmMenu()], ['Make every editing mark’s change', () => $('#emAll').click()]);
 { const g = KEYS.find(k => k[0] === 'Writing'); if (g) g[1].push(['⌘/Ctrl Alt M', 'Editing mark on the selection']); }
@@ -17360,7 +19353,7 @@ function deskRevision() {
   const flag = (v, hi) => v >= hi ? ' class="rv-hi"' : '';
   const sel = rows.find(r => r.d.id === deskSel);
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => { closeDesk(); openDoc(deskSel); setTimeout(() => toggleLens(true), 200); })}" ${sel ? '' : 'disabled'}>Open with the lens</button><button data-j="${DJ(() => {
-    const q = v => `"${String(v).replace(/"/g, '""')}"`;
+    const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
     download(fileSafe(P.title) + ' - revision.csv', '﻿' + [['Document', 'Words', 'Words a sentence', 'Variety', 'Long sentences', 'Passive per 1,000', 'Hedges per 1,000', 'Clichés', 'Adverbs per 1,000', 'Buried verbs', 'Grade level', 'Checklist'].map(q).join(','), ...rows.map(({ d, s, done }) => [d.title || 'Untitled', s.words, s.mean.toFixed(1), s.sd.toFixed(1), s.N.long, per(s.N.passive, s.words), per(s.N.hedge, s.words), s.N.cliche, per(s.N.adverb, s.words), s.N.nominal, s.grade.toFixed(1), `${done}/${REV_CHECKS.length}`].map(q).join(','))].join('\r\n'), 'text/csv');
   })}">CSV</button>`;
   const table = rows.length ? `<div class="rev-scroll"><table class="cl-table rev-table"><thead><tr><th scope="col">Document</th><th scope="col">Words</th><th scope="col" title="Average words a sentence, and how much they vary">Sentences</th><th scope="col">Long</th><th scope="col" title="Per 1,000 words">Passive</th><th scope="col" title="Per 1,000 words">Hedges</th><th scope="col">Clichés</th><th scope="col" title="Per 1,000 words">Adverbs</th><th scope="col" title="“The implementation of…”">Buried verbs</th><th scope="col" title="Flesch–Kincaid">Grade</th><th scope="col">Checklist</th></tr></thead><tbody>${rows.map(({ d, s, done }) => `<tr class="${d.id === deskSel ? 'on' : ''}" data-j="${DJ(() => { deskSel = d.id; renderDesk(); })}"><th scope="row">${esc(d.title || 'Untitled')}</th><td>${s.words.toLocaleString()}</td><td${flag(s.sd < 4 && s.sents > 8 ? 9 : 0, 9)}>${s.mean.toFixed(0)} <span class="muted">± ${s.sd.toFixed(0)}</span></td><td${flag(s.sents ? s.N.long / s.sents : 0, 0.15)}>${s.N.long}</td><td${flag(+per(s.N.passive, s.words), 8)}>${per(s.N.passive, s.words)}</td><td${flag(+per(s.N.hedge, s.words), 10)}>${per(s.N.hedge, s.words)}</td><td${flag(s.N.cliche, 3)}>${s.N.cliche}</td><td${flag(+per(s.N.adverb, s.words), 12)}>${per(s.N.adverb, s.words)}</td><td${flag(s.N.nominal, 5)}>${s.N.nominal}</td><td>${s.grade.toFixed(1)}</td><td><span class="rev-bar"><i style="width:${Math.round(done / REV_CHECKS.length * 100)}%"></i></span> ${done}/${REV_CHECKS.length}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No documents to revise yet.</p>';
@@ -17435,7 +19428,7 @@ function bookHTML(B) {
   $$('.bk-sec > h1.bk-h', tmp).forEach((h, i) => { h.id = 'bk-h' + i; });
   $$('.bk-sec p', tmp).forEach(p => { const pr = p.previousElementSibling; if (pr && pr.tagName === 'P' && !pr.classList.contains('bk-chn') && !p.closest('blockquote,figure,nav,td,th')) p.classList.add('bk-ind'); });
   const W = t[2] + bl * 2, H = t[3] + bl * 2;
-  const font = { book: '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,Georgia,serif', times: '"Times New Roman",Times,serif', sans: '"Atkinson Hyperlegible","Helvetica Neue",Arial,sans-serif' }[B.font] || 'Georgia,serif';
+  const font = { book: '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Charter,"Charis SIL",Georgia,serif', times: '"Times New Roman",Times,serif', sans: '"Atkinson Hyperlegible","Helvetica Neue",Arial,sans-serif' }[B.font] || 'Georgia,serif';
   const box = (pos, content) => `@${pos}{content:${content};font:9pt ${font};color:#222}`;
   const nCh = $$('.bk-sec', tmp).length;
   const perCh = [...Array(nCh)].map((_, i) => `.bk-s${i}{page:s${i}}@page s${i}:first{@top-left{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-right{content:none}${box('bottom-center', 'var(--folio)')}}`).join('\n');
@@ -17471,7 +19464,7 @@ article.docbody :is(.bk-copy,.bk-titlep,.bk-half,blockquote,figure,.refs,.end-se
 .docbody mark{background:#fde68a}
 /* Paged.js justifies the last line of anything split across pages; only paragraphs should be */
 article.docbody[data-split-to],.docbody :is(div,section,nav,ol,ul,blockquote)[data-split-to]{text-align-last:auto}`;
-  return `<!DOCTYPE html><html lang="${esc(docLang(ms))}"><head><meta charset="utf-8"><title>${esc(fileSafe(B.title || P.title))}</title><style>${$('#docCss').textContent}\n${css}</style>
+  return `<!DOCTYPE html><html lang="${esc(docLang(ms))}"><head><meta charset="utf-8"><title>${esc(fileSafe(B.title || P.title))}</title><style>${serifFaces()}\n${$('#docCss').textContent}\n${css}</style>
 <script>${IX_PAGES_JS}${BOOK_FOLIO_JS}var BK_KINDS='${kinds}';window.PagedConfig={auto:true,after:function(){try{bkFolios()}catch(e){}try{cpIndexPages()}catch(e){}parent.postMessage({cpPaged:1},'*')}};<\/script><script>${document.getElementById('lib-paged').textContent}<\/script></head>
 <body><article class="${cs.cls}" style="${cs.style}">${(half + title + copy + toc + tmp.innerHTML).replace(/^(<(?:section|nav|div)[^>]*>)/, `$1<span class="bk-booktitle">${esc(B.title)}</span>`)}${bib ? `<div id="bk-bib" class="bk-bib">${bib}</div>` : ''}${x.index || ''}</article></body></html>`;
 }
@@ -17480,6 +19473,7 @@ const BOOK_FOLIO_JS = `function bkRoman(n){var r='',v=[[1000,'m'],[900,'cm'],[50
 function bkFolios(){var pages=document.querySelectorAll('.pagedjs_page'),body=false,f=0,b=0;for(var i=0;i<pages.length;i++){var p=pages[i],m=/(?:^| )pagedjs_s(\\d+)_page(?: |$)/.exec(p.className);if(m&&BK_KINDS.charAt(+m[1])==='b')body=true;var lab=body?String(++b):bkRoman(++f);p.style.setProperty('--folio','"'+lab+'"');p.setAttribute('data-folio',lab);}
 document.querySelectorAll('.bk-toc a[href^="#"]').forEach(function(a){var t=document.getElementById(a.getAttribute('href').slice(1));var pg=t&&t.closest('.pagedjs_page');if(pg)a.setAttribute('data-folio',pg.getAttribute('data-folio'));});}`;
 function printBook(B) {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a printed book').then(ok => { if (ok) printBook(B); }); return; }
   if (!bookDocs().length) { toast('There’s nothing to print yet.'); return; }
   const html = bookHTML(B); if (!html) return;
   $$('iframe.paged-print').forEach(f => f.remove());
@@ -17614,7 +19608,7 @@ function zMerge(items) {
   let added = 0, changed = 0;
   items.forEach(o => {
     const key = zKeyOf(o); let s = byKey.get(key) || (o.DOI && byDoi.get(String(o.DOI).toLowerCase())) || byTitle.get(tk(o));
-    if (!s) { P.sources.push({ id: uid('s'), csl: o, zkey: key, created: nowISO(), modified: nowISO() }); added++; return; }
+    if (!s) { P.sources.push({ id: uid('s'), csl: cslTidy(o), zkey: key, created: nowISO(), modified: nowISO() }); added++; return; }
     s.zkey = key;
     const before = JSON.stringify(s.csl), keep = { annote: s.csl.annote, note: s.csl.note };
     const next = Object.assign({}, o); if (keep.note && !next.note) next.note = keep.note;
@@ -18159,19 +20153,44 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 /* 2.9: install from inside the app, the way Chrome and Edge offer it in the address bar. Only the hosted copy can be
    installed: browsers install apps from a website, never from a file on your computer. */
 var installEvt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installRender(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installRender(); setTimeout(installNudge, 1500); });
 addEventListener('appinstalled', () => { installEvt = null; installRender(); toast('Anabasis is installed. Open it from your Dock, Start menu or home screen, even offline.'); });
-const HOSTED_URL = 'https://zerohistory.net/anabasis/app/';
+const HOSTED_URL = 'https://anabasis.zerohistory.net/app/';
+// 3.0 moved to its own address. A browser keeps each address's projects apart, so someone arriving here for the
+// first time may have their work at the old one: say once where it is and how to bring it across.
+const OLD_HOSTED_URL = 'https://zerohistory.net/anabasis/app/';
+async function movedNotice(host = location.hostname) {
+  if (host !== 'anabasis.zerohistory.net' || PREFS.movedSeen) return;
+  PREFS.movedSeen = true; savePrefs();
+  if (await ask('Used Anabasis before?', 'If you kept projects at zerohistory.net/anabasis/app, they’re still there: a browser keeps each web address’s projects apart. Open the old address, choose Save to keep each project as a file, then come back here and choose Open.', 'Open the old address')) window.open(OLD_HOSTED_URL, '_blank', 'noopener');
+}
 function installRender() {
   const el = $('#stInstall'); if (!el) return;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), safari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
   if (isStandalone()) el.textContent = 'Installed. Anabasis opens in its own window and works offline.';
   else if (installEvt) el.innerHTML = `<button class="small primary-soft" id="stInstallGo">Install Anabasis</button> <span class="muted">Its own window, a Dock or Start menu icon, and it works offline.</span>`;
-  else if (location.protocol === 'file:' || !IS_HOSTED) el.innerHTML = `This copy is a file, and browsers install apps only from a website. Open the hosted copy, <a href="${HOSTED_URL}" target="_blank" rel="noopener">zerohistory.net/anabasis/app</a>, and install it from there. Your work moves across with <b>Save</b> and <b>Open</b>.`;
+  else if (location.protocol === 'file:' || !IS_HOSTED) el.innerHTML = `This copy is a file, and browsers install apps only from a website. Open the hosted copy, <a href="${HOSTED_URL}" target="_blank" rel="noopener">anabasis.zerohistory.net/app</a>, and install it from there. Your work moves across with <b>Save</b> and <b>Open</b>.`;
   else if (ios) el.innerHTML = 'On an iPhone or iPad: tap <b>Share</b>, then <b>Add to Home Screen</b>.';
   else if (safari) el.innerHTML = 'In Safari: <b>File → Add to Dock</b> (or Share → Add to Dock).';
   else el.innerHTML = 'In Chrome or Edge, choose the install icon at the right of the address bar, or ⋮ → <b>Cast, save and share → Install page as app</b>. Firefox doesn’t install web apps.';
 }
+/* 3.0: the one-click install, offered once you've come back. Only where the browser can install it in one click
+   (Chrome, Edge and other Chromium browsers, which fire beforeinstallprompt), never on a first visit, never over the
+   tour or a dialog, and never again once you say so. Not now asks again in two weeks. */
+function installNudge() {
+  const bar = $('#instBar');
+  if (!bar || !installEvt || isStandalone() || PREFS.instNever || Date.now() < (+PREFS.instLater || 0)) return;
+  if (FIRST_VISIT || (PREFS.useCount !== false && (+PREFS.useDays || 0) < 2)) return; // the second day you open it (or, with counting off, any later visit)
+  if (!$('#tour').classList.contains('hidden') || dlgOpenFirst()) { setTimeout(installNudge, 4000); return; }
+  bar.classList.remove('hidden');
+}
+$('#instBar').addEventListener('click', async e => {
+  const k = e.target.closest('[data-ib]')?.dataset.ib; if (!k) return;
+  $('#instBar').classList.add('hidden');
+  if (k === 'later') { PREFS.instLater = Date.now() + 14 * 864e5; savePrefs(); }
+  if (k === 'never') { PREFS.instNever = true; savePrefs(); toast('It won’t ask again. Settings → Install has it whenever you want it.'); }
+  if (k === 'go' && installEvt) { const ev = installEvt; installEvt = null; ev.prompt(); try { const r = await ev.userChoice; if (r && r.outcome !== 'accepted') { PREFS.instLater = Date.now() + 14 * 864e5; savePrefs(); } } catch (err) {} installRender(); }
+});
 document.addEventListener('click', async e => {
   if (e.target.id !== 'stInstallGo' || !installEvt) return;
   const ev = installEvt; installEvt = null; ev.prompt();
@@ -18695,10 +20714,15 @@ function homeArrange() {
   if (document.body.classList.contains('hm-edit')) homeEditChrome(grid, L);
   homeTools();
 }
-function homeTools() {
+function homeTools() { // drawn on every render, so while you arrange there's always a way out (3.0: a bar, Done, and Escape)
   const area = $('#hmArea'); if (!area || $('#hmCustomize')) return;
-  area.insertAdjacentHTML('afterbegin', `<div class="hm-tools"><button class="small ghost" id="hmCustomize" aria-pressed="false">Arrange this page</button></div>`);
+  const on = document.body.classList.contains('hm-edit');
+  area.insertAdjacentHTML('afterbegin', on
+    ? `<div class="hm-tools hm-editbar" role="toolbar" aria-label="Arranging Project home"><span class="hm-editmsg"><b>Arranging Project home.</b> Move cards with ↑ ↓ or by dragging, hide or widen them, or show the new ones.</span><button class="small ghost" id="hmLayoutReset">Back to the standard layout</button><button class="small primary" id="hmCustomize" aria-pressed="true">Done arranging</button></div>`
+    : `<div class="hm-tools"><button class="small ghost" id="hmCustomize" aria-pressed="false">Arrange this page</button></div>`);
 }
+function homeArrangeEnd() { if (!document.body.classList.contains('hm-edit')) return; document.body.classList.remove('hm-edit'); renderHome(); setTimeout(() => $('#hmCustomize')?.focus(), 60); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('hm-edit') && homeOn && !dlgOpenFirst()) { e.preventDefault(); homeArrangeEnd(); } });
 function homeEditChrome(grid, L) {
   [...grid.children].forEach(c => {
     const k = c.dataset.card; if (!k || c.querySelector('.hm-ed')) return; const x = L.find(y => y.k === k);
@@ -18708,7 +20732,7 @@ function homeEditChrome(grid, L) {
 }
 function homeSet(fn) { const L = homeLayout(); fn(L); PREFS.homeCards = L; savePrefs(); renderHome(); }
 document.addEventListener('click', e => {
-  if (e.target.id === 'hmCustomize') { const on = document.body.classList.toggle('hm-edit'); e.target.setAttribute('aria-pressed', on); e.target.textContent = on ? 'Done arranging' : 'Arrange this page'; if (on) toast('Move cards with ↑ ↓ or by dragging; hide what you don’t use, or show the new cards: tasks, pinned notes, a question from Socrates, a quick note.'); renderHome(); return; }
+  if (e.target.id === 'hmCustomize') { if (document.body.classList.contains('hm-edit')) { homeArrangeEnd(); return; } document.body.classList.add('hm-edit'); renderHome(); setTimeout(() => $('#hmCustomize')?.focus(), 60); return; }
   if (e.target.id === 'hmLayoutReset') { PREFS.homeCards = null; savePrefs(); renderHome(); return; }
   const ed = e.target.closest('[data-hme]'); if (ed) { const k = ed.closest('[data-card]').dataset.card, a = ed.dataset.hme; homeSet(L => { const i = L.findIndex(x => x.k === k); if (a === 'hide') L[i].hide = !L[i].hide; if (a === 'wide') L[i].wide = !L[i].wide; if (a === 'up' || a === 'down') { let j = i + (a === 'up' ? -1 : 1); while (j >= 0 && j < L.length && L[j].hide && !document.body.classList.contains('hm-edit')) j += a === 'up' ? -1 : 1; if (j >= 0 && j < L.length) { const [m] = L.splice(i, 1); L.splice(j, 0, m); } } }); setTimeout(() => $(`[data-card="${k}"] [data-hme="${a}"]`)?.focus(), 30); return; }
   const tk = e.target.closest('[data-hmtk]'); if (tk) { const x = HM_TK[+tk.dataset.hmtk]; if (x) { closeHome(); if (x.l.docId !== curDocId) openDoc(x.l.docId); openTasks({ docId: x.l.docId, anchor: x.l.anchor }); } return; }
@@ -18723,7 +20747,7 @@ document.addEventListener('click', e => {
   document.addEventListener('drop', e => { const c = drag && e.target.closest && e.target.closest('.hm-grid > [data-card]'); if (!c) return; e.preventDefault(); const to = c.dataset.card, from = drag; drag = null; if (to === from) return; homeSet(L => { const i = L.findIndex(x => x.k === from), [m] = L.splice(i, 1), j = L.findIndex(x => x.k === to); L.splice(j, 0, m); }); });
   document.addEventListener('dragend', () => { drag = null; });
 }
-{ const rh = renderHome; renderHome = async function () { await rh(); if (homeOn) { homeArrange(); if (document.body.classList.contains('hm-edit') && !$('#hmLayoutReset')) $('.hm-tools')?.insertAdjacentHTML('beforeend', '<button class="small ghost" id="hmLayoutReset">Back to the standard layout</button>'); } }; }
+{ const rh = renderHome; renderHome = async function () { await rh(); if (homeOn) homeArrange(); }; }
 { const ch = closeHome; closeHome = function () { document.body.classList.remove('hm-edit'); ch(); }; }
 
 /* ---------- Workspaces (2.12) ----------
@@ -18799,7 +20823,7 @@ function wsLeave(quiet) {
 $('#wsExit').addEventListener('click', () => wsLeave());
 $('#wsChange').addEventListener('click', () => openWorkspace());
 $('#wsSwap').addEventListener('click', () => { if (!WS.on || !WS.side) return; const o = Object.assign({}, PREFS.ws, { main: WS.side, side: WS.main, full: false }); PREFS.ws = Object.assign({}, PREFS.ws, { main: o.main, side: o.side }); savePrefs(); wsEnter(o); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && WS.on && !document.querySelector('dialog[open]') && !document.fullscreenElement && !e.target.closest('input,textarea,select,[contenteditable="true"]')) wsLeave(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && WS.on && !dlgOpenFirst() && !document.fullscreenElement && !e.target.closest('input,textarea,select,[contenteditable="true"]')) wsLeave(); });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && WS.on && PREFS.ws && PREFS.ws.full) { /* leaving full screen keeps the layout; the bar's Exit leaves it */ } });
 COMMANDS.push(['Workspace: any part full screen, with another beside it', () => openWorkspace()], ['Leave the workspace', () => wsLeave()]);
 
@@ -18873,7 +20897,7 @@ function orc2Manner() { try { const m = orcManner()[0]; return m === 'g' ? 'gent
 // what you said that's worth coming back to: a problem, a plan or a feeling, with its topic
 function orc2Note(text) {
   const t = String(text || ''), low = t.toLowerCase(); if (t.length < 18) return;
-  const topic = orcTopic(t); if (!topic) return;
+  const topic = orcStrong(t); if (!topic) return; // 3.0: a subject, not just the longest word ("problem")
   let kind = '';
   if (/\b(can'?t|cannot|couldn'?t|stuck|problem|missing|closed|blocked|lost|no access|doesn'?t (?:say|work|fit)|contradict)/.test(low)) kind = 'problem';
   else if (/\b(will|going to|plan to|need to|have to|should|tomorrow|next week|later)\b/.test(low)) kind = 'plan';
@@ -18892,9 +20916,113 @@ function orc2Callback(curTopic) {
     worry: `{You said you were uneasy about ${t}. Has saying it out loud helped?|Earlier, ${t} worried you. Does it still?}` }[x.kind]);
 }
 // "it", "that", "this one": the topic just before, so the reply can name it
+/* ---------- following the thread (3.0) ----------
+   What the Oracle just asked decides what a short answer means; a person named a turn ago is who "he" is; what you
+   say about a chapter's length gets the real count; a source's author named after a claim points to where the claim
+   sits in the draft without a citation; and a pause goes back to something you said you might do. Still no AI: these
+   are patterns, your words and your project. */
+// whom "he" or "she" means next turn: an author of one of your sources, or someone your project writes about as a person
+function orc3Who(text, topic) {
+  for (const s of P.sources) { const f = socAuthor(s); if (f && f.length > 2 && /^[A-ZÀ-Ý]/.test(f) && new RegExp(`\\b${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text)) return f; }
+  if (topic && /^[A-ZÀ-Ý][\p{L}'’-]+$/u.test(topic) && !ORC_LEAD.test(topic)) { try { if (socNameKind(topic) === 'person') return topic; } catch (e) {} }
+  return '';
+}
+// what kind of question the Oracle's last reply was, so "yes" and "no" can be answered against it
+const ORC3_KINDS = [['author', /in a position to know|rely on there|critics push hardest|is wrong about this|close to the events/i], ['reason', /the real reason|first one you found/i],
+  ['cut', /lose if that goes|piece lose/i], ['sure', /make you sure|tip it one way|into a yes or a no/i], ['example', /think of an exception|a counterexample|think of a case|name one/i]];
+function orc3AskKind(asked) { const k = ORC3_KINDS.find(x => x[1].test(asked || '')); return k ? k[0] : ''; }
+const ORC3_FOLLOW = {
+  author: { yes: ['Then lean on {a} where it counts: which sentence of yours does it hold up?', 'Then say in the draft what {a} was placed to see. Readers trust a witness they can place.'],
+    no: ['Then who was? If a better witness exists, is it in your sources yet?', 'Then {a} is somewhere to start, not proof. What would you need to be sure?'] },
+  reason: { yes: ['Then lead with it, and let the reader see the working.', 'Good. Then the rest of the paragraph is there to prove it. Does it?'],
+    no: ['Then what’s the real one? Say it plainly, even if it’s less tidy.', 'Then the first reason was cover. What’s underneath it?'] },
+  cut: { yes: ['Then name what it gives, in one sentence. That’s what a shorter version has to keep.', 'Then keep that and cut around it. Which paragraph carries it?'],
+    no: ['Then try the chapter without it, and see who misses it.'] },
+  sure: { yes: ['Then you’re surer than you sounded. Say it again without the hedge.'],
+    no: ['Then the doubt is real. Better as an open question than as a claim the draft can’t carry.'] },
+  example: { yes: ['Then name it, and let’s see whether the claim survives it.', 'Go on, then: what is it?'], no: ['Then the claim may be as strong as it sounds. Or you haven’t looked yet: where would an exception turn up, if there is one?'] },
+  bias: { yes: ['Then quote it in the draft, and say what it means for the rest of {a}’s account.', 'Then the reader should see it too. Where in the draft does {a} need a caution?'],
+    no: ['Then it’s a hunch about {a} for now: worth checking, but not a reason to set the account aside.'] },
+};
+const orc3Sub = (t, a) => t.replace(/\{a\}/g, a || 'the author');
+// "yes", "no", "ok" answered against what was asked; buttons when there's something to keep. Null leaves it to the old way.
+function orc3Short(m) {
+  const k = ORC.prevKind, a = ORC.prevObj, F = ORC3_FOLLOW[k];
+  if (F && (m[1] || m[2] || m[5])) {
+    const yes = !!(m[1] || m[5]), L = yes ? F.yes : F.no, line = esc(orc3Sub(orcOne('f3' + k + yes, L), a));
+    let extra = '';
+    if (k === 'cut' && !yes && a) extra = ` ${orcBtn('Add a next step: cut ' + esc(a), () => orcSave('next step', 'Cut ' + a))}`;
+    if (k === 'sure' && !yes && ORC.prevClaim) extra = ` ${orcBtn('Keep it as an open question', () => orcSave('question', orc3AsQuestion(ORC.prevClaim)))}`;
+    if (k === 'bias' && !yes && a) extra = ` ${orcBtn('Note it to check', () => orcSave('note', `Check: is ${a} shading the account? ${ORC.prevClaim || ''}`.trim()))}`;
+    return { html: `<p>${line}${extra}</p>`, kind: '' };
+  }
+  // a yes or no to a question that wasn't yes-or-no
+  const q = ((ORC.asked || '').match(/[^.?!]*\?/g) || []).pop() || '';
+  if ((m[1] || m[2]) && /^\s*(?:\w+[,:]\s+)?(what|which|where|who|whom|how|why|when)\b/i.test(q) && !/\bor\b/i.test(q)) return { html: `<p>${esc(vary(m[1] ? '{Yes to what, though?|Yes, what?}' : '{No to what, though?|No, what?}'))} ${esc(vary('{I asked|The question was}'))}: ${esc(q.trim())}</p>`, kind: '' };
+  if (m[4]) { const p = orc3Pending(); if (p) return p; }
+  return null;
+}
+// something you said you could or should do, not yet taken up: offered back as a next step
+function orc3Pending() {
+  const re = /\bI\s+(?:guess\s+|think\s+|suppose\s+|probably\s+|really\s+)?(could|might|should|need to|have to|ought to|will|want to|’ll|'ll)\s+(?:probably\s+|just\s+|maybe\s+)?([a-z][^.?!]{5,110})/i;
+  for (let i = ORC.you.length - 1; i >= 0 && i >= ORC.you.length - 6; i--) {
+    const x = ORC.you[i], m = re.exec(x.t || ''); if (!m || ORC.offered['p:' + x.n]) continue;
+    ORC.offered['p:' + x.n] = 1;
+    const act = m[2].trim().replace(/[,;:]+$/, ''), you = act.replace(/\bmy\b/gi, 'your').replace(/\bmyself\b/gi, 'yourself'), modal = m[1].replace(/^[’']/, 'wi').replace(/^’ll|^'ll/, 'will');
+    const step = act.charAt(0).toUpperCase() + act.slice(1);
+    return { html: `<p>${esc(vary('{You said|A minute ago you said}'))} you ${esc(modal === 'will' ? 'would' : modal)} ${esc(you)}. ${esc(vary('{Shall I put that down as a next step?|Want it on the list, so it doesn’t get lost?}'))} ${orcBtn('Add it as a next step', () => orcSave('next step', step))}</p>`, kind: '' };
+  }
+  return null;
+}
+function orc3CutObj(t) { const m = /\bcut\s+(?:the\s+|my\s+)?(.{3,60}?)(?:\s+(?:section|part|chapter|bit|passage))?[.!?]*$/i.exec(t || ''); return m ? 'the ' + m[1].trim() + (/(section|part|chapter|bit|passage)\b/i.test(t) ? ' ' + (/(section|part|chapter|bit|passage)\b/i.exec(t)[1]) : '') : ''; }
+function orc3AsQuestion(t) { t = String(t).trim().replace(/[.!]+$/, ''); return /\?$/.test(t) ? t : `Is it true that ${t.charAt(0).toLowerCase() + t.slice(1)}?`; }
+// statements the Oracle answers in its own way before the general script: a writer's motives, and a chapter's length
+const ORC3_MOTIVE = /\b(wants?\s+to|wanted\s+to|is\s+trying\s+to|tries\s+to|tried\s+to)\s+(make|look|seem|cover|protect|excuse|justify|blame|take credit|claim credit|settle)\b|\b(biased|exaggerat\w*|self-serving|spin(s|ning)?|lying|lies|lied|inflat\w*|downplay\w*|whitewash\w*|an agenda|axe to grind|ax to grind|propaganda|apologia|look(s)? good|look(s)? better)\b/i;
+const ORC3_LEN = /\b(chapter|section|draft|piece|essay|article|it|this)\b[^.?!]{0,40}\b(too long|too short|overlong|bloated|thin|long enough|short enough|running long|too many words|over length|word count|length)\b/i;
+function orc3Say(text) {
+  // "He wants to make himself look good": a witness with a stake
+  if (ORC3_MOTIVE.test(text) && !orcNegBefore(text, ORC3_MOTIVE.exec(text).index)) {
+    const caps = (text.match(/\b[A-ZÀ-Ý][\p{L}'’-]{2,}\b/gu) || []).filter(w => !ORC_LEAD.test(w));
+    const X = caps.find(w => P.sources.some(s => socAuthor(s) === w)) || caps.find(w => { try { return socNameKind(w) === 'person'; } catch (e) { return false; } }) || (ORC.said - ORC.whoAt <= 1 ? ORC.who : '');
+    if (X) { ORC.who = X; ORC.whoAt = ORC.said;
+      return { html: `<p>${esc(vary('{So you read|Then you read}'))} ${esc(X)} as having a stake in how it’s told. ${esc(orcOne('mot', [`Is that in what ${X} writes, or in what you know about ${X}?`, `Where do you see it: is there a passage you could quote?`, `If ${X} is shading it, which way does the real story lean, and does your draft lean that way too?`]))}</p>`, kind: 'bias', obj: X }; }
+  }
+  // a chapter's length: the real count, not a guess
+  const num = /\b(\d[\d,.]*)\s*(k|thousand)?\s*words?\b/i.exec(text);
+  if (ORC3_LEN.test(text) || (ORC.prevKind === 'length' && num)) {
+    const n = (/\bchapter\s+(\d+|[a-z]+)\b/i.exec(text) || [])[1], ord = n && !/^\d+$/.test(n) ? ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'].indexOf(n.toLowerCase()) + 1 : 0;
+    const want = n ? String(/^\d+$/.test(n) ? n : ord || '') : '';
+    const docs = binderOrder(), named = want ? docs.find(x => new RegExp(`^chapter\\s+${want}\\b`, 'i').test(x.title || '')) : null, d = named || (ORC.prevKind === 'length' && ORC.prevObjId && rmDoc(ORC.prevObjId)) || curDoc(), missing = want && !named ? `I can’t find a document called chapter ${esc(n)}. ` : '';
+    if (d) {
+      const w = docWords(d), all = docs.map(x => [x, docWords(x)]).filter(x => x[1] > 0), longest = all.slice().sort((a, b) => b[1] - a[1])[0], mid = all.length >= 3 ? all.map(x => x[1]).sort((a, b) => a - b)[Math.floor(all.length / 2)] : 0;
+      const again = ORC.prevKind === 'length' && ORC.prevObjId === d.id;
+      let p = again ? '' : `<b>${esc(d.title || 'This document')}</b> is ${w.toLocaleString()} ${w === 1 ? 'word' : 'words'} now${d.target ? `, against a target of ${d.target.toLocaleString()}` : ''}.`;
+      if (num) { const said = Math.round(parseFloat(num[1].replace(/,/g, '')) * (num[2] ? 1000 : 1)); if (said > 0 && Math.abs(said - w) / Math.max(said, w) > 0.25) p += again ? `By my count it’s ${w.toLocaleString()}, so the draft here may not be all of it.` : ` You said about ${said.toLocaleString()}, so the draft here may not be all of it.`; else if (again) p += 'That matches my count.'; }
+      if (all.length >= 2 && longest && !again) p += longest[0] === d ? ' It’s the longest in the project.' : ` The longest is ${esc(longest[0].title || 'Untitled')}, at ${longest[1].toLocaleString()}${mid ? `; the middle of the pack is ${mid.toLocaleString()}` : ''}.`;
+      if (missing) p = missing + 'The one open, ' + p.replace(/ is /, ', is ');
+      return { html: `${p ? `<p>${p.trim()}</p>` : ''}<p>${esc(orcOne('len', ['If it had to lose a fifth, what would go first?', 'What’s the one section a reader would miss least?', 'Is it long because there’s a lot to say, or because it hasn’t decided what it’s saying?']))}</p>`, kind: 'length', obj: d.title || '', objId: d.id };
+    }
+  }
+  return null;
+}
+// an author named just after you made a claim: where that claim sits in the draft with no citation
+function orc3Ground(text) {
+  const A = orc3Who(text, ''); if (!A || !P.sources.some(s => socAuthor(s) === A)) return '';
+  const claim = ORC.you.slice(0, -1).reverse().find(x => ORC.said - x.at <= 3 && x.w >= 6 && !/\?$/.test(x.t) && !x.feel); if (!claim) return '';
+  const qs = new Set(zxToks(claim.t)); if (qs.size < 3) return '';
+  const h = zxFind(claim.t, { kinds: ['para'], n: 6, min: Math.min(3, qs.size) }).find(x => !x.it.cited && !ORC.offered['g:' + x.it.d.id + ':' + x.it.at]); if (!h) return '';
+  ORC.offered['g:' + h.it.d.id + ':' + h.it.at] = 1;
+  const sent = (h.it.tx.match(/[^.!?]+[.!?]+/g) || [h.it.tx]).map(s => s.trim()).sort((a, b) => zxToks(b).filter(w => qs.has(w)).length - zxToks(a).filter(w => qs.has(w)).length)[0];
+  const ex = sent.length > 160 ? sent.slice(0, 157).replace(/\s+\S*$/, '') + '…' : sent;
+  return `<p class="orc-proj">${esc(vary('{Your draft says|In the draft you write}'))} “${esc(ex)}” ${esc(vary('{with no citation yet|and nothing cites it yet}'))}. If ${esc(A)} is your ground for it, that’s where ${esc(A)} belongs. ${orcBtn('Go to it', () => jumpTo(h.it.d.id, h.it.at))}</p>`;
+}
 function orc2Resolve(text) {
-  const t = String(text || '').trim(); if (!ORC.topic || t.length > 90) return t;
-  if (/^(it|that|this|this one|that one)\b/i.test(t) && !/^(it|that|this)\s+(is|was)\s+(fine|ok|okay|good|great|true|right|wrong)\b/i.test(t)) return t.replace(/^(it|that|this one|that one|this)\b/i, ORC.topic);
+  const t = String(text || '').trim(); if (t.length > 90) return t;
+  // 3.0: "he", "she": the person you named in the last turn or two (an author, or someone your project writes about)
+  if (ORC.who && ORC.said - ORC.whoAt <= 1 && /^(he|she)\b(?!'d|’d)/i.test(t)) return t.replace(/^(he|she)(['’](s|ll))?\b/i, (m, w, c, x) => ORC.who + (x === 's' ? ' is' : x === 'll' ? ' will' : ''));
+  // "it", "that": only the topic of the turn just before, never one from further back (it was turning "It's about 9,000 words" into nonsense)
+  if (!ORC.topic || ORC.said !== ORC.topicAt) return t;
+  if (/^(it|that|this|this one|that one)\b/i.test(t) && !/^(it|that|this)(['’]s|\s+(is|was))\s+(fine|ok|okay|good|great|true|right|wrong|a mess|hard|easy)\b/i.test(t)) return t.replace(/^(it|that|this one|that one|this)(['’]s)?\b/i, (m, w, c) => ORC.topic + (c ? ' is' : ''));
   return t;
 }
 // a short beat before the reply: longer for a longer answer, none when you asked not to have motion
@@ -18921,7 +21049,7 @@ function orc2Shape(html) {
     orcSay = function (html) { queued.push(first ? orc2Shape(html) : html); first = false; };
     try { turn0.call(this, raw); } finally { orcSay = say0; }
     // a plain reply (one paragraph, no buttons) can give way to a thread from earlier: its stock question is replaced, or the thread follows a statement
-    if (queued.length === 1 && /^<p>[^<]*<\/p>$/.test(queued[0]) && !ORC.mode && !ORC.await) { const cb = orc2Callback(ORC.topic); if (cb) queued[0] = /\?<\/p>$/.test(queued[0]) ? `<p>${esc(cb)}</p>` : queued[0] + `<p>${esc(cb)}</p>`; }
+    if (queued.length === 1 && /^<p>[^<]*<\/p>$/.test(queued[0]) && !ORC.mode && !ORC.await && !ORC.o3turn) { /* 3.0: never over a reply that answers what you just said */ const cb = orc2Callback(ORC.topic); if (cb) queued[0] = /\?<\/p>$/.test(queued[0]) ? `<p>${esc(cb)}</p>` : queued[0] + `<p>${esc(cb)}</p>`; }
     const d = orc2Delay(queued.join(''));
     if (!d) { queued.forEach(h => say0(h)); return; }
     orc2Typing(true); setTimeout(() => { orc2Typing(false); queued.forEach(h => say0(h)); }, d);
@@ -18979,6 +21107,1185 @@ function v212Export(tmp) {
 const INK_DOCX = { b: '1F5FA8', g: '2E7D32', a: '8A5A00', r: 'B3261E', p: '6A3FA0', s: '5F6368' };
 
 /* ==== 2.12 end ==== */
+/* ================================================================
+   Project packages (3.0 alpha). An .anabasis file is a zip holding:
+     manifest.json        what's inside, with a SHA-256 of the project data
+     project.sqlite       the project as a SQLite database; or, for a locked project, project.sealed.json, the same
+                          encrypted envelope a locked .json file holds, so nothing readable is in the package
+     readable/            each document as Markdown, so the writing can be read without Anabasis (unlocked only)
+   Opening one treats every part as hostile: only those names are read, sizes are capped, the checksum must match,
+   and the database may hold only the tables Anabasis makes before anything is read from it. What comes out then
+   goes through the same checks as any project file (normalize). Projects in .json files open and save as before.
+   ================================================================ */
+const PKG_EXT = /\.anabasis$/i, PKG_MAX = 512 * 1024 * 1024, PKG_VERSION = 2; // 2 (3.0): an unlocked package's pictures are files of their own, pictures/<id>.<ext>
+const PKG_TYPES = [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'] } }, { description: 'Anabasis 2.x project', accept: { 'application/json': ['.json'] } }];
+const isZip = u8 => u8.length > 3 && u8[0] === 0x50 && u8[1] === 0x4b && u8[2] === 3 && u8[3] === 4;
+let SQ = null;
+async function sqliteReady() {
+  if (SQ) return SQ;
+  useLib('lib-sqlite');
+  SQ = await window.sqlite3InitModule({ wasmBinary: b64ToBytes($('#sqlite-wasm').textContent.trim()), print: () => {}, printErr: () => {} });
+  return SQ;
+}
+function fflateReady() { useLib('lib-fflate'); return window.fflate; }
+const PKG_SCHEMA = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE docs(id TEXT PRIMARY KEY, ord INTEGER NOT NULL, title TEXT, html TEXT, rest TEXT NOT NULL);
+CREATE TABLE items(coll TEXT NOT NULL, ord INTEGER NOT NULL, id TEXT, data TEXT NOT NULL, PRIMARY KEY(coll, ord));
+CREATE TABLE assets(id TEXT PRIMARY KEY, mime TEXT, bytes BLOB, rest TEXT NOT NULL);
+CREATE VIRTUAL TABLE search USING fts5(kind, ref, title, body);
+CREATE TABLE crdt(doc_id TEXT PRIMARY KEY, state BLOB NOT NULL);`;
+const PKG_TABLES = new Set(['meta', 'docs', 'items', 'assets', 'crdt', 'search', 'search_data', 'search_idx', 'search_content', 'search_docsize', 'search_config']);
+const PKG_SEARCHED = { notes: 'note', sources: 'source' };
+/* the project, as the object a .json file holds, into a SQLite database (bytes) */
+// pictures whose base64 this page wrote itself, from a package's bytes: only their kind needs checking, not every character
+const TRUSTED_B64 = new WeakSet();
+const PIC_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
+async function projectToSqlite(o, crdt = null, pictures = null) { // pictures: a map to put each picture's bytes in, rather than the database
+  const sq = await sqliteReady(), db = new sq.oo1.DB(':memory:'), sts = [];
+  const st = sql => { const s = db.prepare(sql); sts.push(s); return vals => s.bind(vals).stepReset(); };
+  try {
+    db.exec(PKG_SCHEMA); db.exec('BEGIN');
+    const meta = st('INSERT INTO meta VALUES (?,?)'), docs = st('INSERT INTO docs VALUES (?,?,?,?,?)'), items = st('INSERT INTO items VALUES (?,?,?,?)'), assets = st('INSERT INTO assets VALUES (?,?,?,?)'), fts = st('INSERT INTO search VALUES (?,?,?,?)');
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (k === 'docs' && Array.isArray(v)) v.forEach((d, i) => {
+        const { id, title, html, ...rest } = d || {};
+        docs([String(id ?? 'doc-' + i), i, title == null ? null : String(title), html == null ? null : String(html), JSON.stringify(rest)]);
+        fts(['doc', String(id ?? ''), String(title || ''), htmlToText(String(html || ''))]);
+      });
+      else if (k === 'assets' && v && typeof v === 'object' && !Array.isArray(v)) Object.entries(v).forEach(([id, a]) => {
+        const d = (a && a.data) || '', m = /^data:([\w/+.-]+);base64,/.exec(d.slice(0, 120)), ok = m && /^[A-Za-z0-9+/]*=*$/.test(d.slice(m[0].length, m[0].length + 64)) && /^[A-Za-z0-9+/]*=*$/.test(d.slice(-64));
+        const { data, ...rest } = a || {};
+        if (ok && pictures && /^[\w-]{1,80}$/.test(id)) { const f = `pictures/${id}.${PIC_EXT[m[1]] || 'bin'}`; pictures[f] = b64ToBytes(d.slice(m[0].length)); assets([id, m[1], null, JSON.stringify(Object.assign(rest, { file: f }))]); }
+        else assets([id, ok ? m[1] : null, ok ? b64ToBytes(d.slice(m[0].length)) : null, JSON.stringify(ok ? rest : (a || {}))]);
+      });
+      else if (Array.isArray(v) && !v.length) meta([k, '[]']); // an empty list is still a list
+      else if (Array.isArray(v)) v.forEach((x, i) => {
+        items([k, i, x && x.id != null ? String(x.id) : null, JSON.stringify(x)]);
+        if (PKG_SEARCHED[k] && x) fts([PKG_SEARCHED[k], String(x.id ?? ''), String(x.title || x.name || ''), x.html ? htmlToText(String(x.html)) : String(x.text || x.note || x.abstract || '')]);
+      });
+      else meta([k, JSON.stringify(v)]);
+    }
+    if (crdt) { const cr = st('INSERT INTO crdt VALUES (?,?)'); crdt.forEach((state, id) => cr([String(id), state])); }
+    sts.forEach(s => s.finalize()); sts.length = 0;
+    db.exec('COMMIT');
+    return sq.capi.sqlite3_js_db_export(db.pointer);
+  } finally { sts.forEach(s => { try { s.finalize(); } catch (e) {} }); db.close(); }
+}
+/* a database from a package back into that object; every table is checked before anything is read */
+async function sqliteToProject(bytes, withCrdt = false, pictures = null) {
+  const sq = await sqliteReady(), capi = sq.capi, db = new sq.oo1.DB();
+  try {
+    const p = sq.wasm.allocFromTypedArray(bytes);
+    if (capi.sqlite3_deserialize(db.pointer, 'main', p, bytes.length, bytes.length, capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_READONLY)) throw new Error('The project inside this package isn’t a database Anabasis can read.');
+    capi.sqlite3_db_config(db.pointer, capi.SQLITE_DBCONFIG_DEFENSIVE, 1, 0);
+    db.exec('PRAGMA trusted_schema=OFF');
+    for (const [type, name] of db.selectArrays('SELECT type, name FROM sqlite_schema')) {
+      if (!((type === 'table' && PKG_TABLES.has(name)) || (type === 'index' && /^sqlite_autoindex_(meta|docs|items|assets|crdt)_\d+$/.test(name)))) throw new Error('This package holds something Anabasis didn’t put there, so it wasn’t opened.');
+    }
+    if (db.selectValue('PRAGMA quick_check') !== 'ok') throw new Error('The project database in this package is damaged.');
+    const o = Object.create(null), j = s => JSON.parse(s);
+    db.selectArrays('SELECT key, value FROM meta').forEach(([k, v]) => { o[k] = j(v); });
+    o.docs = db.selectArrays('SELECT id, title, html, rest FROM docs ORDER BY ord').map(([id, title, html, rest]) => Object.assign({ id, title, html }, j(rest)));
+    db.selectArrays('SELECT coll, data FROM items ORDER BY coll, ord').forEach(([c, d]) => { if (c === 'docs' || c === 'assets') return; if (!Array.isArray(o[c])) o[c] = []; o[c].push(j(d)); });
+    o.assets = Object.create(null);
+    db.selectArrays('SELECT id, mime, bytes, rest FROM assets').forEach(([id, mime, b, rest]) => {
+      const a = j(rest), f = a && typeof a.file === 'string' && pictures ? pictures[a.file] : null; if (a) delete a.file;
+      if (b && mime) a.data = `data:${mime};base64,${bytesToB64(b)}`; else if (f && mime) a.data = `data:${mime};base64,${bytesToB64(f)}`;
+      if (a && a.data && /^[\w/+.-]+$/.test(mime || '')) TRUSTED_B64.add(a);
+      o.assets[id] = a;
+    });
+    if (!withCrdt) return o;
+    const crdt = new Map();
+    if (db.selectValue("SELECT count(*) FROM sqlite_schema WHERE name = 'crdt'")) db.selectArrays('SELECT doc_id, state FROM crdt').forEach(([id, st]) => { if (st instanceof Uint8Array) crdt.set(id, st); });
+    return { o, crdt };
+  } finally { db.close(); }
+}
+/* The readable copy of each document (3.0). Formatting a chapter's citations into Markdown takes a while in a long
+   book, and a save usually changes one chapter, so each copy is kept until something it's made from changes: the
+   document's words, its settings, or anything in the project outside the documents, notes and pictures (sources,
+   styles and the like). Pictures are named rather than carried: they're in the database already. */
+const READABLE = new Map();
+/* a package's own readable copies, saved by this version from these very documents, are kept rather than made
+   again on the next save; each must still begin and end with its document's words, or it's made afresh */
+function readableAdopt(files) {
+  const dec = new TextDecoder(), proj = readableSig(), plainBit = (t, end) => { t = t.replace(/\s+/g, ' ').trim(); return end ? t.slice(-40) : t.slice(0, 40); };
+  const has = (md, bit) => !bit || md.includes(bit) || !/^[\p{L}\p{N} ,.;:'’-]+$/u.test(bit); // prose as written; a passage Markdown would escape isn't held against it
+  P.docs.forEach((d, i) => {
+    const u8 = files[`${String(i + 1).padStart(3, '0')} ${fileSafe(d.title || 'Untitled').slice(0, 60)}.md`]; if (!u8) return;
+    const ps = String(d.html || '').match(/<p\b[^>]*>[\s\S]*?<\/p>/g) || [], pt = h => htmlToText(String(h || '').replace(/<(span|sup)\b[^>]*class="(?:cite|fn)[^"]*"[^>]*>[\s\S]*?<\/\1>/g, ' '));
+    const md = dec.decode(u8), head = plainBit(pt(ps[0])), tail = plainBit(pt(ps[ps.length - 1]).replace(/\s+$/, ''), true);
+    if (!has(md, head) || !has(md, tail)) return;
+    READABLE.set(d.id, { key: readableKey(d, proj), md });
+  });
+}
+const readableKey = (d, proj) => proj + '|' + fnv(d.html || '') + '|' + fnv(JSON.stringify(d, (k, v) => k === 'html' || k === 'snapshots' || k === 'ledger' ? undefined : v));
+function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + s.length.toString(36); }
+function readableSig() {
+  // what a chapter's export can draw on besides its own words: the project's sources, styles and settings, and the other
+  // chapters' order, titles, figures, tables and headings (numbering and cross-references). Not their words, notes,
+  // pictures, or what changes as you type (the time and the writing record).
+  const o = Object.assign({}, P); ['docs', 'notes', 'assets', 'modified', 'stats'].forEach(k => delete o[k]);
+  const shape = P.docs.map(d => [d.id, d.title, d.order, d.partId, (String(d.html || '').match(/<(?:figure|table|h[1-6])\b[^>]*>/g) || []).join('')].join('\u0001')).join('\u0002');
+  return fnv(JSON.stringify(o)) + fnv(shape);
+}
+function readableMd(d, proj = readableSig()) {
+  const key = readableKey(d, proj);
+  const hit = READABLE.get(d.id); if (hit && hit.key === key) return hit.md;
+  EXPORT_NO_PICS = true;
+  let md; try { md = exportMarkdown(d).replace(/!\[([^\]]*)\]\(data:[^)]*\)/g, (m, alt) => `[Image${alt ? ': ' + alt : ''}]`); } finally { EXPORT_NO_PICS = false; }
+  READABLE.set(d.id, { key, md }); return md;
+}
+/* A zip, written with the browser's own compression where it has it (3.0): CompressionStream works on its own
+   thread, so a big book's save doesn't hold up the page while its database is squeezed, and it's quicker than doing
+   it in the page. Where a browser has no CompressionStream, fflate does it as before. Plain zip: deflate, CRC-32,
+   no extensions; anything that reads a zip reads it. */
+async function zipFiles(files, stored = () => false, asBlob = false) { // asBlob: a big book's package stays in the browser's blob store rather than one more copy in the page // stored: names kept as they are (pictures are compressed already)
+  if (typeof CompressionStream !== 'function') return fflateReady().zipSync(Object.fromEntries(Object.entries(files).map(([n, d]) => [n, stored(n) ? [d, { level: 0 }] : d])), { level: 6 });
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const le = (n, b) => { const a = new Uint8Array(b); for (let i = 0; i < b; i++) a[i] = (n >>> (8 * i)) & 255; return a; };
+  const d = new Date(), dt = ((d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate()) & 0xffff, tm = (d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1) & 0xffff;
+  for (const [name, data] of Object.entries(files)) {
+    const nm = enc.encode(name), crc = crc32(data);
+    const keep = stored(name), comp = keep ? data : new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    const head = [le(20, 2), le(0x0800, 2), le(keep ? 0 : 8, 2), le(tm, 2), le(dt, 2), le(crc, 4), le(comp.length, 4), le(data.length, 4), le(nm.length, 2)];
+    parts.push(le(0x04034b50, 4), ...head, le(0, 2), nm, comp);
+    central.push(le(0x02014b50, 4), le(20, 2), ...head, le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 4), le(off, 4), nm);
+    off += 30 + nm.length + comp.length;
+  }
+  const cd = central.reduce((n, a) => n + a.length, 0), count = Object.keys(files).length;
+  const blob = new Blob([...parts, ...central, le(0x06054b50, 4), le(0, 2), le(0, 2), le(count, 2), le(count, 2), le(cd, 4), le(off, 4), le(0, 2)]);
+  return asBlob ? blob : new Uint8Array(await blob.arrayBuffer());
+}
+/* the whole package, as bytes */
+async function projectPackage(asBlob = false) {
+  const ff = fflateReady(), enc = new TextEncoder(), files = {};
+  const man = { app: 'Anabasis', package: PKG_VERSION, format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), locked: !!LOCK, files: {} };
+  if (LOCK) { // the same database as an unlocked package, merge record included, sealed with the project's key, so locked copies merge too (3.0)
+    const o = projectObj(); let crdt = null; try { crdt = crSyncAll(o); } catch (e) { console.warn('merge record not saved', e); }
+    files['project.sealed.json'] = enc.encode(await sealPackageDb(await projectToSqlite(o, crdt)));
+  } else {
+    const o = projectObj();
+    let crdt = null; try { crdt = crSyncAll(o); } catch (e) { console.warn('merge record not saved', e); }
+    const pics = {}; files['project.sqlite'] = await projectToSqlite(o, crdt, pics); Object.assign(files, pics);
+    man.title = o.title || '';
+    const proj = readableSig();
+    P.docs.forEach((d, i) => { try { files[`readable/${String(i + 1).padStart(3, '0')} ${fileSafe(d.title || 'Untitled').slice(0, 60)}.md`] = enc.encode(readableMd(d, proj)); } catch (e) {} });
+  }
+  for (const [n, u8] of Object.entries(files)) if (!n.startsWith('readable/')) man.files[n] = { bytes: u8.length, sha256: await sha256Hex(u8) };
+  const z = await zipFiles(Object.assign({ 'manifest.json': enc.encode(JSON.stringify(man, null, 2)) }, files), n => n.startsWith('pictures/'), asBlob);
+  return asBlob && !(z instanceof Blob) ? new Blob([z], { type: 'application/x-anabasis' }) : z;
+}
+/* a package's bytes to the text a .json project file would hold, ready for loadProjectText */
+async function packageToText(u8) { return (await packageOpen(u8)).text; }
+/* Reading a zip with the browser's own DecompressionStream (3.0), off the page's thread, for the files wanted and
+   no others. Sizes come from the central directory and are capped before anything is unpacked; an entry that unpacks
+   to more than it declared is stopped there. Anything unusual (no central directory, a data descriptor, a method
+   other than store or deflate) is handed to fflate, which reads it as before. */
+async function unzipWanted(u8, want) {
+  if (typeof DecompressionStream !== 'function') return null;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let e = -1; for (let i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 65535); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) return null;
+  const count = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true), total = 0; const out = Object.create(null), dec = new TextDecoder();
+  for (let k = 0; k < count; k++) {
+    if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) return null;
+    const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), size = dv.getUint32(p + 24, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    if (!want.test(name)) continue;
+    if ((flags & 8) || (method !== 0 && method !== 8) || size === 0xffffffff || size > PKG_MAX || (total += size) > PKG_MAX) return null;
+    if (off + 30 > u8.length || dv.getUint32(off, true) !== 0x04034b50) return null;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u8.subarray(start, start + csize);
+    if (start + csize > u8.length) return null;
+    if (method === 0) { if (csize !== size) return null; out[name] = data; continue; } // a view of the file, not a copy
+    const r = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), buf = new Uint8Array(size); let n = 0;
+    for (;;) { const { done, value } = await r.read(); if (done) break; if (n + value.length > size) { r.cancel(); return null; } buf.set(value, n); n += value.length; }
+    if (n !== size) return null;
+    out[name] = buf;
+  }
+  return out;
+}
+async function packageOpen(u8) {
+  if (u8.length > PKG_MAX) throw new Error('This package is too large to open.');
+  const ff = fflateReady(), want = /^(manifest\.json|project\.sqlite|project\.sealed\.json|readable\/\d{3} [^/]{0,80}\.md|pictures\/[\w-]{1,80}\.[a-z]{2,4})$/;
+  let total = 0, z = null;
+  try { z = await unzipWanted(u8, want); } catch (e) { z = null; }
+  if (!z) try { z = ff.unzipSync(u8, { filter: f => want.test(f.name) && f.originalSize <= PKG_MAX && (total += f.originalSize) <= PKG_MAX }); }
+  catch (e) { throw new Error('This package is damaged and can’t be unpacked.'); }
+  let man = null; try { man = JSON.parse(new TextDecoder().decode(z['manifest.json'])); } catch (e) {}
+  if (!man || man.app !== 'Anabasis' || typeof man.files !== 'object' || !man.files) throw new Error('This isn’t an Anabasis project package, or its manifest is damaged.');
+  if (+man.package > PKG_VERSION) throw new Error(`This package was saved by a newer Anabasis (${String(man.appVersion || '').slice(0, 20)}). Update Anabasis to open it.`);
+  const name = z['project.sealed.json'] ? 'project.sealed.json' : z['project.sqlite'] ? 'project.sqlite' : '';
+  const exp = name && man.files[name];
+  if (!exp || exp.sha256 !== await sha256Hex(z[name])) throw new Error('The project inside this package doesn’t match its checksum, so it may be damaged. Open a backup or an earlier copy.');
+  if (name === 'project.sealed.json') { const text = new TextDecoder().decode(z[name]); let sealed = null; try { sealed = JSON.parse(text); } catch (e) {} return { text, crdt: null, man, sealed: isLocked(sealed) ? sealed : null }; }
+  // pictures kept as files of their own (package 2): each must be listed in the manifest with its checksum, or it's left out
+  const pics = Object.create(null);
+  let badPics = 0;
+  for (const k in z) if (k.startsWith('pictures/')) { const e = man.files[k]; if (e && e.sha256 === await sha256Hex(z[k])) pics[k] = z[k]; else badPics++; }
+  const r = await sqliteToProject(z[name], true, pics);
+  const readable = Object.create(null); for (const k in z) if (k.startsWith('readable/')) readable[k.slice(9)] = z[k];
+  // the pictures travel beside the text, not inside it: as JSON they'd be written out and read back in again, which in a
+  // picture-heavy book is hundreds of megabytes twice over. The whole text is still made if something asks for it.
+  const bare = Object.assign({}, r.o); delete bare.assets;
+  const pk = { crdt: r.crdt.size ? r.crdt : null, man, o: r.o, readable, assets: r.o.assets, bare: JSON.stringify(bare), badPics };
+  let full = null;
+  Object.defineProperty(pk, 'text', { get() { return full || (full = JSON.stringify(r.o)); }, set(v) { full = v; }, enumerable: true, configurable: true });
+  return pk;
+}
+/* every way a project file comes in: a package or a .json file */
+async function loadProjectFile(f, handle = null) {
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (!isZip(u8)) return loadProjectText(new TextDecoder().decode(u8), handle, f.name);
+  let pk;
+  try { pk = await packageOpen(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
+  UNSEALED = null; const r = pk.bare ? await loadProjectText(pk.bare, handle, f.name, pk.assets) : await loadProjectText(pk.text, handle, f.name);
+  const un = pk.sealed && UNSEALED; UNSEALED = null; if (un) { pk.crdt = un.crdt; pk.o = un.o; }
+  if (pk.crdt && pk.o && P.id === pk.o.id) { try { crAdopt(P.id, pk.crdt); } catch (e) { console.warn('merge record not read', e); } }
+  if (pk.readable && pk.o && P.id === pk.o.id && pk.man && pk.man.appVersion === APP_VERSION) readableAdopt(pk.readable);
+  setTimeout(picturesNote, 2500);
+  if (pk.badPics) toast(`${pk.badPics} picture${pk.badPics === 1 ? ' in this file is' : 's in this file are'} damaged and ${pk.badPics === 1 ? 'was' : 'were'} left out. If you have a backup or an earlier copy, the picture${pk.badPics === 1 ? ' is' : 's are'} there.`);
+  if (handle && P && pk.o && P.id === pk.o.id) await syncNote(handle);
+  return r;
+}
+/* what Save writes: a package for .anabasis, the familiar text for .json */
+async function projectFileData(name) { return PKG_EXT.test(name || '') ? projectPackage(true) : projectFileText(); }
+
+/* ================================================================
+   Merging copies (3.0 alpha prototype). Every document is also kept as a CRDT (Yjs): a record of edits built so that
+   two copies of a project edited apart, on two devices or by two people, merge by themselves, down to the words in a
+   paragraph, with no original copy needed. The editor is unchanged: at each save the document's HTML is compared
+   with what the CRDT holds, paragraph by paragraph (the same matcher Take changes back uses), and only the
+   differences are recorded. The record travels inside the .anabasis package (table crdt).
+     a document  = a list of blocks; each block has an id, its opening tag (shell), and either
+     its words   = a Y.Text: each character carries the formatting around it (f, the opening tags it sits in);
+                   citations, footnotes and other pieces you can't type inside are single embeds; list items and
+                   the paragraphs of a quotation are separated by embeds that carry their own opening tag
+     or itself whole (figures, tables, equations): merged as one piece
+   When two copies merge, any paragraph both changed is marked for review (data-cp-merge, never saved), and a
+   paragraph one deleted while the other edited it comes back, marked, rather than being lost.
+   ================================================================ */
+function yReady() { useLib('lib-yjs'); return window.Y; }
+const CR_TEXT = /^(P|H[1-6]|PRE|UL|OL|BLOCKQUOTE)$/, CR_SEG = /^(UL|OL|BLOCKQUOTE)$/, CR_ATOM = /^(IMG|BR|SVG|MATH|HR|WBR|INPUT|VIDEO|AUDIO|IFRAME|OBJECT|CANVAS)$/;
+const crClean = h => String(h).replace(/\sdata-cp-[a-z-]+="[^"]*"/g, '');
+const crOpen = el => crClean(el.cloneNode(false).outerHTML).replace(/<\/[a-z0-9-]+>$/i, '');
+const crTag = shell => (/^<([a-z0-9-]+)/i.exec(shell) || [, 'p'])[1].toLowerCase();
+let CRD = new Map(), CRD_PID = null; // document id → { y: Y.Doc, html: what was last recorded }
+function crAtoms(node, f, out) {
+  for (const n of node.childNodes) {
+    if (n.nodeType === 3) { for (const ch of n.data) out.push({ t: ch, f }); }
+    else if (n.nodeType === 1) {
+      if (n.getAttribute('contenteditable') === 'false' || CR_ATOM.test(n.nodeName)) out.push({ e: crClean(n.outerHTML), f });
+      else crAtoms(n, f + crOpen(n) + '\u0001', out);
+    }
+  }
+  return out;
+}
+function crBlock(el) { // an editor block as the CRDT holds it
+  const shell = crOpen(el);
+  if (!CR_TEXT.test(el.nodeName) || el.matches('p.eq')) return { shell, whole: crClean(el.outerHTML) };
+  const atoms = [];
+  if (CR_SEG.test(el.nodeName)) [...el.children].forEach(c => { atoms.push({ e: '\u0002' + crOpen(c) }); crAtoms(c, '', atoms); });
+  else crAtoms(el, '', atoms);
+  return { shell, atoms };
+}
+const crKey = a => a.e != null ? '\u0003' + (a.f || '') + '\u0004' + a.e : a.f + '\u0004' + a.t;
+const crLen = a => a.e != null ? 1 : a.t.length;
+function crAtomsOf(yt) { const out = []; yt.toDelta().forEach(d => { if (typeof d.insert === 'string') { const f = (d.attributes && d.attributes.f) || ''; for (const ch of d.insert) out.push({ t: ch, f }); } else out.push({ e: String((d.insert && d.insert.e) || ''), f: (d.attributes && d.attributes.f) || '' }); }); return out; }
+function crRender(m) { // formatting is rebuilt as nesting: runs that share outer tags share the elements
+  if (m.get('whole') != null) return m.get('whole');
+  const shell = m.get('shell') || '<p>', tag = crTag(shell), seg = CR_SEG.test(tag.toUpperCase()), t = m.get('text');
+  let html = '', stack = [], open = null;
+  const to = f => {
+    const want = f ? f.split('\u0001').filter(Boolean) : []; let k = 0;
+    while (k < stack.length && k < want.length && stack[k] === want[k]) k++;
+    while (stack.length > k) html += '</' + crTag(stack.pop()) + '>';
+    for (; k < want.length; k++) { html += want[k]; stack.push(want[k]); }
+  };
+  for (const a of t ? crAtomsOf(t) : []) {
+    if (a.e != null && seg && a.e[0] === '\u0002') { to(''); if (open) html += '</' + open + '>'; const o = a.e.slice(1); open = crTag(o); html += o; continue; }
+    to(a.f);
+    html += a.e != null ? a.e : a.t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  }
+  to(''); if (open) html += '</' + open + '>';
+  return shell + html + '</' + tag + '>';
+}
+const crHTML = y => y.getArray('blocks').toArray().map(crRender).join('');
+function crInsertAtoms(yt, at, atoms) {
+  let i = 0;
+  while (i < atoms.length) {
+    const a = atoms[i];
+    if (a.e != null) { yt.insertEmbed(at, { e: a.e }, { f: a.f || null }); at += 1; i++; continue; }
+    let s = ''; const f = a.f; while (i < atoms.length && atoms[i].e == null && atoms[i].f === f) s += atoms[i++].t;
+    yt.insert(at, s, { f: f || null }); at += s.length;
+  }
+}
+function crFill(Y, m, nb) { // put a block's content into a fresh map
+  m.set('shell', nb.shell);
+  if (nb.whole != null) { m.set('whole', nb.whole); return; }
+  const t = new Y.Text(); m.set('text', t); crInsertAtoms(t, 0, nb.atoms);
+}
+function crUpdate(Y, m, nb) { // one block changed: record only what differs, down to characters
+  if (nb.whole != null || m.get('whole') != null) {
+    if (nb.whole != null && m.get('whole') === nb.whole) return;
+    ['whole', 'text'].forEach(k => m.has(k) && m.delete(k)); crFill(Y, m, nb); return;
+  }
+  if (m.get('shell') !== nb.shell) m.set('shell', nb.shell);
+  const yt = m.get('text'), old = crAtomsOf(yt);
+  let at = 0, i = 0, j = 0;
+  Diff.diffArrays(old.map(crKey), nb.atoms.map(crKey)).forEach(p => {
+    const c = p.count || p.value.length;
+    if (p.removed) { let len = 0; for (let k = 0; k < c; k++) len += crLen(old[i + k]); yt.delete(at, len); i += c; }
+    else if (p.added) { const add = nb.atoms.slice(j, j + c); crInsertAtoms(yt, at, add); add.forEach(a => { at += crLen(a); }); j += c; }
+    else { for (let k = 0; k < c; k++) at += crLen(old[i + k]); i += c; j += c; }
+  });
+}
+function crNewDoc(Y) { const y = new Y.Doc(); y.getMap('meta').set('origin', uid('cr')); return y; }
+/* a document's current HTML into its CRDT: only what changed since the last time */
+function crSync(y, html) {
+  const Y = yReady(), arr = y.getArray('blocks'), now = blocksOf(html), was = blocksOf(crHTML(y));
+  const hs = fineHunks(hunks(was, now));
+  y.transact(() => {
+    for (let k = hs.length - 1; k >= 0; k--) {
+      const h = hs[k];
+      if (h.b1 - h.b0 === 1 && h.rep.length === 1) { crUpdate(Y, arr.get(h.b0), crBlock(h.rep[0])); continue; }
+      if (h.b1 > h.b0) arr.delete(h.b0, h.b1 - h.b0);
+      if (h.rep.length) {
+        const maps = h.rep.map(() => new Y.Map());
+        arr.insert(h.b0, maps);
+        maps.forEach((m, n) => { m.set('id', uid('b')); crFill(Y, m, crBlock(h.rep[n])); });
+      }
+    }
+  }, 'local');
+}
+/* every document of a project object (as saved) into the CRDTs; returns their states for the package */
+function crSyncAll(o) {
+  const Y = yReady();
+  if (CRD_PID !== o.id) { CRD = new Map(); CRD_PID = o.id; }
+  const states = new Map();
+  (o.docs || []).forEach(d => {
+    let r = CRD.get(d.id);
+    if (!r) { r = { y: crNewDoc(Y), html: null }; CRD.set(d.id, r); }
+    if (r.html !== d.html || !r.state) { crSync(r.y, d.html || ''); r.html = d.html; r.state = Y.encodeStateAsUpdate(r.y); } // unchanged chapters reuse their last record
+    states.set(d.id, r.state);
+  });
+  return states;
+}
+function crAdopt(pid, states) { // after opening a package: its CRDTs become this session's (checked against the text at the next save)
+  const Y = yReady(); CRD = new Map(); CRD_PID = pid;
+  states.forEach((s, id) => { const y = new Y.Doc(); Y.applyUpdate(y, s); CRD.set(id, { y, html: null }); });
+}
+/* what one copy did that the other has not seen, read from the record itself: blocks it changed, added and removed */
+function crSide(Y, doc, other) {
+  const sv = Y.decodeStateVector(Y.encodeStateVector(other)), ds = Y.createDeleteSetFromStructStore(other.store);
+  const known = id => id.clock < (sv.get(id.client) || 0), did = it => !known(it.id) || (it.deleted && !Y.isDeleted(ds, it.id));
+  const changed = new Set(), added = new Set(), live = new Map();
+  doc.getArray('blocks').toArray().forEach(m => {
+    const id = m.get('id'); live.set(id, m);
+    if (!known(m._item.id)) { added.add(id); return; }
+    let hit = [...m._map.values()].some(did);
+    const t = m.get('text'); for (let it = t && t._start; it && !hit; it = it.right) hit = did(it);
+    if (hit) changed.add(id);
+  });
+  return { changed, added, live, known, did };
+}
+/* where in the shared text each copy made its changes, as sentence numbers, so that two edits to one sentence can be told
+   from two edits to different sentences of one paragraph */
+function crSentencesTouched(Y, merged, id, A0, B0, a, b) {
+  const m = merged.getArray('blocks').toArray().find(x => x.get('id') === id), t = m && m.get('text');
+  if (!t) return null; // a table, figure or other whole block: any two changes collide
+  const textOf = (it, k) => { // one character of an item, from whichever copy still has it
+    for (const d of [null, A0, B0]) {
+      let src = it;
+      if (d) { try { src = Y.getItem(d.store, Y.createID(it.id.client, it.id.clock + k)); } catch (e) { continue; } if (!src || src.deleted) continue; return src.content.str != null ? src.content.str[it.id.clock + k - src.id.clock] : '\u0003'; }
+      if (!src.deleted) return src.content.str != null ? src.content.str[k] : '\u0003';
+    }
+    return '\u0000';
+  };
+  let S = ''; const marks = { a: [], b: [] }; // [start, end) in the shared text; an insertion is [p, p]
+  for (let it = t._start; it; it = it.right) {
+    if (!it.countable) continue;
+    const insA = !a.known(it.id), insB = !b.known(it.id); // a.known: the other copy (theirs) has seen it
+    if (insA || insB) { (insA ? marks.a : marks.b).push([S.length, S.length]); continue; }
+    const from = S.length; for (let k = 0; k < it.length; k++) S += textOf(it, k);
+    if (it.deleted) { // deleted by whom: the copy that no longer has it (both: deleted long ago, or the same cut twice)
+      const inA = (() => { try { const x = Y.getItem(A0.store, it.id); return x && !x.deleted; } catch (e) { return false; } })();
+      const inB = (() => { try { const x = Y.getItem(B0.store, it.id); return x && !x.deleted; } catch (e) { return false; } })();
+      if (!inA && inB) marks.a.push([from, S.length]); if (inA && !inB) marks.b.push([from, S.length]);
+    }
+  }
+  const ends = []; // sentence boundaries: . ! ? (then closing quotes, brackets or notes) then a space; list items and lines too
+  for (let i = 0; i < S.length; i++) {
+    if (S[i] === '\u0002' || S[i] === '\n') { ends.push(i + 1); continue; }
+    if (!/[.!?]/.test(S[i])) continue;
+    let j = i + 1; while (j < S.length && /["'”’)\]\u0003]/.test(S[j])) j++;
+    if (j >= S.length || /\s/.test(S[j])) ends.push(j);
+  }
+  const sent = p => { let n = 0; while (n < ends.length && ends[n] <= p) n++; return n; };
+  const span = ([s0, e0]) => { const x = sent(s0), y = e0 > s0 ? sent(e0 - 1) : x; const r = []; for (let n = x; n <= y; n++) r.push(n); return r; };
+  const A = new Set(marks.a.flatMap(span));
+  return marks.b.flatMap(span).some(n => A.has(n));
+}
+/* two copies of one document: their merged HTML, the blocks to review, and anything rescued.
+   Edits to different paragraphs, or different sentences of one paragraph, simply merge. When both copies rewrote the
+   same sentence (or the same table or figure), both versions are kept one after the other, outlined, mine first. */
+function crMergeDoc(mineState, theirsState) {
+  const Y = yReady(), A = new Y.Doc(), A0 = new Y.Doc(), B0 = new Y.Doc();
+  Y.applyUpdate(A, mineState); Y.applyUpdate(A0, mineState); Y.applyUpdate(B0, theirsState);
+  const oa = A.getMap('meta').get('origin'), ob = B0.getMap('meta').get('origin');
+  if (!oa || oa !== ob) return { unrelated: true };
+  const a = crSide(Y, A0, B0), b = crSide(Y, B0, A0);
+  const removedBy = (side, other) => new Set([...other.live.keys()].filter(id => !side.live.has(id) && other.known(other.live.get(id)._item.id))); // side had it, and it's gone
+  const aRemoved = removedBy(a, b), bRemoved = removedBy(b, a);
+  const both = [...a.changed].filter(id => b.changed.has(id));
+  const rescue = [...b.changed].filter(id => aRemoved.has(id)).map(id => ({ id, src: b })).concat([...a.changed].filter(id => bRemoved.has(id)).map(id => ({ id, src: a })));
+  const before = (side, id) => { const ids = [...side.live.keys()]; return ids.slice(0, ids.indexOf(id)).reverse(); };
+  const keep = rescue.map(r => ({ html: crRender(r.src.live.get(r.id)), before: before(r.src, r.id) }));
+  Y.applyUpdate(A, Y.encodeStateAsUpdate(B0, Y.encodeStateVector(A)));
+  const arr = A.getArray('blocks'), flag = new Set(), at = id => arr.toArray().findIndex(m => m.get('id') === id);
+  const add = (i, html) => { const m = new Y.Map(); arr.insert(Math.max(0, i), [m]); m.set('id', uid('b')); crFill(Y, m, crBlock(blocksOf(html)[0])); flag.add(m.get('id')); return m; };
+  let split = 0;
+  A.transact(() => {
+    both.forEach(id => {
+      if (crSentencesTouched(Y, A, id, A0, B0, a, b) === false) { flag.add(id); return; } // different sentences: merged, read it through
+      const i = at(id); if (i < 0) return;
+      const mine = crRender(a.live.get(id)), theirs = crRender(b.live.get(id));
+      crUpdate(Y, arr.get(i), crBlock(blocksOf(mine)[0])); flag.add(id);   // the paragraph as I left it…
+      add(i + 1, theirs); split++;                                         // …and right after it, as they left it
+    });
+    keep.forEach(k => { const p = k.before.find(id => at(id) >= 0); add(p ? at(p) + 1 : 0, k.html); }); // back in, after the nearest paragraph it followed
+  }, 'merge');
+  const marked = arr.toArray().map(m => { const h = crRender(m); return flag.has(m.get('id')) ? h.replace(/^<([a-z0-9-]+)/i, '<$1 data-cp-merge="check"') : h; }).join('');
+  return { y: A, html: crHTML(A), marked, review: flag.size, rescued: keep.length, split };
+}
+
+/* Compacting merge records (3.0). A merge record keeps every edit so copies edited apart can merge; over a long book it grows.
+   Compacting starts each document's record again from its text as it is now, under a new name, so a copy made before can't
+   be merged into it by mistake (it says the copies were started separately). The text is compared before and after; if
+   they differ nothing changes. A document with a Quartermaster ledger gets a receipt in its chain: fingerprints of the text
+   before and after, the ledger's head, the record's size before and after, and how many writers' edits were folded. */
+function crSize(id) { const r = CRD.get(id); return r && r.state ? r.state.length : 0; }
+async function crCompact(ids) {
+  syncEditor(); crSyncAll(JSON.parse(projectBareJSON())); // the records as of now
+  const Y = yReady(), enc = new TextEncoder(), out = [];
+  for (const id of ids) {
+    const d = P.docs.find(x => x.id === id), r = CRD.get(id); if (!d || !r) continue;
+    const html0 = crHTML(r.y), size0 = r.state ? r.state.length : Y.encodeStateAsUpdate(r.y).length, clients = r.y.store.clients.size;
+    const y = crNewDoc(Y); crSync(y, html0); const html1 = crHTML(y);
+    const before = await sha256Hex(enc.encode(html0)), after = await sha256Hex(enc.encode(html1));
+    if (before !== after) { out.push({ d, ok: false }); continue; } // the text would change: leave this record as it is
+    const state = Y.encodeStateAsUpdate(y); CRD.set(id, { y, html: r.html, state });
+    if (d.ledger) {
+      const v = qmVerify(d);
+      if (v.ok) qmAppend(d, 'compact', { before, after, ledger: d.ledger.head || '', bytes: [size0, state.length], clients }); // a paused ledger takes the receipt too
+    }
+    out.push({ d, ok: true, size0, size1: state.length, ledger: !!d.ledger });
+  }
+  if (out.some(x => x.ok)) markDirty();
+  return out;
+}
+async function openCompact() {
+  syncEditor(); crSyncAll(JSON.parse(projectBareJSON()));
+  const total = P.docs.reduce((n, d) => n + crSize(d.id), 0), text = P.docs.reduce((n, d) => n + (d.html || '').length, 0);
+  if (!(await ask('Compact merge records?', `This project’s merge records take ${fmtBytes(total)}, for ${fmtBytes(text)} of text. They keep every edit so a copy edited on another device, or by a co-author, can merge with this one. Compacting starts them again from the text as it is now. Copies made before can’t be merged with this one afterward, so bring any copies elsewhere in first. Your text, drafts and checkpoints aren’t changed, and a Quartermaster ledger gets a receipt.`, 'Compact'))) return;
+  const r = await crCompact(P.docs.map(d => d.id)), ok = r.filter(x => x.ok), bad = r.filter(x => !x.ok);
+  const s0 = ok.reduce((n, x) => n + x.size0, 0), s1 = ok.reduce((n, x) => n + x.size1, 0);
+  toast(ok.length ? `Merge records compacted: ${fmtBytes(s0)} → ${fmtBytes(s1)}. Text checked unchanged in ${ok.length} document${ok.length === 1 ? '' : 's'}${ok.some(x => x.ledger) ? '; receipts added to the ledgers' : ''}.${bad.length ? ` ${bad.length} left as they were.` : ''} Save to keep it.` : 'Nothing was compacted.');
+}
+/* Merge another copy (3.0 alpha): a copy of this project edited on another device or by someone else joins this one.
+   Words merge by themselves; paragraphs both copies changed are marked to check; nothing either copy wrote is lost. */
+async function openMergeCopy() {
+  let f = null;
+  if (window.showOpenFilePicker) { try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Anabasis project', accept: { 'application/x-anabasis': ['.anabasis'] } }] }); f = await h.getFile(); } catch (e) { return; } }
+  else f = await pickFile('.anabasis');
+  if (f) return mergeCopy(f);
+}
+async function mergeCopy(f) {
+  const fail = msg => ask('This copy can’t be merged', msg, 'OK');
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (!isZip(u8)) return fail('Only .anabasis files saved by Anabasis 3.0 can be merged this way. For a 2.x copy, use Take changes back.');
+  let pk; try { pk = await packageOpen(u8); } catch (e) { return fail(e.message); }
+  await pkUnseal(pk, true);
+  const why = mergeRefusal(pk, f.name); if (why) return fail(why);
+  const st = mergeFromPackage(pk);
+  markDirty(); openDoc(curDocId, true); renderAll(); mergeLock(pk); // the lock after the merged text is on the page, so nothing stale is stored over it
+  await ask('Copies merged', mergeSummary(st).join(' '), 'OK');
+  return st;
+}
+let UNSEALED = null; // the merge record from a locked package, as it's opened
+// a locked copy of this project opens with this project's key (every copy shares it); merging by hand, it can ask for that copy's password
+async function pkUnseal(pk, askFor = false) {
+  if (!pk.sealed || pk.o) return pk;
+  let r = null;
+  if (LOCK) { try { r = await openWithRaw(pk.sealed, LOCK.raw); } catch (e) {} }
+  if (!r && askFor) { const u = await unlockLoop(pk.sealed, 'Unlock the copy to merge', 'This copy is locked with a different password or key. Enter its password, recovery key or passkey to merge it.', false); if (u && u.text) r = u; }
+  if (!r) return pk;
+  if (!r.o) { pk.old = true; return pk; } // a locked copy saved before locked copies could merge
+  return Object.assign(pk, { text: r.text, bare: null, o: r.o, crdt: r.crdt, lock: r.lock });
+}
+function mergeRefusal(pk, name) {
+  if (pk.old) return 'That locked copy was saved before locked copies could merge. Open it, save it once, and merge again.';
+  if (!pk.o) return 'That copy is locked with a different key: it was locked again, or its lock was removed and added back. Open it with its password, save it, and merge again.';
+  if (pk.o.id !== P.id) return `“${name}” is a different project, not a copy of “${P.title}”.`;
+  if (!pk.crdt) return 'That copy has no merge record yet. Open it, save it once, and merge again.';
+  return '';
+}
+/* the lock after a merge: a copy whose ways in changed more recently (a new password, recovery key or passkey) brings them;
+   a copy that was locked locks this one too, since locking is the safer of the two. Returns what changed, if anything. */
+function mergeLock(pk) {
+  const L = pk.lock; if (!L) return '';
+  if (!LOCK) { LOCK = L; document.body.classList.add('locked'); markDirty(); persistLocal(); ghStoreToken(); resealStored(null, LOCK.key); resealTexts(null, LOCK.key); toast('That copy was locked, so this one is locked now too, with the same password.'); return 'locked'; }
+  if (!sameBytes(L.raw, LOCK.raw) || !(L.keysAt > (LOCK.keysAt || ''))) return '';
+  LOCK.wraps = L.wraps.map(w => Object.assign({}, w)); LOCK.keysAt = L.keysAt; persistLocal(); // the file already holds them; this browser's copy takes them too
+  return 'keys';
+}
+function mergeSummary(st) {
+  const lines = [`${st.docs} document${st.docs === 1 ? '' : 's'} merged${st.newDocs ? `, ${st.newDocs} new` : ''}; ${st.notes} note${st.notes === 1 ? '' : 's'} and ${st.sources} source${st.sources === 1 ? '' : 's'} brought in.`];
+  if (st.review) lines.push(`${st.review} paragraph${st.review === 1 ? ' was' : 's were'} changed in both copies and ${st.review === 1 ? 'is' : 'are'} outlined in the text: read ${st.review === 1 ? 'it' : 'them'} over.`);
+  if (st.rescued) lines.push(`${st.rescued} paragraph${st.rescued === 1 ? '' : 's'} deleted in one copy but edited in the other came back, outlined, so nothing is lost.`);
+  if (st.unrelated) lines.push(`${st.unrelated} document${st.unrelated === 1 ? '' : 's'} couldn’t merge because the copies were started separately; use Take changes back for those.`);
+  lines.push('A safety copy of each merged document is in its drafts.');
+  return lines;
+}
+function mergeFromPackage(pk) { // the merge itself, with no questions asked: merging copies by hand, and sync folders
+  syncEditor();
+  const theirs = normalize(pk.bare ? Object.assign(JSON.parse(pk.bare), { assets: pk.assets }) : JSON.parse(pk.text)), mine = crSyncAll(JSON.parse(projectBareJSON()));
+  const st = { docs: 0, review: 0, rescued: 0, newDocs: 0, unrelated: 0, notes: 0, sources: 0 };
+  for (const td of theirs.docs || []) {
+    const md = P.docs.find(d => d.id === td.id), ts = pk.crdt.get(td.id);
+    if (!md) { // a document only that copy has
+      const nd = Object.assign(newDoc(), JSON.parse(JSON.stringify(td)), { snapshots: [], order: P.docs.length });
+      P.docs.push(nd); if (ts) { const y = new (yReady().Doc)(); yReady().applyUpdate(y, ts); CRD.set(nd.id, { y, html: null }); } st.newDocs++; continue;
+    }
+    if (!ts || !mine.get(md.id)) continue;
+    const r = crMergeDoc(mine.get(md.id), ts);
+    if (r.unrelated) { st.unrelated++; continue; }
+    if (r.html !== md.html) { snapshot(md, 'Before merging a copy', 'safety'); md.html = scrubHTML(r.marked); md.modified = nowISO(); st.docs++; }
+    CRD.set(md.id, { y: r.y, html: r.html }); st.review += r.review; st.rescued += r.rescued;
+  }
+  ['notes', 'sources'].forEach(k => { // the rest of the project: theirs added, and the newer of any both changed
+    if (!Array.isArray(theirs[k]) || !Array.isArray(P[k])) return;
+    theirs[k].forEach(x => { const i = P[k].findIndex(y => y.id === x.id); if (i < 0) { P[k].push(x); st[k]++; } else if (String(x.modified || '') > String(P[k][i].modified || '')) { P[k][i] = x; st[k]++; } });
+  });
+  if (st.sources) srcVersion++;
+  return st;
+}
+
+/* ================================================================
+   Screenplays (3.0): scene headings, action, character, parenthetical, dialogue, transition and shot,
+   each a paragraph with its own class; Tab changes the element and Enter moves on to the next one,
+   as in screenwriting programs. Fountain (fountain.io), the plain-text screenplay format, in and out.
+   ================================================================ */
+const SP_EL = [['scene', 'Scene heading'], ['action', 'Action'], ['char', 'Character'], ['paren', 'Parenthetical'], ['dial', 'Dialogue'], ['trans', 'Transition'], ['shot', 'Shot']];
+const SP_TAB = ['action', 'char', 'dial', 'paren', 'trans', 'scene', 'shot'];
+const SP_NEXT = { scene: 'action', action: 'action', char: 'dial', paren: 'dial', dial: 'action', trans: 'scene', shot: 'action' };
+const spKind = p => ((/(?:^|\s)sp-(\w+)/.exec(p && p.className || '') || [])[1]) || 'action';
+const isScreenplay = () => { if (!P || !P.docs) return false; const d = curDoc(); return !!d && d.form === 'screenplay'; }; // no project while a locked one waits for its password
+function spSet(p, k) { if (!p || p.nodeName !== 'P') return; [...p.classList].filter(c => c.startsWith('sp-')).forEach(c => p.classList.remove(c)); p.classList.add('sp-' + k); spShow(); }
+function spBlock() { const s = getSelection(); if (!s.rangeCount) return null; let n = s.anchorNode; while (n && n.parentNode !== editor) n = n.parentNode; return n && n.nodeType === 1 && n.nodeName === 'P' ? n : null; }
+function spShow() { const sel = $('#spEl'); if (!sel) return; sel.classList.toggle('hidden', !isScreenplay()); $('#spTools')?.classList.toggle('hidden', !isScreenplay()); if (isScreenplay()) { const b = spBlock(); if (b) sel.value = spKind(b); } }
+// the margins of a screenplay page in Word, in twentieths of a point (1 inch = 1440), from a 1.5-inch left margin
+const SP_DOCX = {
+  scene: () => ({ spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
+  action: () => ({ spacing: { before: 240, after: 0, line: 240 } }),
+  char: () => ({ indent: { left: 3168 }, spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
+  paren: () => ({ indent: { left: 2304, right: 2880 }, spacing: { before: 0, after: 0, line: 240 }, keepNext: true }),
+  dial: () => ({ indent: { left: 1440, right: 2160 }, spacing: { before: 0, after: 0, line: 240 } }),
+  trans: () => ({ alignment: docx.AlignmentType.RIGHT, spacing: { before: 240, after: 0, line: 240 } }),
+  shot: () => ({ spacing: { before: 240, after: 0, line: 240 }, keepNext: true }),
+};
+function spUpper(el) { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) n.data = n.data.toUpperCase(); }
+function spExportPrep(root) {
+  $$('p.sp-scene, p.sp-char, p.sp-trans, p.sp-shot', root).forEach(spUpper);
+  $$('p.sp-paren', root).forEach(p => { const t = p.textContent.trim(); if (t && !/^\(/.test(t)) p.insertBefore(document.createTextNode('('), p.firstChild); if (t && !/\)$/.test(t)) p.append(')'); });
+}
+editor.addEventListener('keydown', e => {
+  if (!isScreenplay() || e.isComposing) return;
+  const b = spBlock(); if (!b) return;
+  if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    const i = SP_TAB.indexOf(spKind(b)); spSet(b, SP_TAB[(i + (e.shiftKey ? SP_TAB.length - 1 : 1)) % SP_TAB.length]); onEdit(); return;
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    const k = spKind(b), empty = !b.textContent.trim();
+    if (empty && k !== 'action') { e.preventDefault(); e.stopImmediatePropagation(); spSet(b, 'action'); onEdit(); return; } // Enter on an empty element turns it back into action
+    setTimeout(() => { const nb = spBlock(); if (nb && nb !== b) { spSet(nb, SP_NEXT[k] || 'action'); onEdit(); } }, 0);
+  }
+}, true);
+editor.addEventListener('input', () => {
+  if (!isScreenplay()) return;
+  const b = spBlock(); if (!b) return;
+  const t = b.textContent.trim(), k = spKind(b);
+  if (!/(^|\s)sp-/.test(b.className)) spSet(b, 'action');
+  if (k !== 'scene' && /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i.test(t)) spSet(b, 'scene');
+  else if (k === 'action' && t.length > 3 && /^[A-Z0-9 .'’-]+TO:$/.test(t)) spSet(b, 'trans');
+});
+document.addEventListener('selectionchange', () => { if (isScreenplay()) spShow(); });
+$('#spEl').addEventListener('change', e => { const b = spBlock() || (savedRange && (() => { let n = savedRange.startContainer; while (n && n.parentNode !== editor) n = n.parentNode; return n; })()); if (b) { spSet(b, e.target.value); onEdit(); } editor.focus(); });
+$('#spEl').addEventListener('mousedown', () => saveSelectionNow());
+function newScreenplay(title = 'Screenplay') {
+  const d = newDoc(title, '<p class="sp-trans">FADE IN:</p><p class="sp-scene">INT. A ROOM - DAY</p><p class="sp-action">Describe what we see.</p><p class="sp-char">NAME</p><p class="sp-dial">What they say.</p>');
+  d.form = 'screenplay'; d.style = 'osint'; Object.assign(d.layout, { font: 'courier', size: '12', spacing: '1.25', indent: false, bib: 'none', pageNums: true }); return d;
+}
+/* Fountain out */
+function toFountain(doc) {
+  const box = inertBox(stripCp(doc.html));
+  const inl = el => { let o = ''; el.childNodes.forEach(n => { if (n.nodeType === 3) o += n.data; else if (n.nodeType === 1) { const t = inl(n); o += /^(B|STRONG)$/.test(n.nodeName) ? `**${t}**` : /^(I|EM)$/.test(n.nodeName) ? `*${t}*` : n.nodeName === 'U' ? `_${t}_` : n.nodeName === 'BR' ? '\n' : t; } }); return o; };
+  const m = doc.meta || {}, head = [['Title', doc.title], ['Credit', m.author ? 'Written by' : ''], ['Author', m.author], ['Draft date', m.date]].filter(x => x[1]).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const out = []; let prev = '';
+  [...box.children].forEach(el => {
+    const k = el.nodeName === 'P' ? spKind(el) : el.nodeName === 'HR' ? 'break' : 'action', t = inl(el).trim();
+    if (!t && k !== 'break') return;
+    const tight = (k === 'dial' || k === 'paren') && (prev === 'char' || prev === 'paren' || prev === 'dial');
+    let line;
+    if (k === 'scene') line = /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i.test(t) ? t.toUpperCase() : '.' + t.toUpperCase();
+    else if (k === 'char') line = /[a-z]/.test(t.replace(/\(.*\)/, '')) ? '@' + t : t.toUpperCase();
+    else if (k === 'paren') line = /^\(.*\)$/.test(t) ? t : `(${t.replace(/^\(|\)$/g, '')})`;
+    else if (k === 'trans') line = /^[A-Z0-9 .'’-]+TO:$|^(FADE (IN|OUT)|FADE TO BLACK|CUT TO BLACK)[:.]?$/.test(t.toUpperCase()) ? t.toUpperCase() : '> ' + t.toUpperCase();
+    else if (k === 'shot') line = t.toUpperCase();
+    else if (k === 'break') line = '===';
+    else if (el.style && el.style.textAlign === 'center') line = `> ${t} <`;
+    else line = (/^[A-Z0-9 .'’-]+$/.test(t) && /[A-Z]/.test(t) ? '!' : '') + t; // action in capitals would read as a character
+    out.push((tight ? '' : '\n') + line); prev = k;
+  });
+  return (head ? head + '\n\n' : '') + out.join('\n').replace(/^\n+/, '') + '\n';
+}
+/* Fountain in: the parts a screenplay needs; notes, boneyard, sections and synopses left out */
+function fromFountain(text) {
+  let src = String(text || '').replace(/\r\n?/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\[\[[\s\S]*?\]\]/g, '');
+  const meta = {};
+  const tp = /^((?:[A-Za-z][A-Za-z ]*:[^\n]*\n(?:[ \t][^\n]*\n)*)+)\n/.exec(src.trimStart() + '\n');
+  if (tp && /^(title|credit|author|authors|source|draft date|contact)\s*:/im.test(tp[1])) {
+    tp[1].split(/\n(?=[A-Za-z][A-Za-z ]*:)/).forEach(l => { const m = /^([^:]+):\s*([\s\S]*)$/.exec(l.trim()); if (m) meta[m[1].toLowerCase()] = m[2].split('\n').map(x => x.trim()).filter(Boolean).join(' '); });
+    src = src.trimStart().slice(tp[0].length);
+  }
+  const em = s => esc(s).replace(/\*\*\*(.+?)\*\*\*/g, '<b><i>$1</i></b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').replace(/_(.+?)_/g, '<u>$1</u>');
+  const P = (k, t) => `<p class="sp-${k}">${em(t)}</p>`, html = [];
+  const blocks = src.split(/\n{2,}/);
+  blocks.forEach(blk => {
+    const lines = blk.split('\n').filter(l => l.trim() !== '' || false); if (!lines.length) return;
+    const first = lines[0].trim();
+    if (/^(#|=(?!==))/.test(first)) return;                       // sections and synopses: for the writer, not the page
+    if (/^={3,}$/.test(first)) { html.push('<hr>'); return; }     // page break
+    if (lines.length === 1 && (/^\.(?!\.)/.test(first) || /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i.test(first))) { html.push(P('scene', first.replace(/^\./, '').replace(/\s*#[^#]+#\s*$/, ''))); return; }
+    if (lines.length === 1 && /^>.*<$/.test(first)) { html.push(`<p class="sp-action" style="text-align: center;">${em(first.slice(1, -1).trim())}</p>`); return; }
+    if (lines.length === 1 && (/^>/.test(first) || /^[A-Z0-9 .'’-]+TO:$/.test(first) || /^(FADE (IN|OUT)|FADE TO BLACK|CUT TO BLACK)[:.]?$/.test(first))) { html.push(P('trans', first.replace(/^>\s*/, ''))); return; }
+    const isChar = /^@/.test(first) || (lines.length > 1 && /^[^a-z!]*[A-Z][^a-z]*$/.test(first.replace(/\(.*?\)/g, '')) && !/^!/.test(first));
+    if (isChar) {
+      html.push(P('char', first.replace(/^@/, '').replace(/\s*\^$/, '')));
+      lines.slice(1).forEach(l => { const t = l.trim(); html.push(P(/^\(.*\)$/.test(t) ? 'paren' : 'dial', t)); });
+      return;
+    }
+    lines.forEach(l => { const t = l.replace(/^!/, ''); if (t.trim()) html.push(P('action', t.trim())); });
+  });
+  return { title: meta.title || '', author: meta.author || meta.authors || '', date: meta['draft date'] || '', html: html.join('') };
+}
+async function importFountain() {
+  const f = await pickFile('.fountain,.spmd,.txt'); if (!f) return;
+  if (f.size > 5e6) { toast('That file is too large for a screenplay.'); return; }
+  const r = fromFountain(await f.text());
+  if (!r.html) { toast('No screenplay found in that file.'); return; }
+  const d = newScreenplay(r.title || f.name.replace(/\.(fountain|spmd|txt)$/i, '')); d.html = scrubHTML(r.html); d.meta.author = r.author; d.meta.date = r.date; d.meta.showTitleBlock = !!(r.author || r.date);
+  addDoc(d); renderDocList(); openDoc(d.id); toast(`Screenplay imported: ${$$('p.sp-scene', editor).length} scenes.`);
+}
+function exportFountain(doc = curDoc()) {
+  if (!doc) return; if (doc.id === curDocId) syncEditor();
+  download(fileSafe(doc.title) + '.fountain', toFountain(doc), 'text/plain;charset=utf-8');
+}
+/* ---------- Script tools (3.0): scenes with their length and cast, scene numbers, and the copies a production needs:
+   a clean copy for the cast (no notes, marks or suggestions), sides (one character's lines, or all dialogue), a shot
+   list, and for video and podcast scripts a rundown of the cues with their times. Each is a new document, so it
+   can be edited, printed (Quick print) or exported like any other. ---------- */
+const SP_LINES = { scene: 60, action: 60, char: 60, paren: 19, dial: 35, trans: 60, shot: 60 }; // characters a line, as on the page
+function spPages(ps) { // a screenplay page holds about 55 lines; a page plays for about a minute
+  let lines = 0; ps.forEach(p => { const k = spKind(p), n = Math.max(1, Math.ceil(p.textContent.trim().length / SP_LINES[k])); lines += n + (k === 'dial' || k === 'paren' ? 0 : 1); });
+  return lines / 55;
+}
+function spScenes(root) {
+  const out = []; let cur = null;
+  [...root.children].forEach(p => { if (p.nodeName !== 'P') return; const k = spKind(p);
+    if (k === 'scene') { cur = { head: p.textContent.trim().toUpperCase(), el: p, ps: [p], cast: new Set() }; out.push(cur); return; }
+    if (!cur) { cur = { head: '(before the first scene)', el: p, ps: [], cast: new Set(), pre: true }; out.push(cur); }
+    cur.ps.push(p); if (k === 'char') cur.cast.add(p.textContent.replace(/\(.*?\)/g, '').trim().toUpperCase()); });
+  return out.filter(x => !x.pre || x.ps.some(p => p.textContent.trim() && spKind(p) !== 'trans')).map(x => Object.assign(x, { pages: spPages(x.ps) }));
+}
+const fmtMin = m => m < 1 ? `${Math.max(1, Math.round(m * 60 / 5) * 5)} s` : `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, '0')}`;
+function cleanScriptHTML(html) { // what the cast and crew get: no flags, marks, notes, links to questions or suggestions
+  const b = new DOMParser().parseFromString('<body>' + acceptAllSg(stripCp(html || '')) + '</body>', 'text/html').body;
+  $$('.flag,.cite,.fn,del.sg', b).forEach(x => x.remove());
+  $$('.qlink,span.ink,mark', b).forEach(x => x.replaceWith(...x.childNodes));
+  $$('*', b).forEach(x => [...x.attributes].forEach(a => { if (/^data-/.test(a.name) && a.name !== 'data-asset') x.removeAttribute(a.name); })); // pictures keep their link to the project's files
+  return b.innerHTML;
+}
+function scriptDocFrom(src, title, html) { const d = newDoc(title, html); d.form = src.form; d.style = src.style; d.layout = Object.assign({}, src.layout, { bib: 'none' }); addDoc(d); renderDocList(); openDoc(d.id); return d; }
+function scriptCueRows(root) { // video and podcast scripts: paragraphs that start with a bold LABEL:
+  const wpm = (curDoc().layout.script && curDoc().layout.script.wpm) || 150; let t = 0; const rows = [];
+  [...root.children].forEach(p => { if (p.nodeName !== 'P' && !/^H[1-4]$/.test(p.nodeName)) return; const txt = p.textContent.trim(); if (!txt) return;
+    const b = p.firstElementChild, m = b && b.nodeName === 'B' && p.textContent.trimStart().startsWith(b.textContent.trim()) && /^([A-Z][A-Z0-9 -]{0,20}):?$/.exec(b.textContent.trim());
+    const n = (txt.match(/\S+/g) || []).length;
+    rows.push({ at: t, cue: m ? m[1] : (/^H/.test(p.nodeName) ? 'SECTION' : ''), text: m ? txt.slice(b.textContent.trim().length).replace(/^\s*:?\s*/, '') : txt }); t += n / wpm;
+  });
+  return { rows, total: t };
+}
+function openScriptTools() {
+  const d = curDoc(); if (!d) return; if (d.id === curDocId) syncEditor();
+  const box = inertBox(d.html);
+  const sp = d.form === 'screenplay', S = $('#scrBody');
+  if (sp) {
+    const sc = spScenes(box), total = sc.reduce((a, x) => a + x.pages, 0), cast = [...new Set(sc.flatMap(x => [...x.cast]))].filter(Boolean).sort();
+    S.innerHTML = `<p class="small muted" style="margin-top:0">${sc.filter(x => !x.pre).length} scenes, about ${total.toFixed(1)} pages: roughly ${fmtMin(total)} on screen at a page a minute.</p>
+      <label class="inline"><input type="checkbox" id="scrNums" ${d.layout.sceneNums ? 'checked' : ''}> Number the scenes (on the page and in every export)</label>
+      <div class="scr-list" role="list">${sc.map((x, i) => `<button class="scr-row" role="listitem" data-scr="${i}"><span class="scr-n">${x.pre ? '' : sc.slice(0, i + 1).filter(y => !y.pre).length}</span><span class="scr-h">${esc(x.head.slice(0, 80))}</span><span class="scr-c small muted">${esc([...x.cast].slice(0, 4).join(', '))}${x.cast.size > 4 ? '…' : ''}</span><span class="scr-t small">${x.pages.toFixed(1)} pp · ${fmtMin(x.pages)}</span></button>`).join('') || '<p class="small muted">No scenes yet. Start one with INT. or EXT.</p>'}</div>
+      <h4>Make a copy for the production</h4>
+      <div class="scr-make"><button data-mk="clean">Clean copy for the cast</button><span class="small muted">No notes, flags, marks or suggestions</span>
+      <button data-mk="sides">Sides</button><span class="small muted"><select id="scrWho" aria-label="Whose lines"><option value="">All dialogue</option>${cast.map(c => `<option>${esc(c)}</option>`).join('')}</select> with the cue lines before each</span>
+      <button data-mk="shots">Shot list</button><span class="small muted">Scene by scene, a row for each shot and action, to fill in</span></div>`;
+    $$('.scr-row', S).forEach(b => b.addEventListener('click', () => { const x = sc[+b.dataset.scr]; $('#scrDlg').close(); const i = [...box.children].indexOf(x.el); const el = editor.children[i]; if (el) { el.scrollIntoView({ block: 'center' }); caretInto(el); } }));
+    $('#scrNums').addEventListener('change', e => { d.layout.sceneNums = e.target.checked; markDirty(); if (d.id === curDocId) $('#page').classList.toggle('scene-nums', d.layout.sceneNums); });
+  } else {
+    const { rows, total } = scriptCueRows(box);
+    S.innerHTML = `<p class="small muted" style="margin-top:0">${rows.length} lines and cues, about ${fmtMin(total)} at ${+(d.layout.script && d.layout.script.wpm) || 150} words a minute (Page setup → Script mode changes the pace).</p>
+      <div class="scr-make"><button data-mk="rundown">Rundown</button><span class="small muted">A table of every cue with its start time: for the host, the editor or the control room</span>
+      <button data-mk="clean">Clean copy</button><span class="small muted">No notes, flags, marks or suggestions</span></div>`;
+  }
+  $$('[data-mk]', S).forEach(b => b.addEventListener('click', () => scriptMake(b.dataset.mk)));
+  $('#scrDlg').showModal();
+}
+function scriptMake(kind) {
+  const d = curDoc(); if (!d) return; if (d.id === curDocId) syncEditor();
+  const box = document.createElement('div'); box.innerHTML = cleanScriptHTML(d.html); const t = d.title || 'Script';
+  $('#scrDlg').close();
+  if (kind === 'clean') { scriptDocFrom(d, `${t} (clean copy)`, box.innerHTML); toast('A clean copy: nothing but the script.'); return; }
+  if (kind === 'sides') {
+    const who = $('#scrWho') ? $('#scrWho').value : '', ps = [...box.children]; const keep = new Set();
+    ps.forEach((p, i) => { if (spKind(p) !== 'char') return; const name = p.textContent.replace(/\(.*?\)/g, '').trim().toUpperCase(); if (who && name !== who) return;
+      let j = i; while (j > 0 && spKind(ps[j - 1]) !== 'scene' && i - j < 3) j--; for (let k = j; k < ps.length && (k <= i || ['paren', 'dial'].includes(spKind(ps[k]))); k++) keep.add(k); // a little lead-in, then the lines
+      let s = i; while (s > 0 && spKind(ps[s]) !== 'scene') s--; if (spKind(ps[s]) === 'scene') keep.add(s); });
+    const html = ps.filter((_, i) => keep.has(i)).map(p => p.outerHTML).join('');
+    if (!html) { toast(who ? `${who} has no lines yet.` : 'There’s no dialogue yet.'); return; }
+    scriptDocFrom(d, `${t}: sides${who ? ' for ' + who : ''}`, html); toast('Sides: the lines, with the scene and the cue before each.'); return;
+  }
+  if (kind === 'shots') {
+    const sc = spScenes(box).filter(x => !x.pre);
+    const html = `<h1>${esc(t)}: shot list</h1>` + sc.map((x, i) => `<h2>${i + 1}. ${esc(x.head)}</h2><table><tbody><tr><th>Shot</th><th>What we see</th><th>Size and angle</th><th>Notes</th></tr>${x.ps.filter(p => ['shot', 'action'].includes(spKind(p)) && p.textContent.trim()).map((p, j) => `<tr><td>${i + 1}${String.fromCharCode(65 + (j % 26))}</td><td>${esc(p.textContent.trim())}</td><td></td><td></td></tr>`).join('') || '<tr><td></td><td></td><td></td><td></td></tr>'}</tbody></table>`).join('');
+    const n = newDoc(`${t}: shot list`, html); n.style = d.style; addDoc(n); renderDocList(); openDoc(n.id); toast('A shot list, scene by scene, ready to fill in.'); return;
+  }
+  if (kind === 'rundown') {
+    const { rows, total } = scriptCueRows(box), mm = m => { const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const html = `<h1>${esc(t)}: rundown</h1><p>Running time about ${mm(total)}.</p><table><tbody><tr><th>Time</th><th>Cue</th><th>What’s said or shown</th></tr>${rows.map(r => `<tr><td>${mm(r.at)}</td><td>${esc(r.cue)}</td><td>${esc(r.text.slice(0, 400))}</td></tr>`).join('')}</tbody></table>`;
+    const n = newDoc(`${t}: rundown`, html); addDoc(n); renderDocList(); openDoc(n.id); toast('A rundown with each cue’s start time.');
+  }
+}
+$('#scrClose').addEventListener('click', () => $('#scrDlg').close());
+$('#spTools').addEventListener('click', () => openScriptTools()); $('#scTools').addEventListener('click', () => openScriptTools());
+COMMANDS.push(['Script tools: scenes and their length, scene numbers, clean copy, sides, shot list, rundown', () => openScriptTools()]);
+
+/* cues for video and podcast scripts: a bold label, then what's said or shown */
+const SCRIPT_CUES = [['VO', 'Voice-over'], ['SOT', 'Sound on tape'], ['B-ROLL', 'B-roll'], ['GFX', 'Graphic'], ['LOWER THIRD', 'Lower third'], ['ON SCREEN', 'On-screen text'], ['MUSIC', 'Music'], ['SFX', 'Sound effect'], ['HOST', 'Host'], ['GUEST', 'Guest'], ['AD BREAK', 'Ad break'], ['SCENE', 'Scene']];
+function insertCue(label) { insertBlocksAtCursor(`<p><b>${esc(label)}:</b> </p>`); }
+COMMANDS.push(
+  ['New screenplay document', () => { const d = newScreenplay(); addDoc(d); renderDocList(); openDoc(d.id); toast('Screenplay: Tab changes the element, Enter moves to the next. Type INT. or EXT. to start a scene.'); }],
+  ['Import a Fountain screenplay (.fountain)…', () => importFountain()],
+  ['Export this screenplay as Fountain (.fountain)', () => exportFountain()],
+  ...SCRIPT_CUES.map(([k, l]) => [`Script cue: ${k} (${l})`, () => { saveSelectionNow(); insertCue(k); }]),
+);
+INSERT_ITEMS.push(['Script cues', SCRIPT_CUES.slice(0, 8).map(([k, l]) => ['cue-' + k, `${l} (${k})`, '<path d="M5 6h14M5 12h9M5 18h12"/>'])]);
+SCRIPT_CUES.forEach(([k]) => { INSERT_EXTRA['cue-' + k] = () => insertCue(k); });
+
+/* ================================================================
+   Research tools (3.0): a key to research abbreviations, the research station (where the work stands, stage by
+   stage, and the next thing to do), and connections (notes and sources as a graph of what links to what)
+   ================================================================ */
+// [abbreviation, in full, what it means, how to use it]
+const SCHOLAR_ABBR = [
+  ['c. / ca.', 'circa', 'about, approximately', 'With dates: c. 1680. Chicago uses ca.; either is fine if you’re consistent.'],
+  ['cf.', 'confer', 'compare', 'Means “compare,” not “see.” For a source that agrees, use see.'],
+  ['e.g.', 'exempli gratia', 'for example', 'Inside parentheses or notes; in running text, “for example.” A comma follows in US usage.'],
+  ['i.e.', 'id est', 'that is', 'Restates, never gives an example. A comma follows in US usage.'],
+  ['et al.', 'et alii', 'and others', 'For several authors: APA from three authors on; Chicago notes from four. No italics.'],
+  ['etc.', 'et cetera', 'and so on', 'Avoid in formal prose; never after e.g.'],
+  ['ibid.', 'ibidem', 'in the same place: the source cited in the note just before', 'Chicago 18 discourages it in favor of a short citation, which Anabasis writes for you.'],
+  ['id.', 'idem', 'the same person', 'Mostly in legal citation, for the author just named.'],
+  ['op. cit.', 'opere citato', 'in the work cited', 'Old-fashioned; use a short citation instead.'],
+  ['loc. cit.', 'loco citato', 'in the place cited', 'Old-fashioned; use a short citation instead.'],
+  ['passim', 'passim', 'here and there, throughout', 'For a topic scattered through a work: 23–48 passim.'],
+  ['sic', 'sic', 'thus, so written', 'In brackets after an error you’re quoting faithfully: [sic].'],
+  ['viz.', 'videlicet', 'namely', 'Rare today; “namely” reads better.'],
+  ['NB', 'nota bene', 'note well', 'In notes, to draw attention to something.'],
+  ['q.v.', 'quod vide', 'which see', 'A cross-reference to another entry or section.'],
+  ['s.v.', 'sub verbo', 'under the word', 'For dictionary and encyclopedia entries: s.v. “anabasis.”'],
+  ['fl.', 'floruit', 'flourished', 'For someone whose birth and death dates are unknown: fl. 401 BCE.'],
+  ['b. / d.', 'born / died', 'born, died', 'b. 1922; d. 2001.'],
+  ['ff.', 'and following', 'and the pages after', 'Prefer exact ranges: 45–52 rather than 45ff.'],
+  ['n. / nn.', 'note, notes', 'a note on the page', 'With the page: 123n4 (Chicago), or 123 n. 4.'],
+  ['n.d.', 'no date', 'no date of publication', 'In a citation where the date is unknown.'],
+  ['n.p.', 'no place / no publisher', 'no place or publisher given', 'Check which your style means by it.'],
+  ['et seq.', 'et sequens', 'and what follows', 'Mostly legal: § 101 et seq.'],
+  ['inter alia', 'inter alia', 'among other things', 'Formal; “among others” usually reads better.'],
+  ['ad loc.', 'ad locum', 'at the place (commented on)', 'In commentaries on a passage of a classical text.'],
+  ['supra / infra', 'above / below', 'earlier or later in this work', 'Legal citation; elsewhere write “above” or “see chapter 3.”'],
+  ['ed., eds.', 'editor, edition', 'editor(s) or edition', 'Your citation style writes these for you from the source’s details.'],
+  ['trans.', 'translator, translated by', 'translator or translation', 'Your citation style writes this from the source’s translator.'],
+  ['comp.', 'compiler', 'compiled by', 'For compilations and calendars of documents.'],
+  ['repr.', 'reprint', 'reprinted', 'With the original date: repr., 2005 (1897).'],
+  ['rev.', 'revised', 'revised (edition)', 'rev. ed.'],
+  ['vol., vols.', 'volume(s)', 'volume', 'Your style writes these from the source’s details.'],
+  ['ch., chs.', 'chapter(s)', 'chapter', 'In notes and parentheses.'],
+  ['§, §§', 'section(s)', 'section', 'Legal and regulatory texts; a space follows: § 12.'],
+  ['fol., fols.', 'folio(s)', 'leaf of a manuscript', 'Archival citation, with r (recto, front) or v (verso, back): fol. 12v.'],
+  ['MS, MSS', 'manuscript(s)', 'manuscript', 'Archival citation: MS 1042.'],
+  ['TS', 'typescript', 'typescript', 'Archival citation.'],
+  ['emphasis added', '', 'you put the italics there', 'In the citation or in brackets after a quotation, when the italics are yours.'],
+  ['v. / vs.', 'versus', 'against', 'v. in legal case names (italicized with them); vs. elsewhere.'],
+  ['BCE / CE', 'before the Common Era / Common Era', 'dates', 'BCE and CE follow the year; BC follows, AD precedes.'],
+];
+function openAbbrKey() { saveSelectionNow(); $('#akQ').value = ''; renderAbbrKey(); $('#akDlg').showModal(); setTimeout(() => $('#akQ').focus(), 30); }
+function renderAbbrKey() {
+  const q = $('#akQ').value.trim().toLowerCase(), rows = SCHOLAR_ABBR.map((r, i) => [r, i]).filter(([r]) => !q || r.join(' ').toLowerCase().includes(q));
+  $('#akRows').innerHTML = rows.map(([[a, full, mean, use], i]) => `<tr><th scope="row"><b>${esc(a)}</b>${full && full !== a ? `<div class="small muted"><i>${esc(full)}</i></div>` : ''}</th><td>${esc(mean)}<div class="small muted">${esc(use)}</div></td><td><button class="small" data-ak="${i}">Insert</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing matches.</td></tr>';
+}
+$('#akQ').addEventListener('input', renderAbbrKey);
+$('#akRows').addEventListener('click', e => {
+  const b = e.target.closest('[data-ak]'); if (!b) return;
+  const a = SCHOLAR_ABBR[+b.dataset.ak][0].split(' / ')[0].split(', ')[0];
+  $('#akDlg').close(); editor.focus(); restoreSelection(); insertHTMLAtCursor(esc(a === 'sic' ? '[sic]' : a)); onEdit();
+});
+$('#akClose').addEventListener('click', () => $('#akDlg').close());
+
+/* the research station: six stages, what each holds, and where the gaps are */
+function stationData() {
+  syncEditor();
+  const S = P.sources, N = P.notes, items = (P.plan && P.plan.items) || [];
+  const qs = items.filter(i => i.type === 'question'), qOpen = qs.filter(i => i.status !== 'answered');
+  const hyp = ((P.journal || {}).hypotheses || []).length;
+  const toread = S.filter(s => s.read === 'toread').length, reading = S.filter(s => s.read === 'reading').length, read = S.filter(s => s.read === 'read').length;
+  const bySrc = noteCountsBySource(), unnoted = S.filter(s => !bySrc.get(s.id)).length, loose = N.filter(n => !n.sourceId && n.kind !== 'idea').length;
+  const cited = new Set(); P.docs.forEach(d => { for (const m of (d.html || '').matchAll(/&quot;id&quot;:&quot;([^&]+)&quot;/g)) cited.add(m[1]); });
+  const cl = P.claims || [], clOpen = cl.filter(c => c.status === 'open' || c.status === 'need').length, clDisp = cl.filter(c => c.status === 'disp').length;
+  const words = P.docs.reduce((n, d) => n + docWords(d), 0), flags = P.docs.reduce((n, d) => n + ((d.html || '').match(/class="flag /g) || []).length, 0);
+  const st = [
+    { k: 'question', t: 'Question', n: qs.length + hyp, line: qs.length + hyp ? `${qs.length} research question${qs.length === 1 ? '' : 's'}${qOpen.length ? ` (${qOpen.length} open)` : ''}${hyp ? `, ${hyp} hypothes${hyp === 1 ? 'is' : 'es'}` : ''}` : 'No research question written down yet', gap: !(qs.length + hyp), next: 'Write the question you’re trying to answer, in one sentence.', act: ['Open the plan', () => openPlan()] },
+    { k: 'find', t: 'Find', n: S.length, line: S.length ? `${S.length} source${S.length === 1 ? '' : 's'}; ${toread} to read, ${reading} being read` : 'No sources yet', gap: S.length < 3, next: S.length ? 'Look for what’s missing: the other side, a primary source, something recent.' : 'Add the first sources: by DOI, ISBN or web address.', act: ['Sources', () => { switchTab('sources'); document.body.classList.add('side-open'); }] },
+    { k: 'read', t: 'Read', n: read, line: `${read} read; ${unnoted} source${unnoted === 1 ? '' : 's'} without a note yet`, gap: S.length > 0 && read < Math.ceil(S.length / 3), next: toread ? `Read one of the ${toread} on your list, and take notes as you go.` : 'Mark what you mean to read, so it gets a turn.', act: ['Reading list', () => { switchTab('sources'); document.body.classList.add('side-open'); }] },
+    { k: 'note', t: 'Note', n: N.length, line: `${N.length} note${N.length === 1 ? '' : 's'}; ${loose} not tied to a source`, gap: N.length < S.length, next: loose ? `Tie the ${loose} loose note${loose === 1 ? '' : 's'} to the source${loose === 1 ? '' : 's'} they came from, so they can be cited.` : 'Turn reading into notes in your own words; quote only what you’ll quote.', act: ['Notes', () => { switchTab('notes'); document.body.classList.add('side-open'); }] },
+    { k: 'argue', t: 'Argue', n: cl.length, line: cl.length ? `${cl.length} claim${cl.length === 1 ? '' : 's'} marked; ${clOpen} unchecked or needing a source${clDisp ? `, ${clDisp} contested` : ''}` : 'No claims marked in the draft', gap: !cl.length || clOpen > cl.length / 2, next: cl.length ? 'Check the open claims against your evidence on the research desk.' : 'Mark the claims your argument rests on (Mark → Claim), then check each.', act: ['Research desk', () => openDesk('claims')] },
+    { k: 'draft', t: 'Draft', n: words, line: `${nf(words)} words; ${cited.size} of ${S.length} sources cited${flags ? `; ${flags} flag${flags === 1 ? '' : 's'} to clear` : ''}`, gap: words < 300, next: flags ? 'Clear the flags left in the draft (TK, check, citation needed).' : S.length && cited.size < S.length / 2 ? 'Bring more of your sources into the draft, or let them go.' : 'Keep drafting; the notes are there when you need them.', act: ['Write', () => { closeStation(); editor.focus(); }] },
+  ];
+  const at = st.findIndex(x => x.gap);
+  return { st, at: at < 0 ? st.length - 1 : at };
+}
+function closeStation() { $('#stationDlg').open && $('#stationDlg').close(); }
+let stActs = [];
+function openStation() {
+  const { st, at } = stationData(); stActs = st.map(x => x.act[1]);
+  $('#stFlow').innerHTML = st.map((x, i) => `<li class="st-${x.gap ? 'gap' : 'ok'}${i === at ? ' st-here' : ''}"><div class="st-h"><b>${esc(x.t)}</b><span class="st-n">${esc(x.k === 'draft' ? nf(x.n) : String(x.n))}</span></div><p class="small">${esc(x.line)}</p>${i === at ? `<p class="small st-next"><b>Next:</b> ${esc(x.next)}</p>` : ''}<button class="small" data-st="${i}">${esc(x.act[0])}</button></li>`).join('');
+  $('#stSum').textContent = `You’re at ${st[at].t.toLowerCase()}. The stages aren’t a line: go back to any of them whenever the writing asks.`;
+  $('#stationDlg').showModal();
+}
+$('#stFlow').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; closeStation(); stActs[+b.dataset.st](); });
+$('#stClose').addEventListener('click', closeStation);
+
+/* connections: notes linked by [[wiki links]], by the source they came from, and (if you like) by shared tags */
+function graphData(opt = {}) {
+  const N = P.notes, byTitle = new Map(N.map(n => [noteTitle(n).trim().toLowerCase(), n.id])), nodes = new Map(), edges = new Map();
+  const node = (id, kind, label, ref) => { if (!nodes.has(id)) nodes.set(id, { id, kind, label, ref, deg: 0 }); return nodes.get(id); };
+  const link = (a, b, why) => { if (a === b) return; const k = a < b ? a + '|' + b : b + '|' + a; if (!edges.has(k)) { edges.set(k, { a, b, why }); nodes.get(a).deg++; nodes.get(b).deg++; } };
+  N.forEach(n => node('n:' + n.id, n.kind || 'note', noteTitle(n), n.id));
+  N.forEach(n => {
+    for (const m of String(n.body || '').matchAll(WIKI)) { const t = byTitle.get(m[1].trim().toLowerCase()); if (t) link('n:' + n.id, 'n:' + t, 'link'); }
+    if (opt.sources !== false && n.sourceId) { const s = P.sources.find(x => x.id === n.sourceId); if (s) { node('s:' + s.id, 'source', sourceLabel(s).title || 'Untitled source', s.id); link('n:' + n.id, 's:' + s.id, 'source'); } }
+  });
+  if (opt.tags) { const byTag = new Map(); N.forEach(n => (n.tags || []).forEach(t => { if (!byTag.has(t)) byTag.set(t, []); byTag.get(t).push(n.id); })); byTag.forEach(ids => { if (ids.length > 1 && ids.length <= 12) ids.forEach((a, i) => ids.slice(i + 1).forEach(b => link('n:' + a, 'n:' + b, 'tag'))); }); }
+  return { nodes: [...nodes.values()], edges: [...edges.values()] };
+}
+function graphLayout(nodes, edges, W, H) { // Fruchterman–Reingold, a few hundred rounds; enough for a few hundred notes
+  const n = nodes.length; if (!n) return;
+  const k = Math.min(110, Math.sqrt(W * H / n) * 0.9), idx = new Map(nodes.map((x, i) => [x.id, i])); // a few notes stay close together
+  nodes.forEach((x, i) => { const a = i / n * Math.PI * 2, r = Math.min(W, H) * (0.25 + 0.2 * ((i * 7919) % 97) / 97); x.x = W / 2 + Math.cos(a) * r; x.y = H / 2 + Math.sin(a) * r; });
+  let t = W / 8;
+  for (let it = 0; it < 260; it++) {
+    const dx = new Float64Array(n), dy = new Float64Array(n);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let ex = nodes[i].x - nodes[j].x, ey = nodes[i].y - nodes[j].y, d2 = ex * ex + ey * ey || 0.01, f = k * k / d2; dx[i] += ex * f; dy[i] += ey * f; dx[j] -= ex * f; dy[j] -= ey * f; }
+    edges.forEach(e => { const i = idx.get(e.a), j = idx.get(e.b), ex = nodes[i].x - nodes[j].x, ey = nodes[i].y - nodes[j].y, d = Math.sqrt(ex * ex + ey * ey) || 0.01, f = d / k; dx[i] -= ex * f; dy[i] -= ey * f; dx[j] += ex * f; dy[j] += ey * f; });
+    for (let i = 0; i < n; i++) { const d = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i]) || 1, m = Math.min(d, t); nodes[i].x += dx[i] / d * m + (W / 2 - nodes[i].x) * 0.03; nodes[i].y += dy[i] / d * m + (H / 2 - nodes[i].y) * 0.03; nodes[i].x = Math.max(20, Math.min(W - 20, nodes[i].x)); nodes[i].y = Math.max(20, Math.min(H - 20, nodes[i].y)); }
+    t *= 0.985;
+  }
+}
+const GRAPH_MAX = 300;
+function openGraph() { renderGraph(); $('#graphDlg').showModal(); }
+function renderGraph() {
+  const g = graphData({ sources: $('#grSrc').checked, tags: $('#grTags').checked });
+  const linked = g.nodes.filter(x => x.deg > 0).sort((a, b) => b.deg - a.deg), alone = g.nodes.filter(x => x.deg === 0 && x.kind !== 'source');
+  const shown = linked.slice(0, GRAPH_MAX), keep = new Set(shown.map(x => x.id)), es = g.edges.filter(e => keep.has(e.a) && keep.has(e.b));
+  const narrow = innerWidth < 640, W = narrow ? 420 : 900, H = narrow ? 620 : 600; graphLayout(shown, es, W, H); $('#grSvg').setAttribute('viewBox', `0 0 ${W} ${H}`); // on a phone, a tall drawing, so names stay readable
+  const by = new Map(shown.map(x => [x.id, x])), label = new Set(shown.slice(0, 24).map(x => x.id));
+  $('#grSvg').innerHTML = !shown.length ? `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="gr-empty">No connections yet. Link notes with [[a note’s title]], or tie them to a source.</text>` :
+    es.map(e => { const a = by.get(e.a), b = by.get(e.b); return `<line class="gr-e gr-${e.why}" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`; }).join('') +
+    shown.map(x => { const r = Math.min(14, 4 + Math.sqrt(x.deg) * 2.2); return `<g class="gr-n gr-${x.kind === 'source' ? 'src' : 'note'}" data-gk="${x.id.slice(0, 1)}" data-gid="${esc(x.ref)}" tabindex="0" role="button" aria-label="${esc((x.kind === 'source' ? 'Source: ' : 'Note: ') + x.label + ', ' + x.deg + ' connection' + (x.deg === 1 ? '' : 's'))}">${x.kind === 'source' ? `<rect x="${(x.x - r).toFixed(1)}" y="${(x.y - r).toFixed(1)}" width="${2 * r}" height="${2 * r}" rx="2"/>` : `<circle cx="${x.x.toFixed(1)}" cy="${x.y.toFixed(1)}" r="${r.toFixed(1)}"/>`}<title>${esc(x.label)} (${x.deg})</title>${label.has(x.id) ? `<text x="${(x.x > W - 200 ? x.x - r - 3 : x.x + r + 3).toFixed(1)}" y="${(x.y + 4).toFixed(1)}"${x.x > W - 200 ? ' text-anchor="end"' : ''}>${esc(x.label.slice(0, 34))}</text>` : ''}</g>`; }).join('');
+  $('#grSum').textContent = `${shown.filter(x => x.kind !== 'source').length} connected note${shown.length === 1 ? '' : 's'}${linked.length > GRAPH_MAX ? ` (the ${GRAPH_MAX} most connected shown)` : ''}, ${es.length} link${es.length === 1 ? '' : 's'}. ${alone.length ? `${alone.length} note${alone.length === 1 ? ' connects' : 's connect'} to nothing yet.` : 'Every note connects to something.'}`;
+  $('#grTop').innerHTML = shown.filter(x => x.kind !== 'source').slice(0, 8).map(x => `<li><button class="ghost small" data-gk="n" data-gid="${esc(x.ref)}">${esc(x.label)}</button> <span class="muted">${x.deg}</span></li>`).join('');
+}
+['#grSrc', '#grTags'].forEach(s => $(s).addEventListener('change', renderGraph));
+const graphGo = el => { const g = el.closest('[data-gid]'); if (!g) return; $('#graphDlg').close(); if (g.dataset.gk === 's') openSource(g.dataset.gid); else openNote(g.dataset.gid); };
+$('#grSvg').addEventListener('click', e => graphGo(e.target));
+$('#grSvg').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); graphGo(e.target); } });
+$('#grTop').addEventListener('click', e => graphGo(e.target));
+$('#grClose').addEventListener('click', () => $('#graphDlg').close());
+$('#btnStation').addEventListener('click', openStation);
+$('#btnGraph').addEventListener('click', openGraph);
+$('#btnAbbrKey').addEventListener('click', openAbbrKey);
+COMMANDS.push(
+  ['Research station: where the research stands, and the next step', () => openStation()],
+  ['Connections: notes and sources as a graph of what links to what', () => openGraph()],
+  ['Key to research abbreviations: cf., ibid., s.v., fl. and more', () => openAbbrKey()],
+);
+
+/* ================================================================
+   Feedback from Word and PDF (3.0): a co-author's comments and tracked changes in a .docx, or their highlights,
+   notes and strike-throughs on a PDF, come back onto the original chapter the way an Anabasis review does: each
+   one found by its words and what's around them, comments in the margin under their name, changes as suggestions.
+   Both files are read as untrusted: only the parts needed are unpacked, sizes are capped, and everything taken
+   from them is plain text.
+   ================================================================ */
+const FB_CTX = 32;
+const fbOp = (base, a, z, extra) => Object.assign({ b: -1, a, z, quote: base.slice(a, z), prefix: base.slice(Math.max(0, a - FB_CTX), a), suffix: base.slice(z, z + FB_CTX) }, extra);
+async function docxFeedback(buf) {
+  const ff = fflateReady(); let files;
+  try { files = ff.unzipSync(new Uint8Array(buf), { filter: f => /^word\/(document|comments)\.xml$/.test(f.name) && f.originalSize < 40e6 }); }
+  catch (e) { throw new Error('That isn’t a Word document (.docx) Anabasis can read.'); }
+  if (!files['word/document.xml']) throw new Error('That isn’t a Word document (.docx) Anabasis can read.');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const parse = u8 => { const d = new DOMParser().parseFromString(new TextDecoder().decode(u8), 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('That Word document is damaged.'); return d; };
+  const attr = (el, n) => el.getAttributeNS(W, n) || el.getAttribute('w:' + n) || '';
+  const doc = parse(files['word/document.xml']), comments = new Map();
+  if (files['word/comments.xml']) for (const c of parse(files['word/comments.xml']).getElementsByTagNameNS(W, 'comment')) {
+    if (comments.size >= 5000) break;
+    const text = [...c.getElementsByTagNameNS(W, 'p')].map(p => [...p.getElementsByTagNameNS(W, 't')].map(t => t.textContent).join('')).filter(s => s.trim()).join('\n').slice(0, 4000);
+    comments.set(attr(c, 'id'), { by: attr(c, 'author').slice(0, 60) || 'Reviewer', at: attr(c, 'date'), text });
+  }
+  const ops = [], open = new Map(), done = new Set();
+  for (const p of doc.getElementsByTagNameNS(W, 'p')) {
+    if (ops.length > 20000) break;
+    if (p.getElementsByTagNameNS(W, 'p').length) continue; // a text box's paragraphs are read on their own
+    let base = ''; const ins = [], dels = [], starts = new Map(), ends = new Map();
+    const put = (t, mode, who) => { if (mode === 'ins') ins.push(Object.assign({ pos: base.length, t }, who)); else { if (mode === 'del') dels.push(Object.assign({ a: base.length, z: base.length + t.length }, who)); base += t; } };
+    const walk = (el, mode, who) => {
+      for (const n of el.children) {
+        const ln = n.localName;
+        if (ln === 'ins' || ln === 'del') { walk(n, ln, { by: attr(n, 'author').slice(0, 60) || 'Reviewer', at: attr(n, 'date') }); continue; }
+        if (ln === 'commentRangeStart') { starts.set(attr(n, 'id'), base.length); continue; }
+        if (ln === 'commentRangeEnd') { ends.set(attr(n, 'id'), base.length); continue; }
+        if (ln === 'commentReference') { const id = attr(n, 'id'); if (!starts.has(id) && !open.has(id)) starts.set(id, base.length); if (!ends.has(id)) ends.set(id, base.length); continue; }
+        if (ln === 't' || ln === 'delText') { put(n.textContent, mode, who); continue; }
+        if (ln === 'tab') { put('\t', mode, who); continue; }
+        if (ln === 'noBreakHyphen') { put('‑', mode, who); continue; }
+        if (/^(pPr|rPr|footnoteReference|endnoteReference|fldChar|instrText|drawing|pict|object|fldSimple)$/.test(ln)) continue;
+        if (n.children.length) walk(n, mode, who);
+      }
+    };
+    walk(p, '', null);
+    // comments: a range may start in an earlier paragraph; it is placed on the words in this one
+    starts.forEach((a, id) => { if (done.has(id)) return; if (!ends.has(id)) { open.set(id, true); ends.set(id, base.length); } });
+    ends.forEach((z, id) => { if (done.has(id)) return; const c = comments.get(id); if (!c) return; const a = starts.has(id) ? starts.get(id) : 0; done.add(id); open.delete(id);
+      ops.push(fbOp(base, Math.min(a, z), Math.max(a, z), { type: 'comment', text: c.text || '(comment)', by: c.by, at: c.at })); });
+    // tracked changes: deletions next to each other join; an insertion where a deletion ends replaces it
+    dels.sort((x, y) => x.a - y.a);
+    const dj = []; dels.forEach(d => { const l = dj[dj.length - 1]; if (l && l.z === d.a && l.by === d.by) l.z = d.z; else dj.push(Object.assign({}, d)); });
+    const ij = []; ins.forEach(i => { const l = ij[ij.length - 1]; if (l && l.pos === i.pos && l.by === i.by) l.t += i.t; else ij.push(Object.assign({}, i)); });
+    dj.forEach(d => { const k = ij.findIndex(i => (i.pos === d.z || i.pos === d.a) && i.by === d.by); const w = k >= 0 ? ij.splice(k, 1)[0].t : ''; ops.push(fbOp(base, d.a, d.z, { type: 'change', with: w, by: d.by, at: d.at })); });
+    ij.forEach(i => ops.push(fbOp(base, i.pos, i.pos, { type: 'change', with: i.t, by: i.by, at: i.at || '' })));
+  }
+  return ops;
+}
+async function pdfFeedback(buf) {
+  const lib = await loadPdfjs(); let pdf;
+  try { pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, enableXfa: false }).promise; }
+  catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'That PDF is locked with a password.' : 'That PDF can’t be read.'); }
+  const ops = [], tidy = s => s.replace(/(\w)-\s+(?=[a-z])/g, '$1').replace(/\s+/g, ' ').trim();
+  for (let pn = 1; pn <= Math.min(pdf.numPages, 2000); pn++) {
+    const page = await pdf.getPage(pn), anns = (await page.getAnnotations()).filter(a => /^(Highlight|Underline|Squiggly|StrikeOut|Text|FreeText)$/.test(a.subtype));
+    if (!anns.length) continue;
+    const items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim()).map(it => { const [, , c, d, e, f] = it.transform, h = Math.hypot(c, d) || it.height || 10; return { s: it.str, x0: e, x1: e + (it.width || it.str.length * h * 0.5), y0: f - h * 0.2, y1: f + h * 0.8 }; });
+    const lineOf = it => items.filter(o => Math.abs((o.y0 + o.y1) / 2 - (it.y0 + it.y1) / 2) < (it.y1 - it.y0) / 2).sort((a, b) => a.x0 - b.x0);
+    for (const an of anns) {
+      if (ops.length > 20000) break;
+      const text = String((an.contentsObj && an.contentsObj.str) || an.contents || '').trim().slice(0, 4000), by = String((an.titleObj && an.titleObj.str) || an.title || '').trim().slice(0, 60) || 'Reviewer';
+      const at = String(an.modificationDate || '').replace(/^D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?.*$/, (m, y, mo, d, h, mi) => `${y}-${mo}-${d}${h ? `T${h}:${mi || '00'}` : ''}`);
+      if (/^(Text|FreeText)$/.test(an.subtype)) { // a note pinned to the page: it belongs to the line it sits beside
+        const [x0, , , y1] = an.rect, near = items.slice().sort((a, b) => (Math.abs((a.y0 + a.y1) / 2 - y1) + Math.abs(a.x0 - x0) / 4) - (Math.abs((b.y0 + b.y1) / 2 - y1) + Math.abs(b.x0 - x0) / 4))[0];
+        if (!near || !text) continue;
+        const line = tidy(lineOf(near).map(o => o.s).join(' '));
+        ops.push({ type: 'comment', b: -1, a: 0, z: 0, quote: '', prefix: line.slice(-FB_CTX), suffix: '', text, by, at });
+        continue;
+      }
+      const q = an.quadPoints || []; const rects = [];
+      for (let i = 0; i + 7 < q.length; i += 8) { const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]], ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]]; rects.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }); }
+      if (!rects.length && an.rect) { const [x0, y0, x1, y1] = an.rect; rects.push({ x0, y0, x1, y1 }); }
+      const pieces = []; let before = '', after = '';
+      rects.forEach((r, ri) => {
+        const line = items.filter(o => { const cy = (o.y0 + o.y1) / 2; return cy >= r.y0 - 1 && cy <= r.y1 + 1; }).sort((a, b) => a.x0 - b.x0);
+        line.forEach(o => {
+          const w = o.x1 - o.x0 || 1, f0 = Math.max(0, (r.x0 - o.x0) / w), f1 = Math.min(1, (r.x1 - o.x0) / w); if (f1 <= f0 + 0.01) { if (ri === 0 && o.x1 <= r.x0 + 1) before += o.s + ' '; if (ri === rects.length - 1 && o.x0 >= r.x1 - 1) after += o.s + ' '; return; }
+          const n = o.s.length, i0 = Math.round(f0 * n), i1 = Math.round(f1 * n);
+          if (ri === 0 && i0 > 0) before += o.s.slice(0, i0); if (ri === rects.length - 1 && i1 < n) after += o.s.slice(i1);
+          pieces.push(o.s.slice(i0, i1));
+        });
+      });
+      const quote = tidy(pieces.join(' ').replace(/\s+/g, ' ')); if (!quote) continue;
+      const pre = tidy(before).slice(-FB_CTX), suf = tidy(after).slice(0, FB_CTX), ctx = { b: -1, a: 0, z: 0, quote, prefix: pre ? pre + (/\s$/.test(before) ? ' ' : '') : '', suffix: suf ? (/^\s/.test(after) ? ' ' : '') + suf : '', by, at };
+      if (an.subtype === 'StrikeOut') { ops.push(Object.assign({ type: 'change', with: '' }, ctx)); if (text) ops.push(Object.assign({ type: 'comment', text }, ctx)); }
+      else ops.push(Object.assign({ type: 'comment', text: text || (an.subtype === 'Highlight' ? 'Highlighted.' : 'Underlined.') }, ctx));
+    }
+  }
+  return ops;
+}
+/* every co-author's notes go in under their own name */
+async function applyFeedback(ops, source) {
+  if (!ops.length) { toast(`No comments or changes found in that ${source}.`); return; }
+  const doc = curDoc(); syncEditor(); try { snapshot(doc, `Before the ${source}’s comments`); } catch (e) { /* drafts unavailable */ }
+  const by = new Map(); ops.forEach(o => { const k = o.by || 'Reviewer'; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
+  let placed = [], lost = [];
+  by.forEach((list, who) => { const r = rvApply({ reviewer: who, ops: list.map(o => Object.assign({}, o, { at: o.at || nowISO() })) }, doc); placed = placed.concat(r.placed); lost = lost.concat(r.lost.map(o => Object.assign({ by: who }, o))); });
+  onEdit(); syncEditor(); markDirty(); try { renderMargin(); } catch (e) { /* margin not shown */ } renderEditMarks();
+  const nC = placed.filter(o => o.type === 'comment').length, nS = placed.length - nC, names = [...by.keys()];
+  toast(`From the ${source} (${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}): ${nC} comment${nC === 1 ? '' : 's'} and ${nS} suggested change${nS === 1 ? '' : 's'} added.${lost.length ? ` ${lost.length} couldn’t be placed.` : ''}`);
+  if (lost.length) infoDialog(`${lost.length} ${lost.length === 1 ? 'note' : 'notes'} couldn’t be placed`, `<p>Their words aren’t in “${esc(doc.title)}” as it stands now: perhaps the text has changed, or the file is of another document. Here they are, so nothing is lost:</p><ul>${lost.map(o => `<li><b>${esc(o.by || 'Reviewer')}</b>${o.quote ? ` on “${esc(o.quote.slice(0, 120))}”` : ''}: ${o.type === 'change' ? (o.with ? `change to “${esc(o.with.slice(0, 200))}”` : 'delete') : esc((o.text || '').slice(0, 600))}</li>`).join('')}</ul>`);
+}
+async function importFeedbackFile(f) {
+  if (f.size > 100e6) { toast('That file is too large to read.'); return true; }
+  const head = new Uint8Array(await f.slice(0, 5).arrayBuffer()), isZip = head[0] === 0x50 && head[1] === 0x4b, isPdf = String.fromCharCode(...head) === '%PDF-';
+  if (!isZip && !isPdf) return false; // not Word or PDF: an Anabasis review, perhaps
+  try { const buf = await f.arrayBuffer(); await applyFeedback(isZip ? await docxFeedback(buf) : await pdfFeedback(buf), isZip ? 'Word document' : 'PDF'); }
+  catch (e) { toast(e.message || 'That file couldn’t be read.'); }
+  return true;
+}
+COMMANDS.push(['Bring in comments and changes from Word or a PDF…', () => openReviewImport()]);
+
+/* ================================================================
+   Quick print (3.0): anything in the project to paper or PDF in two clicks: this document, the selection, its
+   margin notes, an earlier draft, notes (all, or by tag, pile or source) as a list or as index cards, sources as a
+   reading list, the plan, the journal, known and unknown, the scratch pad. The browser's print window does the rest,
+   and Save as PDF is a destination there.
+   ================================================================ */
+const QP_KINDS = [
+  ['doc', 'This document', 'With its notes and bibliography, as Ctrl/Cmd+P prints it'],
+  ['sel', 'The selection', 'Just the passage you’ve selected'],
+  ['margin', 'Margin notes', 'This document’s margin notes, each with the passage it’s on'],
+  ['draft', 'An earlier draft', 'A saved draft or safety copy of this document'],
+  ['notes', 'Notes', 'As a list, with their sources and tags'],
+  ['cards', 'Notes as index cards', 'Card-sized, six to a page, for sorting by hand'],
+  ['sources', 'Sources', 'A reading list or annotated bibliography'],
+  ['plan', 'The plan', 'Your outline, with synopses'],
+  ['journal', 'The research log', 'Journal entries, newest first'],
+  ['known', 'Known and unknown', 'What you know, think and don’t know yet'],
+  ['scratch', 'The scratch pad', ''],
+];
+let qpSel = '';
+function openQuickPrint(kind) {
+  const s = getSelection(); qpSel = s.rangeCount && editor.contains(s.anchorNode) && !s.isCollapsed ? (() => { const d = document.createElement('div'); d.append(s.getRangeAt(0).cloneContents()); return d.innerHTML; })() : '';
+  const d = curDoc(), drafts = (d && d.snapshots) || [];
+  $('#qpKinds').innerHTML = QP_KINDS.map(([k, t, sub]) => {
+    const off = (k === 'sel' && !qpSel) || (k === 'margin' && !(d && d.comments && d.comments.length)) || (k === 'draft' && !drafts.length) || ((k === 'notes' || k === 'cards') && !P.notes.length) || (k === 'sources' && !P.sources.length) || (k === 'plan' && !((P.plan || {}).items || []).length) || (k === 'journal' && !jr().log.length) || (k === 'known' && !(jr().known || []).length) || (k === 'scratch' && !String(P.scratch || '').trim());
+    return `<label class="qp-k${off ? ' off' : ''}"><input type="radio" name="qpk" value="${k}" ${off ? 'disabled' : ''}><b>${esc(t)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</label>`;
+  }).join('');
+  $('#qpDraft').innerHTML = drafts.map((v, i) => `<option value="${i}">${esc(v.name)} · ${esc(fmtDay(new Date(v.date)))} · ${nf(v.words || 0)} words</option>`).join('');
+  $('#qpFilter').innerHTML = '<option value="">All notes</option>' + allTags().map(t => `<option value="t:${esc(t)}">Tagged ${esc(t)}</option>`).join('') + P.piles.map(p => `<option value="p:${esc(p.id)}">In the pile ${esc(p.name)}</option>`).join('') + sortedSources().filter(s => P.notes.some(n => n.sourceId === s.id)).map(s => `<option value="s:${esc(s.id)}">From ${esc(sourceLabel(s).title.slice(0, 60))}</option>`).join('');
+  const first = kind || PREFS.qpKind || 'doc', pick = $(`#qpKinds input[value=${first}]:not([disabled])`) || $('#qpKinds input:not([disabled])');
+  if (pick) pick.checked = true; qpOpts(); $('#qpDlg').showModal();
+}
+function qpKind() { return ($('#qpKinds input:checked') || {}).value || 'doc'; }
+function qpOpts() { const k = qpKind(); $('#qpDraftRow').classList.toggle('hidden', k !== 'draft'); $('#qpFilterRow').classList.toggle('hidden', k !== 'notes' && k !== 'cards'); $('#qpSrcRow').classList.toggle('hidden', k !== 'sources'); }
+$('#qpKinds').addEventListener('change', qpOpts);
+function qpNotes() {
+  const f = $('#qpFilter').value, [t, v] = [f.slice(0, 1), f.slice(2)];
+  return P.notes.filter(n => !f || (t === 't' && n.tags.includes(v)) || (t === 'p' && n.pile === v) || (t === 's' && n.sourceId === v)).sort(boardSort);
+}
+const qpSrc = n => { const s = n.sourceId && P.sources.find(x => x.id === n.sourceId); if (!s) return ''; const l = sourceLabel(s); return [l.who, l.title].filter(Boolean).join(', ') + (n.locator ? `, ${n.locator}` : ''); };
+function qpBuild() {
+  const k = qpKind(), d = curDoc(), title = s => `<h1 class="qp-title">${esc(s)}</h1><p class="qp-sub">${esc(P.title || '')} · ${esc(fmtDay(new Date()))}</p>`;
+  if (k === 'sel') return { name: (d.title || 'Selection') + ' (selection)', html: title(d.title || 'Selection') + `<div class="qp-body">${scrubHTML(qpSel)}</div>` };
+  if (k === 'margin') {
+    const box = inertBox(stripCp(d.html));
+    const rows = d.comments.map(c => { const sp = box.querySelector(`.cmt[data-cmt="${CSS.escape(c.id)}"]`); return `<div class="qp-mg">${sp && sp.textContent.trim() ? `<blockquote>${esc(sp.textContent.trim().slice(0, 600))}</blockquote>` : ''}<p>${esc(c.text)}</p><p class="qp-meta">${esc([c.author, c.date ? fmtDay(new Date(c.date)) : ''].filter(Boolean).join(' · '))}</p></div>`; });
+    return { name: d.title + ' (margin notes)', html: title(`Margin notes: ${d.title}`) + rows.join('') };
+  }
+  if (k === 'draft') { const v = d.snapshots[+$('#qpDraft').value || 0]; return { name: `${d.title} (${v.name})`, html: title(`${d.title}: ${v.name}`) + `<p class="qp-meta">${esc(fmtDay(new Date(v.date)))} · ${nf(v.words || 0)} words${v.note ? ' · ' + esc(v.note) : ''}</p><div class="qp-body">${scrubHTML(stripCp(v.html))}</div>` }; }
+  if (k === 'notes' || k === 'cards') {
+    const ns = qpNotes(), lab = $('#qpFilter').selectedOptions[0]?.textContent || 'All notes';
+    const one = n => `<div class="${k === 'cards' ? 'qp-card' : 'qp-note'}"><h3>${esc(noteTitle(n))}</h3><div class="qp-nb">${mdNote(n.body)}</div>${qpSrc(n) ? `<p class="qp-meta">${esc(qpSrc(n))}</p>` : ''}${n.tags.length ? `<p class="qp-meta">${n.tags.map(t => '#' + esc(t)).join(' ')}</p>` : ''}</div>`;
+    return { name: `${P.title} – ${k === 'cards' ? 'cards' : 'notes'}`, html: title(`${k === 'cards' ? 'Notecards' : 'Notes'}: ${lab.toLowerCase()} (${ns.length})`) + `<div class="${k === 'cards' ? 'qp-cards' : ''}">${ns.map(one).join('')}</div>` };
+  }
+  if (k === 'sources') {
+    const which = $('#qpSrc').value, ss = sortedSources().filter(s => which === 'all' || (which === 'toread' ? s.read === 'toread' || s.read === 'reading' : true));
+    const style = (d && d.style) || DEFAULT_STYLE; let entries = [];
+    if (STYLES[style].custom) entries = ss.map(s => ({ id: s.id, html: osintCluster([{ id: s.id }], new Set()) }));
+    else { const e = makeEngine(style); e.updateItems(ss.map(s => s.id)); const bb = e.makeBibliography(); entries = bb[0].entry_ids.map((x, i) => ({ id: x[0], html: bb[1][i].replace(/^\s*<div class="csl-entry">|<\/div>\s*$/g, '') })); }
+    const ann = $('#qpAnn').checked;
+    return { name: `${P.title} – sources`, html: title(which === 'toread' ? 'Reading list' : 'Sources') + entries.map(en => { const s = P.sources.find(x => x.id === en.id); return `<p class="qp-src">${en.html}</p>${ann && s.annotation ? `<p class="qp-ann">${esc(s.annotation)}</p>` : ''}${which === 'toread' ? `<p class="qp-meta">${esc(READ_NAME[s.read || ''] || '')}</p>` : ''}`; }).join('') };
+  }
+  if (k === 'plan') {
+    const walk = (pid, lvl) => plKids(pid).map(it => `<li class="qp-pl qp-${esc(it.type)}"><b>${esc(it.title || 'Untitled')}</b>${it.type && it.type !== 'section' ? ` <span class="qp-meta">${esc(it.type)}</span>` : ''}${it.synopsis ? `<div>${esc(it.synopsis)}</div>` : ''}${plKids(it.id).length ? `<ul>${walk(it.id, lvl + 1)}</ul>` : ''}</li>`).join('');
+    return { name: `${P.title} – plan`, html: title('Plan') + `<ul class="qp-plan">${walk('', 0)}</ul>` };
+  }
+  if (k === 'journal') { const L = jr().log.slice().sort((a, b) => (b.date + b.created).localeCompare(a.date + a.created)); return { name: `${P.title} – research log`, html: title('Research log') + L.map(e => `<div class="qp-log"><p class="qp-meta">${esc(fmtDay(new Date(e.date + 'T12:00')))} · ${esc(e.kind)}</p><p>${esc(e.text)}</p></div>`).join('') }; }
+  if (k === 'known') { const K = jr().known || [], sec = st => { const ks = K.filter(x => x.state === st && x.text); return ks.length ? `<h2>${esc(K_ST[st])}</h2><ul>${ks.map(x => `<li>${esc(x.text)}${x.how ? ` <i>(${esc(x.how)})</i>` : ''}</li>`).join('')}</ul>` : ''; }; return { name: `${P.title} – known and unknown`, html: title('Known and unknown') + ['know', 'think', 'unknown', 'wrong'].map(sec).join('') }; }
+  if (k === 'scratch') return { name: `${P.title} – scratch pad`, html: title('Scratch pad') + `<div class="qp-body">${mdNote(P.scratch || '')}</div>` };
+  return null;
+}
+function quickPrint() {
+  if (LOCK && !LOCK_OUT_OK) { lockOutOk('a printout').then(ok => { if (ok) quickPrint(); }); return; }
+  const k = qpKind(); PREFS.qpKind = k; savePrefs();
+  if (k === 'doc') { $('#qpDlg').close(); exportPDF(curDoc()); return; }
+  const b = qpBuild(); if (!b) return; $('#qpDlg').close();
+  $('#printRoot').innerHTML = `<article class="qp ${k === 'cards' ? 'qp-cardsheet' : ''}">${b.html}</article>`;
+  $('#pageRule').textContent = `@page{size:${(curDoc() && curDoc().layout.paper === 'A4') ? 'A4' : 'letter'};margin:${k === 'cards' ? '0.5in' : '0.8in'};@bottom-center{content:counter(page);font:9pt Georgia,serif}}`;
+  const prev = document.title; document.title = fileSafe(b.name);
+  const done = () => { document.title = prev; $('#printRoot').innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } catch (e) { toast('Printing isn’t available here.'); done(); }
+}
+$('#qpGo').addEventListener('click', quickPrint);
+$('#qpCancel').addEventListener('click', () => $('#qpDlg').close());
+COMMANDS.push(['Quick print or PDF: notes, drafts, margin notes, sources, the plan… (⌘/Ctrl Alt P)', () => openQuickPrint()]);
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === 'p' || e.key === 'P' || e.code === 'KeyP')) { e.preventDefault(); openQuickPrint(); } });
+
+/* walkthroughs (3.0): short guided tours of a task, on the real buttons, using the tour */
+const GUIDES = {
+  start: ['Start a project', [
+    { t: 'Start a project', x: 'A project holds one piece of work: a book, a paper, a report, a screenplay. Its documents, notes, sources and research record travel together in one file.' },
+    { sel: '#btnNewProj', t: 'New project', x: 'Choose New, then the kind of work. Each kind sets a citation style, a word target and an outline to start the plan from. You can change any of it later.' },
+    { sel: '#btnNewDoc', t: 'Documents', x: 'Add chapters or sections here. Templates (below it) adds front and back matter, report sections, a screenplay and more.' },
+    { sel: '#btnPageSetup', t: 'Page setup', x: 'The title block, paper details (affiliation, author note, running head), the font, spacing and the bibliography for this document.' },
+    { sel: '#btnSave', t: 'Save the file', x: 'Save writes the whole project to one .anabasis file. Keep it in a folder that’s backed up or synced: Drive, iCloud, OneDrive or Dropbox.' }]],
+  cite: ['Cite a source', [
+    { sel: '#btnCite', t: 'Put the cursor where the citation goes', x: 'Then choose Cite. Find a source you’ve added, or add one by DOI, ISBN or web address, and give the page.' },
+    { sel: '#docStyle', t: 'The citation style', x: 'Notes, author-date or the OSINT Style Guide. Change it at any time: every citation and the bibliography reformat.' },
+    { sel: '.tabs button[data-tab=sources]', t: 'Your sources', x: 'Every source in the project, with its details, your notes on it, how far you’ve read it and an annotation for an annotated bibliography.' },
+    { t: 'Your own words in a note', x: 'In the citation window, Note text adds your words to the same footnote, before the citation (“On the route, see…”) or after it.' }]],
+  claims: ['Check your claims', [
+    { sel: '#btnMark', t: 'Mark a claim', x: 'Select a sentence your argument rests on, then Mark → Claim. Marks never print.' },
+    { sel: '.tabs button[data-tab=research]', t: 'The Research tab', x: 'Claims in this document, threads, questions and what’s due for review. The research desk checks each claim against your evidence.' },
+    { sel: '#btnStation', t: 'Where the research stands', x: 'The station shows each stage, from question to draft, and the next thing to do.' }]],
+  coauthor: ['Work with a co-author', [
+    { sel: '#btnExport', t: 'Send them the chapter', x: 'Export as Word, as a PDF, or as a review page they open in any browser. Or Send a copy of the project if they use Anabasis too.' },
+    { sel: '#btnSuggest', t: 'Suggest mode', x: 'Your own edits as suggestions to accept or reject, as in Word.' },
+    { sel: '#btnExport', t: 'Bring their comments back', x: 'Export → Import a review takes the review file, their Word document with comments and tracked changes, or their annotated PDF. Each comment goes in the margin under their name, on your chapter as it is now.' },
+    { sel: '#btnMargin', t: 'Margin notes', x: 'Show or hide the margin. Reply to a note, resolve it, or turn it into a task.' }]],
+  book: ['Finish a manuscript', [
+    { sel: '#btnTemplates', t: 'Front and back matter', x: 'Dedication, preface, a note on sources, appendix, glossary, about the author: each a document with its place in the book.' },
+    { sel: '#btnManuscript', t: 'Compile', x: 'All the chapters, parts and matter in order, as one manuscript: Word, PDF, ePub or a book-style PDF with footnotes at the foot of each page.' },
+    { sel: '#btnRecord', t: 'Your progress', x: 'Words each day, your streak, each chapter’s status and deadline.' }]],
+  safe: ['Keep your work safe', [
+    { sel: '#btnSave', t: 'Save to a file', x: 'Anabasis keeps a working copy in this browser as you type, but the real copy is the file you save. Save often; Settings can save it for you every few minutes.' },
+    { sel: '#btnSettings', t: 'Settings → This browser', x: 'Ask the browser to protect Anabasis’s storage, see how much space it’s using, install it as an app, and turn on saving to the file automatically.' },
+    { t: 'More than one copy', x: 'Keep the project file in a synced folder, or back it up to a private GitHub repository (in the command search). A locked project is encrypted before it is saved or backed up.' }]],
+};
+let TOUR_STEPS = null, TOUR_DONE = 'Start writing';
+function startGuide(k) { const w = GUIDES[k]; if (!w) return; $('#helpDlg').open && $('#helpDlg').close(); closePanel && closePanel(); TOUR_STEPS = w[1]; TOUR_DONE = 'Done'; if (homeOn) closeHome(); if (boardOn) closeBoard(); if (planOn) closePlan(); tourAt = -1; $('#tour').classList.remove('hidden'); tourGo(1); }
+COMMANDS.push(...Object.entries(GUIDES).map(([k, w]) => [`Walkthrough: ${w[0].toLowerCase()}`, () => startGuide(k)]));
+{ const top = $('#helpDlg .help-top'); if (top) { const box = document.createElement('div'); box.className = 'help-walks'; box.innerHTML = '<span class="small muted">Walkthroughs:</span>' + Object.entries(GUIDES).map(([k, w]) => `<button class="small" data-wt="${k}">${esc(w[0])}</button>`).join(''); top.after(box); box.addEventListener('click', e => { const b = e.target.closest('[data-wt]'); if (b) startGuide(b.dataset.wt); }); } }
+
 /* ---------------- boot ---------------- */
 function sendClip(to, clip) {
   return new Promise(res => {
@@ -19011,8 +22318,12 @@ function sendClip(to, clip) {
     } else if (r && r.text) { try { rec = JSON.parse(r.text); LOCK = r.lock; document.body.classList.add('locked'); } catch (e) { rec = null; } }
     else rec = null;
   }
+  // an earlier version opening work a newer one saved here (3.0 keeps earlier versions at their own folders on the same site)
+  if (rec && rec.project && !clip && /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(String(rec.by || '')) && vcmp(rec.by, APP_VERSION) > 0) {
+    if (await ask('A newer version saved this', `The project kept in this browser was last saved by Anabasis ${rec.by}, a newer version than this one (${APP_VERSION}). This version may not understand everything in it, and saving here could lose what’s newer. Open the newest version instead, or save a project file there first.`, 'Open the newest version')) { location.href = IS_ALPHA ? 'https://alpha.zerohistory.net/' : HOSTED_URL; return; }
+  }
   if (rec && rec.project) {
-    P = normalize(rec.project); curDocId = rec.curDocId; ghUnsealToken();
+    P = normalize(rec.project); curDocId = rec.curDocId; ghUnsealToken(); setTimeout(lockAfterOpen, 600);
     dirtyFile = rec.dirtyFile !== undefined ? !!rec.dirtyFile : true;
     dirtySince = dirtyFile ? (rec.dirtySince || Date.now()) : null;
     lastFileSave = rec.lastFileSave ? new Date(rec.lastFileSave) : null; lastFileName = rec.lastFileName || '';
@@ -19021,9 +22332,10 @@ function sendClip(to, clip) {
   if (!P.docs.length) P.docs.push(newDoc());
   openDoc(P.docs.find(d => d.id === curDocId) ? curDocId : binderOrder()[0].id, true);
   renderAll(); updateSaveState();
-  appReady = true; applyWritingView(); pbLayoutAll(); setupInstall();
+  appReady = true; applyWritingView(); pbLayoutAll(); setupInstall(); useDay();
   restoreAutosaveHandle();
   if (!clip) findOtherTab(false).then(o => { if (o) showTabWarning(); });
+  if (!clip && FIRST_VISIT) await movedNotice();
   if (!clip && FIRST_VISIT && !PREFS.toured) setTimeout(() => startTour(), 350);
   else if (!clip && PREFS.startHome !== false) openHome();
   if (rec && rec.project && dirtyFile && !clip) toast('Restored your unsaved work from this browser.');

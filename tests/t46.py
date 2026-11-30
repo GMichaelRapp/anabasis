@@ -39,7 +39,7 @@ async def main():
         check('close to your notes: a quote note’s wording outside quotation marks is found, quoted wording isn’t', r['n'] == 1 and r['words'] >= 10 and r['text'].startswith('the generals chose'), r)
         await pg.click('[data-pxq="0"]'); await pg.wait_for_timeout(1200)
         r = await pg.evaluate("() => ({ t: $('#pxT').textContent, cites: $$('#pxT .cite').length, left: PX.length })")
-        check('…Add quotation marks quotes it and cites the note’s source', '“the generals chose valleys over passes when the valleys were inhabited”' in r['t'] and r['cites'] == 1 and r['left'] == 0, r)
+        check('…Add quotation marks quotes it and cites the note’s source (the comma inside the quote, the note after it)', '“the generals chose valleys over passes when the valleys were inhabited,”' in r['t'] and r['cites'] == 1 and r['left'] == 0, r)
         r = await pg.evaluate("() => { const n = P.notes.find(x => x.title === 'Halts'); n.kind = 'idea'; PX_IX.key = ''; const p = document.createElement('p'); p.id = 'pxI'; p.textContent = 'The generals chose valleys over passes when the valleys were inhabited and the harvest was in.'; editor.prepend(p); onEdit(); renderCloseToNotes(); return PX.length; }")
         check('…your own idea notes are never flagged', r == 0, r)
         await pg.evaluate("() => { $('#pxT').remove(); $('#pxI').remove(); onEdit(); }")

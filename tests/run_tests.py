@@ -67,9 +67,57 @@ SUITES = {
     't60': 'the Quartermaster: recording, pastes told apart, pause and changes it didn’t see, tamper checks, reopening, anchors, a hostile ledger, the report and its replay, locked projects, speed',
     't61': '2.12: themes and contrast, drafting colors, code snippets, task lists for any part of the work, the notecard converter, Excalidraw sketches, Project home you arrange, workspaces, Socrates’ grammar, the Oracle’s manners',
     't62': '2.12 load test: 300,000 words, 1,500 sources, 3,000 notes, colors throughout, 780 task lists, 25 large sketches; open, switch, home, save and typing within budget',
+    't64': '3.0 alpha project package: SQLite inside a zip, round trip, readable copy, search, tampering and hostile packages refused, locked packages',
+    't65': '3.0 alpha merging copies: CRDT record fidelity, edits in different paragraphs and sentences, same-sentence collisions kept side by side, delete-vs-edit rescue, unrelated copies refused, end to end through a package, 300k-word timing',
+    't66': '3.0 alpha tester build: the Alpha button, Report a problem with storage and recent errors, the low-space warning, test-build version order and update check, the hosted alpha copy',
+    't67': '3.0 alpha templates and matter: paper details in every export, the parts library, screenplays with Tab and Enter, Fountain out and in, script cues, new kinds of project, hostile input',
+    't68': '3.0 alpha research tools: note text before or after the citation, the key to research abbreviations, the research station, connections (the notes graph)',
+    't69': '3.0 alpha co-author input: Word comments and tracked changes, PDF highlights, notes and strike-throughs, onto the original chapter; a Word round trip; damaged and hostile files',
+    't70': '3.0 alpha research journal, known and unknown: know, think, don’t know yet, turned out wrong; changes dated and logged; the week; a document; crafted files',
+    't71': '3.0 alpha ease of use: quick print of the selection, margin notes, drafts, notes and cards, sources, the plan, the log, known and unknown, the scratch pad; walkthroughs',
+    't72': '3.0 alpha ease of use: tables (align, merge and split, sort, looks, notes), captions (labels, above or below, by chapter) everywhere they appear, writing patterns',
+    't73': '3.0 at its own address: the website built for anabasis.zerohistory.net (front page, app, headers for the address and the folder, host redirects), the path build unchanged, the one-time notice about projects at the old address',
+    't74': '3.0 usage summary: tools counted on this device, the whole summary shown first, counts only (nothing you wrote, even from a hostile project), GitHub or copy, clear, turn off',
+    't75': '3.0 matter, second round: the annotated bibliography option (current as annotations change, grouped, in Word), half title, copyright page, note on usage, pull quote, section break, colophon',
+    't76': '3.0 Explain it plainly (the Feynman test): the plain-language check, gaps into Known and unknown, dated attempts, the document, saved with the project, hostile values',
+    't77': '3.0 About this copy and Check a copy: official addresses and look-alikes, the badge, a file checked against the releases on GitHub (match, changed, older, unreachable, offline, hostile answers)',
+    't78': '3.0 script tools: scenes with length and cast, scene numbers on the page and in exports, clean copy, sides, shot list, a rundown with cue times, the interview rundown and short video templates',
+    't79': '3.0 the one-click install notice: only where the browser installs in one click, not on a first day or over a dialog, Install, Not now, Don’t ask again',
+    't80': '3.0 updates you control, on a real local web address: per-folder caches side by side, Stay on this version through a new release, Update now, an earlier version warning before newer work, the earlier-versions page',
+    't81': 'citations and sentence punctuation: author-date citations inside the sentence, note numbers after the punctuation and the closing quote, abbreviations and quoted questions left alone, switching style both ways, exports and Word',
+    't82': '3.0 backups: automatic copies (first change, every half hour, newest 12 plus a week of days), apart from the project, sealed when locked, restore and download, off; before opening another project; the backup folder on each Save',
+    't83': 'arranging Project home: a bar with Done arranging that stays through every change and in view, Escape, leaving ends it, desktop and phone',
+    't84': '3.0 Projects: every project opened in this browser, search across them through each project’s index, none for locked projects, results open the right project and place, removing a project, hostile titles',
+    't85': '3.0 sync folders: another device’s save merged in before autosave writes (both kept), an idle check without marking unsaved, the cursor kept, a file that can’t merge never written over',
+    't86': '3.0 locking: a project key wrapped by Argon2id, a recovery key and a passkey; 2.x locks moved over, crafted files refused, password changes, the idle lock',
+    't87': '3.0 phones and tablets: a held board card moves and a swipe scrolls, outline buttons for Tab and Alt+arrows, details that don’t cover the outline, hover-only controls shown, bars and typewriter scrolling above the on-screen keyboard, Connections and Project home on a phone',
+    't88': '3.0 your settings: export, import into another browser (all areas or some), reset one area, unsaved work kept across the restart, the token never in the file, a hostile settings file',
+    't89': '3.0 review copies for comments only: the choice in Send for review, a reviewer page with only Comment, a review file of comments, and only comments taken back even from an edited file',
+    't90': '3.0 merging locked copies: the sealed database and merge record, another device’s save merged with no password, a new password carried along, a copy locked again asks, merging by hand asks its password, older locked packages',
+    't91': '3.0 a lighter Quartermaster ledger: in-paragraph edits, no cached text in files, the replay; compacting merge records with a receipt in the ledger, and older copies refused',
+    't98': '3.0 website: the release ledger and Check your copy, built from a release list with hostile entries; a published, changed, unknown and foreign copy; no connections, a pinned script under Trusted Types, phones, accessibility, no list',
+    't99': '3.0 long books and big pictures: the working copy in pieces (only what changed written, whole in a new tab, removed when locked), backups keeping each picture once, pictures as files in the package (read by Python), a damaged picture reported, readable copies kept per chapter, lookups that give up plainly, checks that keep what they found',
+    't97': '3.0 looks and load: Word libraries and the citation engine wait until needed, a budget on a slower computer, the embedded reading serif, distinct icons hidden from screen readers',
+    't96': '3.0 QA pass: every command on a phone in the dark theme, every tab and desk view at three sizes, the top bar at every width, and the page’s ids, labels and names',
+    't95': '3.0 security pass: hostile files through every importer, hostile answers from every service, clip links, a locked project’s index and exports, CSV formulas, tidy citation data, locked-down pages',
+    't94': '3.0 the Oracle follows the thread (subjects, he and it, motives, real lengths, uncited claims, yes and no, next steps) and Socrates listens (definitions, counter-passages, concessions, hedges, open questions)',
+    't93': '3.0 visuals: slope charts, datasets and a dashboard from the project, timeline groups and eras (BCE ranges), map text, moved labels, north arrow, hostile figure settings',
+    't92': '3.0 structure tools: the manuscript map (moving sections and chapters, comments kept, safety drafts), the mind map and question grid into the plan, WordStar blocks, markers and keys',
 
 }
 DEGRADED = ['t1', 't10', 't20', 't23', 't24']
+# How long each suite took on a recent full run, in seconds: --shard uses these to split the suites into groups of
+# about equal length, so CI can run the groups side by side. A suite missing here counts as 15 s.
+TIMES = {'t1': 12, 't6': 10, 't8': 15, 't10': 12, 't11': 11, 't12': 23, 't14': 12, 't15': 2, 't17': 11, 't19': 13, 't20': 35, 't21': 10, 't22': 34, 't23': 26, 't24': 23, 't25': 240, 't26': 5, 't27': 14, 't28': 164, 't29': 15, 't31': 22, 't30': 36, 't32': 13, 't33': 17, 't34': 16, 't35': 13, 't36': 30, 't37': 24, 't38': 30, 't39': 19, 't40': 20, 't41': 10, 't42': 10, 't43': 14, 't44': 13, 't45': 0, 't46': 34, 't47': 7, 't48': 24, 't49': 17, 't50': 29, 't51': 13, 't52': 11, 't53': 9, 't54': 9, 't55': 8, 't56': 30, 't57': 6, 't58': 27, 't59': 11, 't60': 18, 't61': 15, 't62': 22, 't64': 9, 't65': 16, 't66': 5, 't67': 9, 't68': 9, 't69': 7, 't70': 5, 't71': 12, 't72': 5, 't73': 5, 't74': 4, 't75': 6, 't76': 5, 't77': 6, 't78': 6, 't79': 32, 't80': 30, 't81': 5, 't86': 40, 't87': 20, 't88': 25, 't89': 15, 't90': 45, 't91': 20, 't92': 20, 't93': 20, 't94': 20, 't95': 120, 't96': 240, 't97': 40, 't98': 15, 't99': 15}
+
+
+def shard(names, k, n):
+    """The k-th of n groups (1-based), balanced by TIMES: the longest suite goes to the group with the least so far."""
+    groups = [[0, []] for _ in range(n)]
+    for name in sorted(names, key=lambda x: -TIMES.get(x, 15)):
+        g = min(groups, key=lambda g: g[0]); g[0] += TIMES.get(name, 15); g[1].append(name)
+    keep = set(groups[k - 1][1])
+    return [x for x in names if x in keep]
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -96,6 +144,7 @@ def verdict(out, code):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('only', nargs='*'); ap.add_argument('--degraded', action='store_true'); ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--shard', help='run one of N groups of suites of about equal length, as K/N (CI runs them side by side)')
     a = ap.parse_args()
     dist = ROOT / 'dist' / 'anabasis.html'
     if not dist.exists(): sys.exit('Build first: python build.py')
@@ -106,6 +155,9 @@ def main():
     srv = serve(out, a.port)
     env = dict(os.environ, ANABASIS_OUT=str(out), ANABASIS_URL=(out / 'anabasis.html').as_uri(), ANABASIS_HTTP=f'http://localhost:{a.port}/', PYTHONUNBUFFERED='1')
     names = a.only or (DEGRADED if a.degraded else list(SUITES))
+    if a.shard:
+        k, n = (int(x) for x in a.shard.split('/')); assert 1 <= k <= n, '--shard K/N with 1 ≤ K ≤ N'
+        names = shard(names, k, n); print(f'group {k} of {n}: {len(names)} suites, about {sum(TIMES.get(x, 15) for x in names) // 60} min')
     failed = []
     for n in names:
         cmd = [sys.executable, str(T / 'degraded.py'), str(T / f'{n}.py')] if a.degraded else [sys.executable, str(T / f'{n}.py')]
@@ -117,7 +169,12 @@ def main():
         print(f'{"PASS" if ok else "FAIL"}  {n:4} {time.time() - t0:5.1f}s  {SUITES.get(n, "")}' + ('' if ok else f'\n      {why}; see tests/out/{n}.log'))
         if not ok:
             failed.append(n)
-            for line in [l for l in text.splitlines() if l.startswith(('FAIL', 'ERRS', 'Traceback', 'OVER BUDGET')) or 'Error' in l][:12]: print('      | ' + line[:300])
+            for line in [l for l in text.splitlines() if l.startswith(('FAIL', 'ERRS', 'Traceback', 'OVER BUDGET', 'STATE')) or 'Error' in l][:14]: print('      | ' + line[:300])
+            # where it stopped: the end of a traceback (the line of the test and Playwright's call log) and the checks just before
+            tb = text[text.find('Traceback'):] if 'Traceback' in text else ''
+            if tb:
+                last = [l for l in text[:text.find('Traceback')].splitlines() if l.startswith(('PASS', 'FAIL'))][-2:]
+                for line in last + tb.splitlines()[-24:]: print('      : ' + line[:300])
     srv.shutdown()
     print(f'\n{len(names) - len(failed)} of {len(names)} suites passed' + (f'; failed: {", ".join(failed)}' if failed else ''))
     sys.exit(1 if failed else 0)

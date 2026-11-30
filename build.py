@@ -12,9 +12,12 @@ import argparse, base64, hashlib, html.parser, json, pathlib, re, sys, urllib.pa
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SRC, VJ, CSL, DATA, ASSETS, DIST = (ROOT / d for d in ('src', 'vendor/js', 'vendor/csl', 'data', 'assets', 'dist'))
-BUDGET = 50 * 1024 * 1024  # the whole app must stay under 50 MB
+BUDGET = 125 * 1024 * 1024  # 3.0: the hard cap; the build refuses anything bigger
+AIM = 100 * 1024 * 1024     # 3.0: the target; going over it prints a warning
 STYLES = sorted(p.stem for p in (ROOT / 'vendor/csl').glob('*.csl'))  # every vendored CSL style is bundled
-EAGER = ['purify.min.js', 'citeproc.min.js', 'marked.min.js', 'turndown.min.js', 'osint.js', 'docx.min.js', 'mammoth.min.js', 'diff.min.js']
+EAGER = ['purify.min.js', 'citeproc.min.js', 'marked.min.js', 'turndown.min.js', 'osint.js', 'diff.min.js']
+# 3.0: Word export (docx) and Word import (mammoth) wait until they're first used, so they don't slow every start
+LAZY_WORD = (('lib-docx', 'docx.min.js'), ('lib-mammoth', 'mammoth.min.js'))
 
 
 def read(p): return p.read_text(encoding='utf-8')
@@ -52,17 +55,38 @@ def fonts_css():
             if f.exists():
                 faces += (f"@font-face{{font-family:'Alegreya';font-style:{st};font-weight:{w};font-display:swap;"
                           f"src:url(data:font/woff2;base64,{base64.b64encode(f.read_bytes()).decode()}) format('woff2');unicode-range:{rng}}}\n")
+    for w, st in ((400, 'normal'), (700, 'normal'), (400, 'italic'), (700, 'italic')):  # 3.0: the reading serif when the computer has none of the document fonts
+        for sub, rng in ranges.items():
+            f = ASSETS / 'fonts' / f'charis-sil-{sub}-{w}-{st}.woff2'
+            if f.exists():
+                faces += (f"@font-face{{font-family:'Charis SIL';font-style:{st};font-weight:{w};font-display:swap;"
+                          f"src:url(data:font/woff2;base64,{base64.b64encode(f.read_bytes()).decode()}) format('woff2');unicode-range:{rng}}}\n")
     svg = lambda p: 'url("data:image/svg+xml,' + urllib.parse.quote(read(p), safe=" =:/,.'-") + '")'
     contour = ':root{--contour-light:' + svg(ASSETS / 'contour-light.svg') + ';--contour-dark:' + svg(ASSETS / 'contour-dark.svg') + '}'
-    return '/*! Atkinson Hyperlegible Next | SIL Open Font License 1.1 | Braille Institute of America */\n/*! Alegreya | SIL Open Font License 1.1 | Juan Pablo del Peral, Huerta Tipográfica */\n' + faces + contour
+    return '/*! Atkinson Hyperlegible Next | SIL Open Font License 1.1 | Braille Institute of America */\n/*! Alegreya | SIL Open Font License 1.1 | Juan Pablo del Peral, Huerta Tipográfica */\n/*! Charis SIL | SIL Open Font License 1.1 | SIL International */\n' + faces + contour
 
 
-def build():
+def sqlite_classic():
+    """SQLite's WebAssembly build ships as an ES module that fetches its .wasm file. Anabasis is one offline file, so the
+    module becomes an ordinary script (the page hands it the WebAssembly bytes directly, from the sqlite-wasm block)
+    that sets sqlite3InitModule (on the page, or in a worker) and nothing else."""
+    t = read(ROOT / 'vendor/sqlite/sqlite3.mjs')
+    end = 'export { sqlite3InitModule as default, sqlite3Worker1Promiser$1 as sqlite3Worker1Promiser };'
+    if t.count(end) != 1 or 'import ' in t.split('\n', 1)[0]: sys.exit('the SQLite module has changed shape; update sqlite_classic() in build.py')
+    t = t.replace(end, 'globalThis.sqlite3InitModule = sqlite3InitModule;').replace('import.meta.url', '"https://anabasis.invalid/"')  # a base for URLs it never fetches
+    return '/*! SQLite 3.54.1 WebAssembly | SQLite: public domain; Emscripten: MIT/NCSA; package: Apache-2.0 */(function(){' + t + '\n})();'
+
+
+def build(version=None):
     shell, doc_css, app = read(SRC / 'shell.html'), read(SRC / 'doc.css'), read(SRC / 'app.js')
+    if version:  # a test build of a later version (the tests use one; so can a tester build)
+        if not re.fullmatch(r'\d+\.\d+\.\d+(-[a-z]+\.\d+)?', version): sys.exit('--version takes a version like 3.1.0 or 3.1.0-alpha.1')
+        app = re.sub(r"const APP_VERSION = '[^']+'", f"const APP_VERSION = '{version}'", app, count=1)
     lazy = ''.join(f'<script type="text/plain" id="csl-{s}">{read(CSL / (s + ".csl"))}</script>\n' for s in STYLES)
     lazy += '<script type="text/plain" id="lib-pdfjs">/*! PDF.js 6.5.438 | Apache-2.0 | (c) Mozilla Foundation | github.com/mozilla/pdf.js */' + read(VJ / 'pdf.min.mjs') + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-pdfworker">/*! PDF.js 6.5.438 worker | Apache-2.0 */' +
              read(VJ / 'pdf.worker.min.mjs').replace('export{WorkerMessageHandler};', '').replace('import.meta.url', 'self.location.href') + '</script>\n')
+    lazy += ''.join(f'<script type="text/plain" id="{i}">' + safe(read(VJ / f)) + '</script>\n' for i, f in LAZY_WORD)
     lazy += '<script type="text/plain" id="lib-chart">/*! Chart.js 4.6.1 | MIT | chartjs.org */' + safe(read(VJ / 'chart.umd.min.js')) + '</script>\n'
     lazy += ('<script type="text/plain" id="lib-geo">/*! d3-array 3.2.5, d3-geo 3.1.2 | ISC | Mike Bostock */' + safe(read(VJ / 'd3-array.min.js')) + '\n' +
              safe(read(VJ / 'd3-geo.min.js')) + '\n/*! topojson-client 3.1.0 | ISC | Mike Bostock */' + safe(read(VJ / 'topojson-client.min.js')) + '</script>\n')
@@ -99,6 +123,12 @@ def build():
     lazy += '<script type="text/plain" id="lib-react-dom">/*! ReactDOM 18.3.1 | MIT | (c) Meta Platforms, Inc. */' + nocmt(read(EX / 'react-dom.production.min.js')) + '</script>\n'
     lazy += '<script type="text/plain" id="lib-excal-vendor">/*! Excalidraw 0.17.6 (vendor chunk) | MIT | excalidraw.com */' + nocmt(read(EX / 'excalidraw-vendor.js')) + '</script>\n'
     lazy += '<script type="text/plain" id="lib-excal">/*! Excalidraw 0.17.6 | MIT | excalidraw.com; fonts Virgil, Cascadia Code, Assistant | SIL OFL 1.1 */' + nocmt(exc) + '</script>\n'
+    # 3.0 alpha: the project package (a zip holding a SQLite database). Both load only when a package is opened or saved.
+    lazy += '<script type="text/plain" id="lib-argon2">/*! hash-wasm 4.12.0 (Argon2 only) | MIT | (c) Dani Biró | github.com/Daninet/hash-wasm */' + nocmt(read(VJ / 'hashwasm-argon2.umd.min.js')) + '</script>\n'  # locking (3.0)
+    lazy += '<script type="text/plain" id="lib-fflate">/*! fflate 0.8.3 | MIT | github.com/101arrowz/fflate */' + nocmt(read(VJ / 'fflate.umd.js')) + '</script>\n'
+    lazy += '<script type="text/plain" id="lib-yjs">' + nocmt(read(VJ / 'yjs.iife.js')) + '</script>\n'  # merging copies (3.0 alpha)
+    lazy += '<script type="text/plain" id="lib-sqlite">' + nocmt(sqlite_classic()) + '</script>\n'
+    lazy += '<script type="application/octet-stream" id="sqlite-wasm">' + base64.b64encode((ROOT / 'vendor/sqlite/sqlite3.wasm').read_bytes()).decode() + '</script>\n'
     lazy += '<script type="text/plain" id="lib-paged">/*! Paged.js 0.4.3 | MIT | pagedjs.org */' + read(VJ / 'paged.min.js') + '</script>\n'
     lazy += f'<script type="text/plain" id="csl-locale">{read(CSL / "locales-en-US.xml")}</script>\n'
     for f in sorted(CSL.glob('locales-*.xml')):  # 2.7: citation terms for documents written in other languages
@@ -146,13 +176,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--check', action='store_true', help='verify vendored files against vendor/manifest.json')
     ap.add_argument('--out', default=str(DIST / 'anabasis.html'))
+    ap.add_argument('--version', help='build as this version instead of the one in src/app.js (for test builds)')
     a = ap.parse_args()
     if a.check: check_manifest()
-    out = pin_scripts(build())
+    out = pin_scripts(build(a.version))
     size = len(out.encode('utf-8'))
-    if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB budget')
-    version = re.search(r"const APP_VERSION = '([^']+)'", read(SRC / 'app.js')).group(1)
-    p = pathlib.Path(a.out); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(out, encoding='utf-8')
+    if size > BUDGET: sys.exit(f'dist is {size / 1048576:.2f} MB, over the {BUDGET / 1048576:.0f} MB hard cap')
+    if size > AIM: print(f'warning: {size / 1048576:.2f} MB is over the {AIM / 1048576:.0f} MB aim')
+    version = a.version or re.search(r"const APP_VERSION = '([^']+)'", read(SRC / 'app.js')).group(1)
+    p = pathlib.Path(a.out); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(out, encoding='utf-8', newline='')  # exactly these bytes: the script fingerprints in the page depend on them
     print(f'Anabasis {version}: {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p} ({size / 1048576:.2f} MB of {BUDGET / 1048576:.0f} MB)')
     print('sha256', hashlib.sha256(out.encode('utf-8')).hexdigest())
 

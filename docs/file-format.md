@@ -117,19 +117,49 @@ Unknown fields are kept when Anabasis saves, so add-ons and future versions can 
 
 Anything outside this subset is removed when a file is opened (see [privacy](privacy.md#files-from-other-people)).
 
+## The .anabasis package (3.0)
+
+From 3.0, Save writes a `.anabasis` file: a zip that holds the same project as a SQLite database, so a long book saves and opens quickly and two copies can be merged. Projects in `.json` files still open, and save back as `.json` until you choose **Save project as…**. Rename a package to `.zip` to look inside:
+
+| File | What it holds |
+|---|---|
+| `manifest.json` | `app`, `package` (the package version, below), `format`, `appVersion`, `saved`, `locked`, `title`, and `files`: for each file Anabasis reads back, its size and SHA-256. A file whose checksum doesn't match isn't used. |
+| `project.sqlite` | The project. Tables: `meta` (top-level values, JSON), `docs` (`id`, `ord`, `title`, `html`, and `rest`: the document's other fields as JSON), `items` (every other list, one row per entry: `coll`, `ord`, `id`, `data` as JSON), `assets` (pictures: `id`, `mime`, `bytes`, `rest`), `crdt` (each document's merge record, a Yjs update) and `search` (an FTS5 index of documents, notes and sources). |
+| `pictures/<id>.<ext>` | Package 2: each picture as a file of its own, stored without compression (pictures are compressed already). Its `assets` row has no `bytes`, and `rest.file` names the file. |
+| `readable/NNN Title.md` | Every document as Markdown, with its citations formatted and pictures named, so the writing can be read without Anabasis. Not read back. |
+| `project.sealed.json` | A locked project, in place of `project.sqlite`, the pictures and the readable copies (see below). |
+
+Package versions: **1** (3.0 test builds alpha.1 and alpha.2) keeps pictures as blobs in the `assets` table; **2** (3.0) keeps an unlocked project's pictures as files of their own, which keeps memory down when a project has hundreds of megabytes of pictures. Anabasis 3.0 opens both. A package with a higher version than the copy of Anabasis opening it is refused with a message to update.
+
+Opening a package treats every part as untrusted: only the names above are read, sizes are capped before anything is unpacked, checksums must match, and the database may hold only the tables Anabasis makes. `tests/projfile.py` reads a package with nothing but Python's `zipfile` and `sqlite3`.
+
 ## Locked files
 
-A locked project is saved as an envelope around the encrypted JSON:
+A locked project is saved as an envelope around the encrypted JSON (since 3.0):
 
 ```json
 {
-  "app": "Anabasis", "encrypted": 1, "v": 1,
-  "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iter": 600000, "salt": "<base64>" },
+  "app": "Anabasis", "encrypted": 1, "v": 2,
+  "keys": [
+    { "type": "password", "kdf": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": "<base64, 16 bytes>", "iv": "<base64, 12 bytes>", "key": "<base64, 48 bytes>" },
+    { "type": "recovery", "kdf": "hkdf-sha256", "salt": "<base64, 16 bytes>", "made": "<ISO date>", "iv": "…", "key": "…" },
+    { "type": "passkey", "id": "<credential id, base64url>", "prf": "<base64, 32-byte PRF input>", "rp": "anabasis.zerohistory.net", "label": "…", "made": "…", "iv": "…", "key": "…" }
+  ],
   "cipher": "AES-GCM", "iv": "<base64, 12 bytes>", "data": "<base64 ciphertext>"
 }
 ```
 
-The key is a 256-bit AES-GCM key derived from the password with the given salt and iterations. `data` decrypts to the ordinary project JSON above. Before writing a locked file, Anabasis decrypts what it is about to write and compares it with the original. If they differ, nothing is written.
+`data` is encrypted with the project key, 32 random bytes used as an AES-256-GCM key, and decrypts to the ordinary project JSON above. Each entry in `keys` holds that project key encrypted (`key`, with `iv`) with AES-256-GCM, additional data `Anabasis project key v2`, under a key made from:
+
+- **password:** Argon2id of the password (Unicode NFC) with `salt`, memory `m` KiB, `t` passes, `p` lanes, 32 bytes out. Anabasis tries a wrap only if 8,192 ≤ `m` ≤ 1,048,576, 1 ≤ `t` ≤ 10 and 1 ≤ `p` ≤ 4.
+- **recovery:** HKDF-SHA-256 of the recovery key’s 20 bytes, with `salt` and info `Anabasis recovery key`. The recovery key is written as 32 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (5 bits each), in groups of four.
+- **passkey:** HKDF-SHA-256 of the WebAuthn PRF output for credential `id` with input `prf` (empty salt, info `Anabasis passkey`). Offered only at the host `rp`.
+
+`keysAt` is when the entries last changed (a new password, recovery key or passkey). When two copies of a locked project merge, the one changed more recently keeps its entries.
+
+In a `.anabasis` package, a locked project is `project.sealed.json`: the same envelope with `"content": "sqlite"`, where `data` decrypts to the project database an unlocked package holds as `project.sqlite`, merge record included. Packages from 3.0 alphas before this held the project JSON instead, with no `content`; they still open.
+
+At most 12 entries are read. A file locked by 2.x has `"v": 1` and `"kdf": { "name": "PBKDF2", "hash": "SHA-256", "iter": 600000, "salt": "<base64>" }` in place of `keys`: the key is derived from the password directly. Anabasis 3.0 opens these and writes the new form when the project is next saved. Before writing a locked file, Anabasis decrypts what it is about to write and compares it with the original. If they differ, nothing is written.
 
 ## Changing the format
 

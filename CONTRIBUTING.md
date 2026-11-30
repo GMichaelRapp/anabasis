@@ -26,9 +26,9 @@ assets/              fonts, background and icon
 build.py             inlines everything into dist/anabasis.html
 tests/               Playwright suites (see tests/run_tests.py for what each covers)
 tools/site/          builds the installable hosted copy (manifest, service worker, icons) and the product page
-                     at zerohistory.net/anabasis (web/)
+                     at anabasis.zerohistory.net (web/)
 tools/guide/         regenerates the quick-start, README and wiki screenshots
-web/                 the product page (zerohistory.net/anabasis)
+web/                 the product page (anabasis.zerohistory.net)
 docs/wiki/           the wiki, published to GitHub by the wiki.yml workflow
 ```
 

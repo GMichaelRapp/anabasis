@@ -5,7 +5,7 @@ This page covers opening Anabasis for the first time, starting a project, and fi
 Anabasis is one HTML file. You can use it in either of two ways, and they behave the same:
 
 - **Download it.** Get `anabasis.html` from the [latest release](https://github.com/gmichaelrapp/anabasis/releases/latest) and open it in your browser. It runs from your disk, with no internet connection needed. Each release lists a SHA-256 checksum if you want to confirm the file is the one that was published.
-- **Use the hosted copy** at [zerohistory.net/anabasis/app/](https://zerohistory.net/anabasis/app/). It’s the same file served from a web address. Your work still stays in your browser; nothing you write is sent to the site. The hosted copy updates itself when a new version comes out, and it’s the one to use for the web clipper and for adding Anabasis to a phone’s home screen.
+- **Use the hosted copy** at [anabasis.zerohistory.net/app/](https://anabasis.zerohistory.net/app/). It’s the same file served from a web address. Your work still stays in your browser; nothing you write is sent to the site. The hosted copy updates itself when a new version comes out, and it’s the one to use for the web clipper and for adding Anabasis to a phone’s home screen.
 
 A browser keeps a separate working copy for each address it opens Anabasis from. A downloaded file, the hosted copy and a home-screen app each have their own. To move work between them, save your project file in one and open it in the other.
 
@@ -17,7 +17,7 @@ Current desktop **Chrome**, **Edge**, **Brave** or another Chromium browser work
 
 ### Installing it as an app
 
-The hosted copy, [zerohistory.net/anabasis/app](https://zerohistory.net/anabasis/app/), installs like an app, the way many web tools do. It then opens in its own window with an icon in your Dock, Start menu or app list, and works offline.
+The hosted copy, [anabasis.zerohistory.net/app](https://anabasis.zerohistory.net/app/), installs like an app, the way many web tools do. It then opens in its own window with an icon in your Dock, Start menu or app list, and works offline.
 
 - **Chrome or Edge**: choose the install icon at the right of the address bar, or **Settings → This browser → Install Anabasis** inside Anabasis.
 - **Safari on a Mac**: **File → Add to Dock**.
@@ -27,7 +27,14 @@ The downloaded file can’t be installed: browsers install apps only from a webs
 
 ### On a phone or tablet
 
-Open the hosted copy in Safari, tap **Share**, then **Add to Home Screen**. It then opens full screen, like an app, and works offline once it has loaded. Android browsers offer **Install app** in their menu. On a small screen the sidebar becomes a drawer behind **☰**, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs fill the screen. Everything is still there, but a computer is more comfortable for a long session.
+Open the hosted copy in Safari, tap **Share**, then **Add to Home Screen**. It then opens full screen, like an app, and works offline once it has loaded. Android browsers offer **Install app** in their menu. On a small screen the sidebar becomes a drawer behind **☰**, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs fill the screen. With a finger:
+
+- On the notes board, **hold a card** for a moment to pick it up and move it. A quick swipe scrolls instead.
+- In the plan’s outline, the item you’ve chosen has buttons for what Tab and Alt+arrows do on a keyboard: **⇤** out a level, **⇥** in a level, **↑** and **↓** to move it. **ⓘ** opens its details, which on a phone or an upright tablet don’t open by themselves, so they don’t cover the outline.
+- Buttons that appear when a mouse hovers, such as a board column’s actions and drag handles, are always shown.
+- Messages and the workspace bar sit above the on-screen keyboard, and typewriter scrolling keeps your line in the part of the page you can see.
+
+Everything is still there, but a computer is more comfortable for a long session.
 
 ## The first visit
 
@@ -130,7 +137,7 @@ Press **Ctrl+\\** (or **Beside the writing** in the document bar) to put notes, 
 
 ## Before you go further
 
-- **Save early.** The browser keeps a working copy as you type, but the real copy is the `.json` file you save. Choose **Save** once now and pick a folder that’s backed up. See [Projects, saving and privacy](Projects-and-Saving).
+- **Save early.** The browser keeps a working copy as you type, but the real copy is the `.anabasis` file you save. Choose **Save** once now and pick a folder that’s backed up. See [Projects, saving and privacy](Projects-and-Saving).
 - **Set your name** in Settings. It signs your suggestions, margin notes and fact checks.
 - **Pick the kind of writing** if you started blank. The tips card on an empty document and several checks change with it.
 

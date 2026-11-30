@@ -10,13 +10,13 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Anabasis: a writing desk for nonfiction">
 <meta property="og:description" content="Drafts, notes, sources and citations in one offline file. No account, no server, no tracking.">
-<meta property="og:image" content="https://zerohistory.net/anabasis/img/share.png">
+<meta property="og:image" content="https://anabasis.zerohistory.net/img/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Anabasis: a writing desk for nonfiction. Free and open source.">
-<meta property="og:url" content="https://zerohistory.net/anabasis/">
+<meta property="og:url" content="https://anabasis.zerohistory.net/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://zerohistory.net/anabasis/img/share.png">
+<meta name="twitter:image" content="https://anabasis.zerohistory.net/img/share.png">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
 <link rel="preload" href="fonts/alegreya-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -96,6 +96,10 @@ p{margin:0}
 .hero .lede{font-size:clamp(18px,2vw,21px);line-height:1.55;max-width:38em;margin-top:22px;color:var(--ink)}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
 .fine{margin-top:14px;font-size:14.5px;color:var(--muted)}
+.older{margin-top:22px;max-width:38em;padding:14px 18px;border:1px solid var(--line);border-left:4px solid var(--sun);border-radius:6px;background:var(--panel);font-size:15.5px}
+.older p{margin:0 0 8px}.older p:last-child{margin-bottom:0}
+.older-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}.older-acts .btn{min-height:40px;padding:8px 16px;font-size:15px}
+.older code{font-size:.92em}
 .sheet{margin:56px 0 0;background:var(--page);padding:10px;border:1px solid var(--neat);box-shadow:var(--page-shadow);outline:1px solid var(--neat);outline-offset:4px}
 .sheet img{width:100%}
 figcaption{font:italic 500 16px/1.4 var(--display);color:var(--muted);margin-top:16px}
@@ -189,6 +193,8 @@ section{padding:96px 0 0}
 .n26 figcaption{font-size:16px;margin-top:12px}
 .n26 figcaption b{font-style:normal;font-weight:700;color:var(--ink)}
 .also26{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
+.also30{margin:28px 0 0}.also30 code{font-size:.92em}
+.also30 + .since + .head{margin-top:64px}
 .also26 li{padding:22px 24px 24px 0;border-bottom:1px solid var(--line)}
 .also26 li:nth-child(3n+2),.also26 li:nth-child(3n+3){padding-left:24px;border-left:1px solid var(--line)}
 .also26 h3{font-size:21px}
@@ -278,7 +284,7 @@ section{padding:96px 0 0}
       Anabasis
     </a>
     <nav aria-label="On this page">
-      <a href="#new">New in 2.12</a>
+      <a href="#new">New in 3.0</a>
       <a class="wide" href="#showcase">Showcase</a>
       <a href="#route">What it does</a>
       <a class="wide" href="#yours">Your work</a>
@@ -298,13 +304,18 @@ section{padding:96px 0 0}
       <h1>A writing desk for nonfiction.</h1>
       <p class="lede">Drafts, notes, sources and citations in one project, kept in one file that runs offline in your browser. Anabasis formats your citations as you write and checks the draft the way a careful editor would.</p>
       <div class="cta">
-        <a class="btn primary" href="app/">Open in your browser</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
         <a class="btn" href="anabasis.html" download="anabasis.html">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
           Download <small>{{SIZE}}</small>
         </a>
       </div>
       <p class="fine">Version {{VERSION}}. Free and open source. No account, no server, no tracking. Works in Chrome, Edge, Firefox and Safari, on a computer, tablet or phone.</p>
+      <div class="older" role="note">
+        <p><b>Need Anabasis 2.12?</b> It stays at its old address, unchanged.</p>
+        <p class="older-acts"><a class="btn" href="https://zerohistory.net/anabasis/app/">Open Anabasis 2.12</a> <a href="https://github.com/gmichaelrapp/anabasis/releases/tag/v2.12.0">Download 2.12</a></p>
+        <p><b>The two don’t share files.</b> 3.0 saves projects as <code>.anabasis</code> files, which 2.12 can’t open. 3.0 opens 2.12’s <code>.json</code> files, so you can move a project up but not back. Each version also keeps its own projects in your browser: to move one, choose <b>Save</b> in 2.12, then <b>Open</b> the file here.</p>
+      </div>
 
       <figure>
         <div class="sheet">
@@ -317,16 +328,32 @@ section{padding:96px 0 0}
         <figcaption>The editor. Citations format as you type, and the notes and bibliography rebuild as you write.</figcaption>
       </figure>
 
-      <p class="new"><b>New in 2.12</b> <span>Themes, workspaces, tasks for each chapter and section, Excalidraw sketches, handwritten notecards, and a Socrates and an Oracle that listen better. <a href="#new">See what’s new</a></span></p>
+      <p class="new"><b>New in 3.0</b> <span>One file for each project, copies that merge by themselves, sync folders, a stronger lock, automatic backups, the manuscript map, and long books that open in seconds. <a href="#new">See what’s new</a></span></p>
     </div>
   </div>
 
   <section id="new" aria-labelledby="new-h">
     <div class="wrap">
       <div class="head">
-        <p class="kicker">New in version 2.12</p>
-        <h2 id="new-h">A desk arranged the way you work</h2>
-        <p>The first week of public use brought a list. Anabasis 2.12 answers it: themes, including your own colors; any part full screen with another beside it; task lists for a chapter or a single section; drafting colors; sketches drawn with Excalidraw; and the index cards you wrote by hand, brought in as notes.</p>
+        <p class="kicker">New in version 3.0</p>
+        <h2 id="new-h">One project, every device</h2>
+        <p>Anabasis 3.0 keeps each project in one <code>.anabasis</code> file that two devices, or two writers, can work on and bring back together, down to the word. It locks more strongly, backs itself up, and stays quick in a book of a million words.</p>
+      </div>
+      <ul class="also26 also30">
+        <li><h3>The .anabasis file</h3><p>The whole project in one file: a database inside a zip, with every picture and a plain Markdown copy of every chapter, readable without Anabasis. 2.x <code>.json</code> projects open as before.</p></li>
+        <li><h3>Copies that merge</h3><p>Edit on the laptop and the desktop, or send a copy to a co-author, then <b>Merge another copy</b>. Both sets of edits are kept; a sentence you both rewrote is kept twice, outlined, for you to choose.</p></li>
+        <li><h3>Sync folders</h3><p>Keep the file in Drive, iCloud or OneDrive with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself.</p></li>
+        <li><h3>A stronger lock</h3><p>A key of the project’s own, opened by your password, a recovery key you print, or a passkey: Touch ID, Face ID, Windows Hello. Locked copies merge too.</p></li>
+        <li><h3>Backups by themselves</h3><p>A copy of the whole project every half hour of work, kept in this browser, and a dated copy to a folder you choose each time you save.</p></li>
+        <li><h3>The manuscript map</h3><p>Every chapter as a column of section cards. Drag a section to another chapter, or a chapter to another place in the book.</p></li>
+        <li><h3>Long books, quickly</h3><p>A million words, 5,000 sources and 10,000 notes open in about two seconds, and typing never stalls. Tested in Chrome, Firefox and Safari’s engine.</p></li>
+        <li><h3>Updates you control</h3><p>Stay on the version you have until you choose; earlier versions are kept; and <a href="check/">Check your copy</a> tells you whether a file is exactly as released.</p></li>
+        <li><h3>Scripts, research and more</h3><p>Screenplay tools, a rundown for video, the research station, Known and unknown, Explain it plainly, an annotated bibliography, slope charts, timeline eras, and a Socrates and an Oracle that follow the thread.</p></li>
+      </ul>
+      <p class="since">The full list is in <a href="https://github.com/gmichaelrapp/anabasis/blob/main/CHANGELOG.md">the changelog</a>. Below, what 2.12 added.</p>
+      <div class="head">
+        <h2>From 2.12: a desk arranged the way you work</h2>
+        <p>Themes, including your own colors; any part full screen with another beside it; task lists for a chapter or a single section; drafting colors; sketches drawn with Excalidraw; and the index cards you wrote by hand, brought in as notes.</p>
       </div>
       <div class="n26">
         <figure class="lead">
@@ -364,11 +391,11 @@ section{padding:96px 0 0}
         <li><h3>Readable in every theme</h3><p>Every theme is checked for contrast, including highlights and colored text, by the test suite on every build.</p></li>
         <li><h3>Sealed sketches</h3><p>Excalidraw runs in a sandbox with no origin of its own, and every drawing is cleaned before it opens.</p></li>
         <li><h3>Tested at scale</h3><p>A 300,000-word project with 1,500 sources, 780 task lists and 25 large drawings opens in seconds and types without stalls.</p></li>
-        <li><h3>Still one file</h3><p>About 27 MB, under a 50 MB ceiling. Offline, no account, no server, no tracking.</p></li>
+        <li><h3>Still one file</h3><p>About 30 MB, under a 100 MB ceiling. Offline, no account, no server, no tracking.</p></li>
       </ul>
       <p class="since">The 2.7 to 2.11 features are in the showcase below. <a href="https://github.com/gmichaelrapp/anabasis/blob/main/CHANGELOG.md">The full changelog</a></p>
       <div class="n26-links">
-        <a class="btn primary" href="app/">Try 2.12 in your browser</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
         <a class="btn" href="https://github.com/gmichaelrapp/anabasis/wiki/Your-Desk">Themes, workspaces, tasks and sketches</a>
         <a class="btn" href="story/">How Anabasis was built</a>
       </div>
@@ -667,7 +694,7 @@ section{padding:96px 0 0}
         <footer>Xenophon, <cite>Anabasis</cite> IV.7, translated by H. G. Dakyns</footer>
       </blockquote>
       <div class="cta">
-        <a class="btn primary" href="app/">Open in your browser</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
         <a class="btn" href="anabasis.html" download="anabasis.html">Download <small>{{SIZE}}</small></a>
       </div>
     </div>
@@ -697,6 +724,8 @@ section{padding:96px 0 0}
         <li><a href="https://github.com/gmichaelrapp/anabasis">Source code</a></li>
         <li><a href="https://github.com/gmichaelrapp/anabasis/issues">Report a problem or suggest a feature</a></li>
         <li><a href="https://github.com/gmichaelrapp/anabasis/blob/main/SECURITY.md">Security</a></li>
+        <li><a href="releases/">Every release and its fingerprint</a></li>
+        <li><a href="check/">Check your copy</a></li>
         <li><a href="https://github.com/gmichaelrapp/anabasis/blob/main/LICENSE">License (AGPL-3.0)</a></li>
       </ul>
     </div>

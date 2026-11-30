@@ -31,7 +31,7 @@ async def main():
     await drag('.bd-col[data-key=""] .card >> nth=0', '.bd-col:has-text("Chapter 3") .bd-cards')  # should go to top
     c3 = await pg.eval_on_selector_all('.bd-col:has-text("Chapter 3") .card .card-title','e=>e.map(x=>x.textContent)'); print('chapter 3 order:', c3)
     print('piles in data:', await pg.evaluate("P.notes.filter(n=>n.pile).length"))
-    await pg.screenshot(path='b1.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'b1.png'))
     # reorder within column: move last card to top
     await drag('.bd-col:has-text("Chapter 3") .card >> nth=2', '.bd-col:has-text("Chapter 3") .card >> nth=0', -15)
     print('after reorder:', await pg.eval_on_selector_all('.bd-col:has-text("Chapter 3") .card .card-title','e=>e.map(x=>x.textContent)'))
@@ -44,7 +44,7 @@ async def main():
     n0 = await pg.evaluate("P.notes.length")
     await pg.click('#bdSel [data-b=merge]'); await pg.wait_for_timeout(200); await pg.click('#askOk'); await pg.wait_for_timeout(300)
     print('merged: notes', n0, '->', await pg.evaluate("P.notes.length"))
-    await pg.screenshot(path='b2.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'b2.png'))
     # group by tag, drag between tags
     await pg.select_option('#bdGroup','tag'); await pg.wait_for_timeout(300)
     print('tag cols:', await pg.eval_on_selector_all('.bd-col .bd-col-h b','e=>e.map(x=>x.textContent)'))
@@ -56,7 +56,7 @@ async def main():
     card = pg.locator(f'.canvas-in .card[data-id="{await pg.evaluate("P.notes[0].id")}"]')
     bb = await card.bounding_box(); await pg.mouse.move(bb['x']+50,bb['y']+10); await pg.mouse.down(); await pg.mouse.move(bb['x']+300,bb['y']+250, steps=10); await pg.mouse.up(); await pg.wait_for_timeout(200)
     print('canvas moved:', before, '->', await pg.evaluate("[P.notes[0].x,P.notes[0].y]"))
-    await pg.screenshot(path='b3.png')
+    await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'b3.png'))
     # links & backlinks + split
     await pg.select_option('#bdGroup','pile'); await pg.wait_for_timeout(200)
     await pg.evaluate("openNote(P.notes.find(n=>n.title==='Plans outrun politics').id)"); await pg.wait_for_timeout(200)
@@ -82,7 +82,7 @@ async def main():
     # save/load roundtrip keeps piles/colors
     j = await pg.evaluate("projectJSON()"); d=json.loads(j); print('saved piles:', [x['name'] for x in d['piles']], '| colored notes:', sum(1 for n in d['notes'] if n.get('color')))
     await pg.set_viewport_size({'width':390,'height':844})
-    await pg.evaluate("openBoard()"); await pg.wait_for_timeout(300); await pg.screenshot(path='b4.png')
+    await pg.evaluate("openBoard()"); await pg.wait_for_timeout(300); await pg.screenshot(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'out', 'b4.png'))
     print('ERRS', errs)
     await b.close()
 asyncio.run(main())

@@ -11,9 +11,15 @@ permissions:
 
 jobs:
   test:
-    name: Build and test (Chromium)
+    # The suites run in four groups of about equal length, side by side (tests/run_tests.py --shard), so a pull
+    # request's checks take minutes rather than the half hour they'd take one after another.
+    name: Build and test (Chromium, ${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ['1/4', '2/4', '3/4', '4/4', 'without newer browser APIs']
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -28,18 +34,31 @@ jobs:
       - name: Build
         run: python build.py --check
       - name: Test suites
-        run: python tests/run_tests.py
+        if: matrix.group != 'without newer browser APIs'
+        run: python tests/run_tests.py --shard "${{ matrix.group }}"
       - name: Test suites without newer browser APIs
+        if: matrix.group == 'without newer browser APIs'
         run: python tests/run_tests.py --degraded
+      - name: Name this group's logs
+        if: always()
+        id: tag
+        run: echo "tag=$(echo '${{ matrix.group }}' | tr -c 'a-z0-9' '-')" >> "$GITHUB_OUTPUT"
+      # testers download the built app from the first group (ALPHA.md); every group keeps its logs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always() && matrix.group == '1/4'
+        with:
+          name: anabasis-${{ github.sha }}
+          path: dist/anabasis.html
+          retention-days: 14
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
-          name: anabasis-${{ github.sha }}
+          name: test-logs-${{ steps.tag.outputs.tag }}-${{ github.sha }}
           path: |
-            dist/anabasis.html
             tests/out/*.log
             tests/out/*.png
           retention-days: 14
+          if-no-files-found: ignore
 
   engines:
     name: Smoke test (${{ matrix.browser }})

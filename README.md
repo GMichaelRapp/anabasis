@@ -12,8 +12,8 @@
 
 <p align="center">
   <a href="https://github.com/gmichaelrapp/anabasis/releases/latest"><b>Download</b></a> ·
-  <a href="https://zerohistory.net/anabasis/app/"><b>Try it in your browser</b></a> ·
-  <a href="https://zerohistory.net/anabasis/">Website</a> ·
+  <a href="https://anabasis.zerohistory.net/app/"><b>Try it in your browser</b></a> ·
+  <a href="https://anabasis.zerohistory.net/">Website</a> ·
   <a href="docs/quick-start.md"><b>Quick start</b></a> ·
   <a href="docs/privacy.md">Privacy</a> ·
   <a href="CHANGELOG.md">What’s new</a>
@@ -126,17 +126,17 @@ For more depth on any feature, see the **[wiki](https://github.com/gmichaelrapp/
 
 1. Download `anabasis.html` from the [latest release](https://github.com/gmichaelrapp/anabasis/releases/latest).
 2. Open it in your browser. A short tour and a sample project show you around.
-3. Choose **Save** to keep your project as a `.json` file. Keep that file somewhere backed up, such as a synced folder.
+3. Choose **Save** to keep your project as a `.anabasis` file. Keep that file somewhere backed up, such as a synced folder.
 
-You can also use the [hosted copy](https://zerohistory.net/anabasis/app/). It is the same file and still keeps everything in your browser.
+You can also use the [hosted copy](https://anabasis.zerohistory.net/app/). It is the same file and still keeps everything in your browser.
 
-Anabasis is published by [Zero History](https://zerohistory.net/). The old address, gmichaelrapp.github.io/anabasis, keeps working. A browser keeps a separate working copy for each address, so if you move to the new one, save your project from the old address and open the file at the new one.
+Anabasis is published by [Zero History](https://zerohistory.net/). The older addresses, zerohistory.net/anabasis/app and gmichaelrapp.github.io/anabasis, keep working. A browser keeps a separate working copy for each address, so to move, save your project at the old address and open the file at the new one.
 
 ### On an iPhone or iPad
 
-Open the [hosted copy](https://zerohistory.net/anabasis/app/) in Safari, tap **Share**, then **Add to Home Screen**. Anabasis then opens like an app, full screen, and works offline once it has loaded. Android browsers offer **Install app** in their menu.
+Open the [hosted copy](https://anabasis.zerohistory.net/app/) in Safari, tap **Share**, then **Add to Home Screen**. Anabasis then opens like an app, full screen, and works offline once it has loaded. Android browsers offer **Install app** in their menu.
 
-The installed app keeps its own working copy, separate from Safari’s, so save your project file and open it there to carry work across. Saving on a phone or tablet puts the `.json` file in Files (or Downloads) each time.
+The installed app keeps its own working copy, separate from Safari’s, so save your project file and open it there to carry work across. Saving on a phone or tablet puts the `.anabasis` file in Files (or Downloads) each time.
 
 ### Browsers
 
@@ -144,11 +144,11 @@ Anabasis works best in current desktop **Chrome**, **Edge**, **Brave** or anothe
 
 **Firefox** and **Safari** work too. Saving downloads a fresh copy of the project file each time instead of overwriting it, and some highlights in the checks appear only in the lists, not in the text.
 
-On phones and tablets the layout adapts: the sidebar becomes a drawer, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs open full screen. A computer is still the most comfortable place for a long working session.
+On phones and tablets the layout adapts: the sidebar becomes a drawer, toolbar buttons that don’t fit move into a **⋯** menu, and dialogs open full screen. Board cards are picked up by holding them, the plan’s outline has buttons in place of Tab and Alt+arrows, and nothing hides behind the on-screen keyboard. A computer is still the most comfortable place for a long working session.
 
 ## Your data
 
-Your project lives in two places: the `.json` file you save, and a working copy in your browser so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: to look up a source, check links or retractions, or back up to GitHub. Reading scanned pages, searching your sources and your library all happen on your computer. [More about privacy](docs/privacy.md).
+Your project lives in two places: the `.anabasis` file you save, and a working copy in your browser so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: to look up a source, check links or retractions, or back up to GitHub. Reading scanned pages, searching your sources and your library all happen on your computer. [More about privacy](docs/privacy.md).
 
 The project file is plain JSON, documented in [docs/file-format.md](docs/file-format.md), so your work is never locked in.
 
@@ -171,7 +171,7 @@ Other tools:
 
 ```sh
 python tools/site/build_site.py        # the installable hosted copy (site/), as published to GitHub Pages
-python tools/site/build_web.py         # the product page with the app, as on zerohistory.net/anabasis
+python tools/site/build_web.py         # the product page with the app, as on anabasis.zerohistory.net
 python tools/guide/quickstart.py       # the quick-start screenshots
 python tools/guide/screenshots.py      # the interface screenshots in this README
 python tools/guide/wiki_shots.py       # the screenshots in the wiki

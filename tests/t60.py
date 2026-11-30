@@ -52,7 +52,7 @@ async def main():
         await pg.evaluate("qmLastSnap = 0; qmDirty = true; qmFlush()")
         r = await pg.evaluate("curDoc().ledger.events.filter(e => e.k === 'paste').map(e => [e.d.src, e.d.via])")
         check('pastes are told apart: outside, a quotation inserted, a note pasted, text moved within the project', r == [['outside', 'paste'], ['quote', 'insert'], ['note', 'paste'], ['moved', 'paste']], r)
-        r = await pg.evaluate("(() => { const L = curDoc().ledger; return { last: qmReplay(L).join('\\n') === qmParasOf(curDoc()).join('\\n'), snaps: L.events.filter(e => e.k === 'snap').length }; })()")
+        r = await pg.evaluate("(() => { const L = curDoc().ledger; return { last: qmReplay(L).join('\\n') === qmParasOf(curDoc()).join('\\n'), snaps: L.events.filter(e => e.k === 'snap' || e.k === 'edit').length }; })()")
         check('the snapshots rebuild the document exactly', r['last'] and r['snaps'] >= 4, r)
         check('no keystrokes or clipboard contents beyond what was pasted are kept', await pg.evaluate("!JSON.stringify(curDoc().ledger).match(/\"(key|keys|code|clipboard)\"/)"))
 
@@ -64,10 +64,10 @@ async def main():
         check('nothing is recorded while paused', await pg.evaluate("curDoc().ledger.events[curDoc().ledger.events.length - 1].k === 'pause'"))
         await pg.evaluate("openQM()"); await pg.click('#qmPause'); await pg.wait_for_timeout(200); await pg.keyboard.press('Escape')
         r = await pg.evaluate("curDoc().ledger.events.slice(-2).map(e => e.k + (e.d.out ? ':out' : ''))")
-        check('resuming records what changed meanwhile, marked as such', r == ['resume', 'snap:out'], r)
+        check('resuming records what changed meanwhile, marked as such', r[0] == 'resume' and r[1] in ('snap:out', 'edit:out'), r)
         await pg.evaluate("() => { const d = curDoc(); const other = P.docs.find(x => x.id !== d.id) || (() => { const n = newDoc('Other'); P.docs.push(n); return n; })(); openDoc(other.id); d.html += '<p>Edited in another browser.</p>'; openDoc(d.id); }")
         await pg.wait_for_timeout(300)
-        check('a change made elsewhere is caught when the document opens', await pg.evaluate("(() => { const e = curDoc().ledger.events; const l = e[e.length - 1]; return l.k === 'snap' && l.d.out === 1 && l.d.s.join(' ').includes('another browser'); })()"))
+        check('a change made elsewhere is caught when the document opens', await pg.evaluate("(() => { const e = curDoc().ledger.events; const l = e[e.length - 1]; return (l.k === 'snap' || l.k === 'edit') && l.d.out === 1 && [].concat(l.d.s).join(' ').includes('another browser'); })()"))
 
         # ---- the chain
         check('intact and bound to this document', await pg.evaluate("(() => { const v = qmVerify(curDoc()); return v.ok && v.bound; })()"))
@@ -153,7 +153,7 @@ async def main():
         check('a ledger too large to read is set aside, and the project opens', not r['ledger'] and r['docs'] >= 1 and 'set aside' in r['toast'], r)
 
         # ---- locked projects
-        await pg.evaluate("""async () => { const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey('correct horse battery', salt), salt, iter: ITER };
+        await pg.evaluate("""async () => { LOCK = await newLock('correct horse battery');
           openQM(); $('#qmStart').click(); }"""); await pg.wait_for_timeout(300)
         await pg.evaluate("openQM()"); await pg.click('#qmReport'); await pg.wait_for_timeout(300)
         check('a report from a locked project asks first', await pg.evaluate("$('#askDlg').open && $('#askTitle').textContent") == 'The report isn’t locked')

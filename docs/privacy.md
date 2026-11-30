@@ -4,7 +4,7 @@ Anabasis has no account, no server, no analytics and no advertising. Nobody, inc
 
 ## Where your work is kept
 
-- **Your project file.** Save writes the whole project (documents, notes, sources, images and settings) to one `.json` file wherever you choose. This is the real copy. Back it up the way you back up anything else.
+- **Your project file.** Save writes the whole project (documents, notes, sources, images and settings) to one `.anabasis` file wherever you choose (Anabasis 2.x saved a `.json`, which still opens). This is the real copy. Back it up the way you back up anything else.
 - **Your browser.** As you type, Anabasis keeps a working copy in your browser’s own storage (IndexedDB, with localStorage as a fallback), so a closed tab or a crash doesn’t lose anything. It stays on your computer. Clearing your browser’s site data removes it. **Start fresh** in the app erases it too.
 - **Checkpoints** of the whole project are kept in the same browser storage. Download a checkpoint to keep it anywhere else.
 - **PDFs, ePubs and archive photos** you open are kept in the same browser storage, not in the project file. Photos are resized to 2,400 pixels. The project file keeps their transcriptions, the notes made from them, and a SHA-256 fingerprint of each original file.
@@ -45,6 +45,7 @@ Only when you ask it to, and only to these addresses:
 | Check for retractions (Sources tab → Tools) | api.crossref.org | the DOIs of your sources, one at a time |
 | Back up to GitHub, or open a backup | api.github.com | your project file and your access token, sent to a repository you choose |
 | Check for a newer version (Help, or the weekly check you can switch on in Settings) | api.github.com | nothing but the request for the latest release number |
+| Check a copy (Help → About this copy) | api.github.com | nothing but the request for the list of releases; the file you check is fingerprinted on your computer and never sent |
 
 **Work offline** (Settings) turns off every one of these at once: Anabasis then never goes online.
 
@@ -58,13 +59,19 @@ An exported dashboard page is self-contained, except for video tiles: when someo
 
 **Send feedback** (Help) opens a GitHub issue in your browser, or copies the report for you to paste elsewhere. It holds what you type plus the Anabasis version, browser, device type, window size and theme. Nothing from your project goes in it, and nothing is sent until you submit it yourself.
 
+**Usage counts.** Anabasis counts which of its own tools you open: its dialogs, its commands, its export kinds, and how many days you've had it open. The counts stay in this browser and never leave it on their own. **Share a usage summary** (Help, or the command palette) shows every line of them, plus the version and browser and the size of the open project (how many documents, notes and sources, words to the nearest thousand, the kind of project and citation style). You can then open it as a GitHub issue or copy it, or do neither. Only names Anabasis itself defines are counted, so nothing you wrote, no title and no name can end up in a count. You can clear the counts there, or turn counting off.
+
 ## GitHub backup
 
-If you turn on GitHub backup, you give Anabasis a personal access token. It is kept in memory for the session. If you tick **Remember** while a locked project is open, it is stored in this browser encrypted with that project’s password; otherwise it is stored in this browser’s localStorage unencrypted, where anyone who can use your browser profile could read it. Either way, make a fine-grained token limited to the one private repository, with **Contents: Read and write** only and an expiration date, so a leaked token can reach only those backups and only for a while. Anabasis won’t back up to a public repository without asking, and never does so automatically. A locked project is backed up locked.
+If you turn on GitHub backup, you give Anabasis a personal access token. It is kept in memory for the session. If you tick **Remember** while a locked project is open, it is stored in this browser encrypted with that project’s key; otherwise it is stored in this browser’s localStorage unencrypted, where anyone who can use your browser profile could read it. Either way, make a fine-grained token limited to the one private repository, with **Contents: Read and write** only and an expiration date, so a leaked token can reach only those backups and only for a while. Anabasis won’t back up to a public repository without asking, and never does so automatically. A locked project is backed up locked.
+
+## Settings files
+
+**Export settings** (Settings → This browser) writes a file with your settings: your name, goals, theme, toolbar, note templates, the GitHub repository you back up to, and the like. It holds no project, no GitHub token, and none of the counts of what you use. When you import one, Anabasis reads it as it would a file from a stranger: only settings it knows, of the right kind and size, colors only as color codes.
 
 ## Password lock
 
-A locked project is encrypted with AES-256-GCM, using a key derived from your password with PBKDF2 (SHA-256, 600,000 iterations). The password is never stored. Nobody can recover a locked project without the password, including the author. After a spell away (15 minutes unless you choose otherwise in the lock settings), a locked project hides itself and asks for the password again.
+A locked project is encrypted with AES-256-GCM under a random key of its own. That key is stored in the file only encrypted by your password (stretched with Argon2id, which makes guessing slow and costly), and, if you add them, by a recovery key and a passkey. The password, the recovery key and what the passkey produces are never stored. Nobody can open a locked project without one of them, including the author, so make a recovery key in the lock settings and keep it somewhere safe. A passkey works only at the address where it was added (the installed app or anabasis.zerohistory.net), never in a downloaded copy. Checkpoints, backups, PDFs and archive photos kept in this browser are locked with the project. After a spell away (15 minutes unless you choose otherwise in the lock settings), a locked project hides itself and asks for the password again.
 
 ## Pictures you add
 
@@ -95,3 +102,12 @@ Send a copy and Take changes back work entirely through files you pass along you
 The Oracle is a script of keywords and sentence patterns built into the file, not AI. It reads what you type and searches your project in the browser, and nothing you say to it leaves your computer. Conversations are kept only if you press Save to journal, and then only in your project file.
 
 Socrates is a list of question stems built into the file. It reads only what you’ve selected and suggests questions on the spot, without AI and without going online. All it keeps is a count, in this browser’s settings, of which kinds of question you’ve used, so those come up a little more often; it keeps nothing about what you selected or asked. Proofread runs in the page from a word list built into Anabasis; the only thing it keeps is the list of words you tell it to ignore, saved in the project file. When Socrates or the Oracle searches your project for related notes, the index is built in your browser and thrown away; it is never saved or sent anywhere. The Oracle remembers earlier conversations only if you saved them to your journal, and then only by reading that journal entry. The archive export is put together in your browser and saved straight to your computer.
+
+## Backups
+
+Anabasis keeps automatic backups of the open project in this browser: one when you start working and one every half hour after (the newest 12, plus the first of each day for a week). They never leave your computer. A locked project's backups are sealed with its key. You can restore, download or turn them off under **Export → Checkpoints**. If you choose a backup folder there (Chrome and Edge), each Save also writes a dated copy to that folder, the newest 10 kept; Anabasis can write only to the folder you picked.
+
+## Projects and search across them
+
+**Projects** (Project home) lists the projects you've opened in this browser and searches across them. For that, each project keeps a small search index in this browser: the titles and plain text of its documents, notes and sources. It stays on your computer like the working copy. A locked project keeps no index, so its words are never searchable there. **Remove** takes a project off the list and deletes its index; the project file isn't touched.
+

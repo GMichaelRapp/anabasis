@@ -1,0 +1,56 @@
+name: Stress tests
+
+# Part 6 of the 3.0 design: the stress tests, in Chromium, Firefox and WebKit (Safari's engine), one job each.
+# They take a while, so they run when they change, every week, before a release to main, and by hand.
+on:
+  push:
+    paths: ['tests/stress/**', '.github/workflows/stress.yml']
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    name: ${{ matrix.test }} (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        test: [two_devices, old_files, crash_save, offline, storage, giant_book, pictures, pictures_tablet, marathon]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Install Playwright and Pillow
+        run: |
+          pip install playwright==1.63.0 pillow==12.0.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Build
+        run: python build.py
+      - name: Run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # old_files lists the releases; read-only
+        run: |
+          case "${{ matrix.test }}" in
+            pictures_tablet) python tests/stress/pictures.py --browser ${{ matrix.browser }} --photos 90 ;;
+            *) python tests/stress/${{ matrix.test }}.py --browser ${{ matrix.browser }} ;;
+          esac
+      - name: Report
+        if: always()
+        run: python tests/stress/report.py "${{ matrix.test == 'pictures_tablet' && 'pictures' || matrix.test }}" ${{ matrix.browser }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: stress-${{ matrix.test }}-${{ matrix.browser }}
+          path: tests/out/stress-*.json
+          retention-days: 30

@@ -67,7 +67,7 @@ async def main():
         check('weak passwords are refused with a reason, a phrase passes', r[0] and r[1] and r[2] and r[3] == '', r)
 
         # ---- lock the project; stored files, the token and the idle lock
-        await pg.evaluate("""async () => { const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey('correct horse battery', salt), salt, iter: ITER }; document.body.classList.add('locked');
+        await pg.evaluate("""async () => { LOCK = await newLock('correct horse battery'); document.body.classList.add('locked');
           P.sources.push({ id: 'srcx', csl: { title: 'A source' }, photos: [] }); }""")
         r = await pg.evaluate("""async () => {
           await pdfStore.set('srcx', { name: 'secret-report.pdf', buf: new Uint8Array([37, 80, 68, 70, 1, 2, 3]).buffer, kind: 'pdf' });
