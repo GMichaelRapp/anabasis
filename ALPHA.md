@@ -25,8 +25,8 @@ the newest pre-release on the [Releases page](https://github.com/gmichaelrapp/an
 at its own address, so it can't see or change projects in Anabasis 2.12. The **Alpha** button at the top says what to
 try and opens **Report a problem**.
 
-**Publishing a test build:** set `APP_VERSION` in `src/app.js` to the next test version (`3.0.0-alpha.2`), add a
-`## [3.0.0-alpha.2]` section to `CHANGELOG.md`, merge into `v3-alpha`, then push the tag `v3.0.0-alpha.2` on that
+**Publishing a test build:** set `APP_VERSION` in `src/app.js` to the next test version (`3.0.0-alpha.3`), add a
+`## [3.0.0-alpha.3]` section to `CHANGELOG.md` and its lines to What’s new, merge into `v3-alpha`, then push the tag `v3.0.0-alpha.3` on that
 commit. The Release workflow runs the full suite and publishes a **pre-release**, never marked latest. The 2.12
 download, the GitHub Pages copy and the hosted 2.12 app stay as they are, and zerohistory.net rebuilds so
 alpha.zerohistory.net picks up the new build.
@@ -38,24 +38,21 @@ To build it yourself: `python build.py`, then open `dist/anabasis.html`.
 
 ## What's in it so far
 
-- **The new project file.** Save makes an `.anabasis` package: a zip holding the project as a SQLite database, a
-  manifest with a checksum, and a plain Markdown copy of every document, so your writing can be read without
-  Anabasis. Pictures are stored as pictures rather than text, so projects with images get smaller. A locked
-  project's package holds only the encrypted project: no title, no Markdown copy. 2.x `.json` projects still open,
-  and save back as `.json` until you choose Save As.
-- **The storage probe.** `python tools/probe/probe.py` builds `dist/probe.html`, which checks what a browser allows
-  for keeping a database in its private storage. The Storage probe workflow runs it in Chromium, Firefox and WebKit
-  on every change; open it yourself in real Safari and on an iPad.
-- **Merging copies (prototype).** Each package now carries a merge record for every document. If you edit the
-  same project on two devices, or send a copy to a co-author, open the command palette and choose *Merge another
-  copy of this project*. Edits to different paragraphs, and to different sentences of one paragraph, simply combine.
-  If you both rewrote the same sentence, both versions are kept one after the other with a dashed outline, yours
-  first, so you choose. A paragraph one of you deleted and the other edited comes back, outlined. New notes and
-  sources from either copy come in, and a safety copy of each document is kept before anything changes.
+Everything in the `3.0.0-alpha` sections of [CHANGELOG.md](CHANGELOG.md), newest first. In short: the `.anabasis`
+project file; merging copies, by hand or through a sync folder, locked projects included; automatic backups and a
+backup folder; a stronger lock with a recovery key and passkeys; the manuscript map and Projects; updates you
+control, earlier versions kept, and checking a copy against the releases; script tools; and the work folded in
+from 2.13. The wiki's [Projects and saving](docs/wiki/Projects-and-Saving.md) page explains the file, sync folders
+and merging for users.
+
+The storage probe (`python tools/probe/probe.py`, which builds `dist/probe.html`) checks what a browser allows for
+keeping a database in its private storage. The Storage probe workflow runs it in Chromium, Firefox and WebKit on
+every change; open it yourself in real Safari and on an iPad.
 
 ## What's next on this branch
 
-The stress tests (merging included), then the work folded in from 2.13. The plan lives in the design document, *Anabasis 3.0: User Guide and Design*.
+A beta, then the stress tests in Part 6 of the design document (merging included), then 3.0. The plan lives in the
+design document, *Anabasis 3.0: User Guide and Design*.
 
 ## How the project package is put together
 
