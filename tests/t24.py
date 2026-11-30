@@ -113,12 +113,12 @@ async def main():
         check('newer file opens as a copy', await pg.evaluate("P.title") == 'From the future' and await pg.evaluate("fileHandle === null"))
 
         # ---------- locked save round-trip check
-        await pg.evaluate("""(async()=>{ const salt=crypto.getRandomValues(new Uint8Array(16)); LOCK={ key: await deriveKey('correct horse', salt, 1000), salt, iter:1000 }; })()""")
+        await pg.evaluate("""(async()=>{ LOCK = await newLock('correct horse battery'); })()""")
         await pg.wait_for_timeout(300)
         sealed = await pg.evaluate("projectFileText()")
         env = json.loads(sealed)
         check('locked file is sealed and verified', env.get('encrypted') == 1 and 'From the future' not in sealed)
-        bad = await pg.evaluate("""(async()=>{ const real=LOCK.key; LOCK.key = await deriveKey('other', LOCK.salt, 1000); const k2=LOCK.key; const orig=crypto.subtle.decrypt.bind(crypto.subtle);
+        bad = await pg.evaluate("""(async()=>{ const real=LOCK.key; LOCK.key = await aesKey(crypto.getRandomValues(new Uint8Array(32))); const k2=LOCK.key; const orig=crypto.subtle.decrypt.bind(crypto.subtle);
             crypto.subtle.decrypt = (a,k,d)=> orig(a, real, d); try { await projectFileText(); return 'no error'; } catch(e) { return e.message } finally { crypto.subtle.decrypt=orig; LOCK.key=real; } })()""")
         check('a seal that does not read back refuses to save', 'nothing was written' in bad, bad[:80])
         await pg.evaluate("LOCK=null")

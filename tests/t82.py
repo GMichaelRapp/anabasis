@@ -67,7 +67,7 @@ async def main():
         check('…and the copy of how it was is at the top of the list', r['top'] == 'before', r)
 
         # locked projects: backups are sealed
-        r = await pg.evaluate("""async () => { const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey('correct horse battery', salt), salt, iter: ITER };
+        r = await pg.evaluate("""async () => { LOCK = await newLock('correct horse battery');
           const x = await bkTake(); const raw = await idb.get(BKD(x.id)), back = await bkText(x.id);
           const k = LOCK; LOCK = null; const without = await bkText(x.id); LOCK = k;
           return { sealed: raw.includes('"encrypted"') && !raw.includes('First change'), opens: !!back && back.includes('First change'), without }; }""")

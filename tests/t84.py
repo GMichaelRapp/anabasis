@@ -57,7 +57,7 @@ async def main():
         check('a match in this project goes to the document and finds the words', not r['dlg'] and not r['home'] and r['find'] == 'harbor changed', r)
 
         # a locked project keeps no index
-        r = await pg.evaluate("""async () => { const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey('correct horse battery', salt), salt, iter: ITER };
+        r = await pg.evaluate("""async () => { LOCK = await newLock('correct horse battery');
           await prjIndex(true); const ix = await idb.get('pix:' + P.id); LOCK = null; return ix; }""")
         check('locking a project deletes its index', r is None, r)
         await pg.evaluate("() => prjIndex(true)")

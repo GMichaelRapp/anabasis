@@ -84,10 +84,14 @@ It’s the copy to keep for years, or to hand to someone who doesn’t use Anaba
 
 **Lock project with a password…** (Export menu) encrypts the project file and this browser’s working copy. A locked project shows a lock badge in the top bar and asks for the password when it opens.
 
-- Encryption is AES-256-GCM, with a key made from your password by PBKDF2 (SHA-256, 600,000 iterations).
-- The password is never stored. **There is no way to recover a locked project if you forget the password**, and nobody, including the author, can open it for you.
+- Encryption is AES-256-GCM, with a random key of the project’s own. Your password opens that key (it’s stretched with Argon2id, so each guess takes memory and time).
+- **Make a recovery key** (lock settings, from the lock badge): 32 letters and digits, shown once, that open the project if you forget the password. Print it or keep it in a password manager. After unlocking with it, Anabasis asks you for a new password.
+- **Add a passkey** (lock settings) to unlock with Touch ID, Face ID, Windows Hello or a security key. It works in the installed app or at anabasis.zerohistory.net, where it was added; not in a downloaded copy. It needs a passkey that supports the PRF extension (recent Chrome, Edge and Safari do).
+- The password is never stored. **Without the password, the recovery key or a passkey, nobody can open a locked project**, including the author.
+- Changing the password keeps the recovery key and passkeys working. To shut out an old password or passkey from copies saved from now on, remove the lock and lock the project again: that makes a new key.
+- Projects locked by Anabasis 2.x open with their password and move to the new lock the first time; save to update the file. After that, 2.x can’t open it.
 - A locked project is backed up to GitHub locked.
-- The PDFs, ePubs and archive photos the project keeps in this browser are encrypted with the same password, and open only while the project is unlocked.
+- The PDFs, ePubs and archive photos the project keeps in this browser are encrypted with the project’s key, and open only while the project is unlocked. So are its checkpoints and backups.
 - Passwords need at least 10 characters, and the commonest ones are refused. A phrase of three or four unrelated words is strong and easy to remember.
 - **Stepping away:** after 15 minutes with no typing or clicking, a locked project hides itself and asks for the password again. Choose the time (or never) in the lock settings, or press **Lock now** there to hide it at once.
 

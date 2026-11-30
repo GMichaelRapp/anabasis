@@ -55,8 +55,10 @@ async def main():
         await pg.evaluate("$('#toast button')?.click()"); await pg.wait_for_timeout(200)
         check('…and Remove can be undone', n0 == 0 and await pg.evaluate("P.events.length") == 1)
         # month navigation and arrow keys
+        # the month after the one showing (on the last day of a month, adding tomorrow's item has already moved it on)
+        shown = await pg.evaluate("$('#hmCal .cal-nav b').textContent")
         await pg.evaluate("$('#hmCal [data-calnav=\"1\"]').click()"); await pg.wait_for_timeout(150)
-        r = await pg.evaluate("() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return [$('#hmCal .cal-nav b').textContent, d.toLocaleDateString([], { month: 'long', year: 'numeric' }), !!$('#hmCal [data-calnav=\"0\"]')]; }")
+        r = await pg.evaluate("s => { const d = new Date(Date.parse('1 ' + s)); d.setMonth(d.getMonth() + 1); return [$('#hmCal .cal-nav b').textContent, d.toLocaleDateString([], { month: 'long', year: 'numeric' }), !!$('#hmCal [data-calnav=\"0\"]')]; }", shown)
         check('‹ › move between months, with Today to come back', r[0] == r[1] and r[2], r)
         await pg.evaluate("$('#hmCal [data-calnav=\"0\"]').click()"); await pg.wait_for_timeout(150)
         await pg.focus(f"#hmCal .cal-d.on"); await pg.keyboard.press('ArrowRight'); await pg.wait_for_timeout(150)

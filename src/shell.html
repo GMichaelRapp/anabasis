@@ -786,6 +786,11 @@ body.idle-locked > :not(#pwDlg):not(script):not(style){visibility:hidden}
 body.idle-locked #pwDlg::backdrop{background:var(--bg,#fff)}
 .auto-resume{color:#b45309}
 .pw-err{color:#b91c1c;font-size:13px;min-height:18px;margin-top:6px}
+.lk-ways{margin:12px 0 4px;border-top:1px solid var(--line);}
+.lk-row{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
+.lk-row>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lk-row button{flex:none}
+.rk-code{font:600 16px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.02em;white-space:nowrap;overflow-x:auto;text-align:center;padding:12px;border:1px dashed var(--line);border-radius:6px;user-select:all;word-break:break-word}
 .ss-list{margin:0 0 6px;padding-left:18px;font-size:14px;line-height:1.7}
 .ss-list .warn{color:#b45309}
 
@@ -3685,9 +3690,9 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <label>Password</label><input id="pw1" type="password" autocomplete="current-password">
     <div id="pw2Row"><label>Type it again</label><input id="pw2" type="password" autocomplete="new-password"></div>
     <div class="pw-err" id="pwErr"></div>
-    <div class="tip" id="pwWarn"><b>There’s no way to recover a forgotten password</b> — not for you, and not for anyone else. Keep it in a password manager. Locking covers the project file and everything this browser keeps for it: the working copy (documents, notes, sources and images) and the PDFs, ePubs and archive photos you’ve added. Use at least 10 characters; a phrase of three or four unrelated words is strong and easy to remember.</div>
+    <div class="tip" id="pwWarn"><b>Nobody can recover a forgotten password</b>, not you and not anyone else. Keep it in a password manager, and once the project is locked, make a recovery key in Lock settings. Locking covers the project file and everything this browser keeps for it: the working copy (documents, notes, sources and images) and the PDFs, ePubs and archive photos you’ve added. Use at least 10 characters; a phrase of three or four unrelated words is strong and easy to remember.</div>
   </div>
-  <footer><button id="pwFresh" class="ghost danger hidden">Forgot it? Start without this copy</button><button id="pwCancel">Cancel</button><button id="pwOk" class="primary">Unlock</button></footer>
+  <footer><button id="pwFresh" class="ghost danger hidden">Forgot it? Start without this copy</button><button id="pwRec" class="ghost hidden">Use the recovery key</button><button id="pwPk" class="ghost hidden">Use a passkey</button><button id="pwCancel">Cancel</button><button id="pwOk" class="primary">Unlock</button></footer>
 </div></dialog>
 <!-- 2.11: the Quartermaster -->
 <dialog id="qmDlg" class="wide" aria-labelledby="qmTitle"><div class="dlg">
@@ -3697,7 +3702,8 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 </div></dialog>
 <dialog id="lockDlg"><div class="dlg">
   <h3>This project is locked</h3>
-  <div class="body"><p>The project file and this browser’s copy are encrypted with your password (AES-256). You’ll be asked for it when you open the file, or when Anabasis starts.</p>
+  <div class="body"><p>The project file and everything this browser keeps for it are encrypted (AES-256) with a key of the project’s own. Your password opens that key, and so can a recovery key or a passkey if you add them. You’ll be asked when you open the file, or when Anabasis starts.</p>
+    <div id="lockWays" class="lk-ways"></div>
     <label for="lockIdle">When you step away, hide the project and ask for the password again after</label>
     <select id="lockIdle"><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">an hour</option><option value="0">never</option></select></div>
   <footer><button id="lockRemove" class="danger">Remove lock</button><button id="lockChange">Change password</button><button id="lockNow" title="Hide the project now; the password brings it back">Lock now</button><button id="lockClose" class="primary">Done</button></footer>
@@ -4507,7 +4513,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
       <li><b>Autosave to file</b> (Settings, Chrome and Edge): after you save the project once, Anabasis writes to the same .json a few seconds after you stop typing. After a restart the browser may ask for one click (<i>Resume autosave</i>) before it can write again.</li>
       <li><b>Sync folders</b> (3.0): keep the project file in a folder Google Drive, iCloud Drive or OneDrive syncs, with Autosave to file on. When you’ve worked on another device and its save arrives, Anabasis merges it in by itself: both sets of edits are kept, paragraphs changed in both places are outlined to read over, and nothing you’ve typed is lost. It checks every 15 seconds while you’re looking and again before every save. A locked project or a 2.x .json file can’t merge this way yet, so Anabasis asks instead of saving over it. In Safari and Firefox, use <b>Merge another copy of this project</b> from the command palette.</li>
       <li><b>The Quartermaster</b> (the ledger button in the document bar, or its ⋯ menu) keeps an honest account of how a document is written, if you turn it on: snapshots as you write, and where pasted text came from. Save it as a report with a replay to show your process. It records no keystrokes and nothing outside Anabasis, stays in your project file, and shows a process rather than proving who wrote anything.</li>
-      <li><b>Lock project</b> (Export menu) encrypts the project file and everything this browser keeps for it, PDFs and archive photos included, with a password (AES-256, PBKDF2). There’s no recovery if you forget it. After 15 minutes away it hides itself and asks for the password again (change that, or <b>Lock now</b>, in the lock settings).</li>
+      <li><b>Lock project</b> (Export menu) encrypts the project file and everything this browser keeps for it, PDFs and archive photos included, with a key of its own (AES-256), opened by your password, and by a recovery key and a passkey if you add them in the lock settings. Make the recovery key: without it, a forgotten password can’t be got round. After 15 minutes away it hides itself and asks for the password again (change that, or <b>Lock now</b>, in the lock settings).</li>
     </ul>
     <h4>Your desk: themes, workspaces, tasks &amp; sketches</h4>
     <ul>

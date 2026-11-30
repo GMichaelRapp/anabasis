@@ -119,17 +119,27 @@ Anything outside this subset is removed when a file is opened (see [privacy](pri
 
 ## Locked files
 
-A locked project is saved as an envelope around the encrypted JSON:
+A locked project is saved as an envelope around the encrypted JSON (since 3.0):
 
 ```json
 {
-  "app": "Anabasis", "encrypted": 1, "v": 1,
-  "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iter": 600000, "salt": "<base64>" },
+  "app": "Anabasis", "encrypted": 1, "v": 2,
+  "keys": [
+    { "type": "password", "kdf": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": "<base64, 16 bytes>", "iv": "<base64, 12 bytes>", "key": "<base64, 48 bytes>" },
+    { "type": "recovery", "kdf": "hkdf-sha256", "salt": "<base64, 16 bytes>", "made": "<ISO date>", "iv": "…", "key": "…" },
+    { "type": "passkey", "id": "<credential id, base64url>", "prf": "<base64, 32-byte PRF input>", "rp": "anabasis.zerohistory.net", "label": "…", "made": "…", "iv": "…", "key": "…" }
+  ],
   "cipher": "AES-GCM", "iv": "<base64, 12 bytes>", "data": "<base64 ciphertext>"
 }
 ```
 
-The key is a 256-bit AES-GCM key derived from the password with the given salt and iterations. `data` decrypts to the ordinary project JSON above. Before writing a locked file, Anabasis decrypts what it is about to write and compares it with the original. If they differ, nothing is written.
+`data` is encrypted with the project key, 32 random bytes used as an AES-256-GCM key, and decrypts to the ordinary project JSON above. Each entry in `keys` holds that project key encrypted (`key`, with `iv`) with AES-256-GCM, additional data `Anabasis project key v2`, under a key made from:
+
+- **password:** Argon2id of the password (Unicode NFC) with `salt`, memory `m` KiB, `t` passes, `p` lanes, 32 bytes out. Anabasis tries a wrap only if 8,192 ≤ `m` ≤ 1,048,576, 1 ≤ `t` ≤ 10 and 1 ≤ `p` ≤ 4.
+- **recovery:** HKDF-SHA-256 of the recovery key’s 20 bytes, with `salt` and info `Anabasis recovery key`. The recovery key is written as 32 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (5 bits each), in groups of four.
+- **passkey:** HKDF-SHA-256 of the WebAuthn PRF output for credential `id` with input `prf` (empty salt, info `Anabasis passkey`). Offered only at the host `rp`.
+
+At most 12 entries are read. A file locked by 2.x has `"v": 1` and `"kdf": { "name": "PBKDF2", "hash": "SHA-256", "iter": 600000, "salt": "<base64>" }` in place of `keys`: the key is derived from the password directly. Anabasis 3.0 opens these and writes the new form when the project is next saved. Before writing a locked file, Anabasis decrypts what it is about to write and compares it with the original. If they differ, nothing is written.
 
 ## Changing the format
 
