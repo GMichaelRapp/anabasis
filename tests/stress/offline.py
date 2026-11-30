@@ -52,7 +52,8 @@ async def main():
           P.sources = P.sources.concat(Array.from({ length: 12 }, (_, i) => ({ id: 's' + i, created: nowISO(), csl: i % 2 ? { type: 'webpage', title: 'Page ' + i, URL: 'https://example.org/a' + i } : { type: 'article-journal', title: 'Article ' + i, DOI: '10.1000/x' + i } })));
           P.sources = normalize(P).sources; markDirty(); renderAll(); }""")
         await pg.wait_for_timeout(2500)
-        before = await pg.evaluate("() => JSON.stringify(P.docs.map(d => d.html)) + JSON.stringify(P.notes)")
+        # citations formatted first, both times (a slower browser may still be formatting them after the book opens)
+        before = await pg.evaluate("() => { renderRefs(true); syncEditor(); return JSON.stringify(P.docs.map(d => d.html)) + JSON.stringify(P.notes); }")
 
         async def run_all(mode, limit):
             MODE['m'] = mode; out = {}
@@ -93,7 +94,7 @@ async def main():
         rep.check('a slow network: lookups wait and work', all(v == 'ok' for v, _ in r.values()), r)
         r = await run_all('up', 15)
         rep.check('back online: everything works again', all(v == 'ok' for v, _ in r.values()), r)
-        after = await pg.evaluate("() => JSON.stringify(P.docs.map(d => d.html)) + JSON.stringify(P.notes)")
+        after = await pg.evaluate("() => { renderRefs(true); syncEditor(); return JSON.stringify(P.docs.map(d => d.html)) + JSON.stringify(P.notes); }")
         if before != after:
             import difflib
             print(''.join(list(difflib.unified_diff(before.split('<'), after.split('<'), n=0))[:20])[:1500])

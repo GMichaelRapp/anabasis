@@ -89,7 +89,11 @@ async def main():
             no_room = await pg.evaluate("keptWarned")
             w.cancel()
             # a new tab (opened before this one closes, as Firefox needs a window to open one from)
-            pg2 = await ctx.new_page(); await pg.close(); pg = pg2
+            # start the browser again on the same profile, as opening Anabasis another day does
+            await ctx.close()
+            ctx = await getattr(pw, A.browser).launch_persistent_context(prof, viewport={'width': 1440, 'height': 900}, **({'args': ['--enable-precise-memory-info']} if A.browser == 'chromium' else {}))
+            await ctx.add_init_script(PREFS)
+            pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
             # open the saved file in a new tab: every picture comes back
             pg.on('pageerror', lambda e: errs.append(str(e)[:200])); pg.on('crash', lambda: crashed.append(1))
             await pg.goto(srv.url); await pg.wait_for_function('() => typeof appReady !== "undefined" && appReady', timeout=300000)
