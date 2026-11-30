@@ -10,6 +10,7 @@
 - [Sources](Sources)
 - [Notes and the board](Notes-and-the-Board)
 - [Planning and structure](Planning-and-Structure)
+- [Charts, maps and data](Charts-Maps-and-Data)
 - [Reading PDFs and ePubs](Reading-PDFs)
 - [Archive photos](Archive-Photos)
 - [Languages and translation](Languages-and-Translation)
