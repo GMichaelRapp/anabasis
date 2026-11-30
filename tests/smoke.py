@@ -64,6 +64,9 @@ async def run(browser, url):
         check('project saves as a file', saved.get('format') == 2 and '(edited)' in json.dumps(saved))
         await pg.set_input_files('#fileOpen', str(path)); await pg.wait_for_timeout(1500)
         check('project reopens', '(edited)' in await pg.inner_text('#editor h1'))
+        q = await pg.evaluate("() => $('#askDlg').open ? ($('#askDlg h3') || {}).textContent + ' | ' + ($('#askMsg') || {}).textContent : ''")
+        check('no question left open after reopening', not q, q)
+        if q: await pg.click('#askCancel')
         for x in ('html', 'docx'):
             await pg.click('#btnExport')
             async with pg.expect_download(timeout=60000) as d: await pg.click(f'#exportMenu [data-x={x}]')
