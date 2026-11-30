@@ -21,6 +21,8 @@ def load_project(path):
     o['assets'] = {}
     for i, m, b, r in db.execute('SELECT id, mime, bytes, rest FROM assets'):
         a = json.loads(r)
+        f = a.pop('file', None)  # package 2 (3.0): a picture kept as a file of its own in the zip
+        if b is None and f and f in z.namelist(): b = z.read(f)
         if b is not None and m: a['data'] = f'data:{m};base64,' + base64.b64encode(b).decode()
         o['assets'][i] = a
     db.close()

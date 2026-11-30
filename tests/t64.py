@@ -68,7 +68,9 @@ async def main():
         names = z.namelist()
         check('the package holds a manifest, the database and a readable copy', names[0] == 'manifest.json' and 'project.sqlite' in names and any(n.startswith('readable/') and n.endswith('.md') for n in names), names[:6])
         man = json.loads(z.read('manifest.json'))
-        check('the manifest names the app, format and checksum', man['app'] == 'Anabasis' and man['package'] == 1 and len(man['files']['project.sqlite']['sha256']) == 64 and man['locked'] is False)
+        check('the manifest names the app, format and checksum', man['app'] == 'Anabasis' and man['package'] == 2 and len(man['files']['project.sqlite']['sha256']) == 64 and man['locked'] is False)
+        pics = [n for n in names if n.startswith('pictures/')]
+        check('pictures are files of their own, stored as they are and listed with their checksums (package 2)', pics and all(z.getinfo(n).compress_type == zipfile.ZIP_STORED and len(man['files'].get(n, {}).get('sha256', '')) == 64 for n in pics), pics[:3])
         check('the readable copy is plain Markdown of the writing', any('Trapezus' in z.read(n).decode() for n in names if n.startswith('readable/')))
         check('the package is smaller than the same project as .json', r['size'] < r['json'], (r['size'], r['json']))
 
