@@ -4,6 +4,22 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+From the stress tests in Part 6 of the 3.0 design, run in Chromium, Firefox and WebKit.
+
+### Changed
+- **Long books save, open and type quickly.** A 1,000,000-word book with 5,000 sources, 10,000 notes and 500 pictures opens in about 2 seconds and saves in about 3 (it took 9 and 20), and typing in a 20,000-word chapter stays under 50 ms from key to screen (it froze for up to a second at every pause). Each chapter's readable copy is kept until the chapter changes; the package is compressed and unpacked by the browser on its own thread; the working copy in this browser keeps each chapter's words and each picture apart and writes only what changed.
+- **Pictures in a package are files of their own** (package 2). 500 MB of pictures opens and saves; it ran the tab out of memory before. Each picture is checked against the manifest, and one that's damaged is left out and said so. Anabasis 3.0 test builds before this can't open the new packages; 3.0 opens theirs.
+- **Backups keep each picture once**, for every backup that has it, rather than a copy in every backup.
+- **A warning past 150 MB of pictures**, the most a phone or tablet's browser could hold in testing.
+- **Lookups give up after 20 seconds** with a plain message when the network doesn't answer, rather than waiting for ever, and say "Couldn't reach…" rather than the browser's "Failed to fetch".
+
+### Fixed
+- **A failed retraction or link check erased what the last one found**, so a retraction could vanish because the network did. It's kept now, marked as not checked again.
+- When this browser has no room left to keep the working copy, Anabasis now says so, calmly, with **Save now**. Nothing typed is lost while the tab is open.
+- Clearing this browser's storage for the site while Anabasis was open left it writing to a database that was gone; it starts a fresh one at once.
+- Restoring a backup asked whether to keep newer work from this browser, which would undo the restore.
+- Storage use is shown and warned about in browsers that can't say whether it's kept.
+
 ## [3.0.0-alpha.3] — test build
 
 The third test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.

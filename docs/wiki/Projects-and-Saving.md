@@ -152,7 +152,8 @@ The page’s content security policy blocks every other connection. Images in yo
 
 A `.anabasis` file is a zip. Inside are:
 
-- the project as a SQLite database, including each document’s merge record, with pictures kept as pictures rather than as text;
+- the project as a SQLite database, including each document’s merge record;
+- every picture as a file of its own, in a `pictures` folder;
 - a manifest naming what’s in the package, with a checksum so a damaged file is noticed instead of half-opened;
 - and a plain Markdown copy of every document, so the writing can be read without Anabasis: rename the file to `.zip` and open it (pictures there are marked by their alt text).
 
@@ -193,12 +194,18 @@ A settings file never holds your GitHub token, any project, or this browser’s 
 
 Both offer to download a backup of the current project first, and that box is ticked unless you untick it. Project files you’ve saved to your computer aren’t touched.
 
+## Big projects
+
+A book of a million words, with thousands of sources and notes, opens and saves in a few seconds. Pictures are what make a project heavy: up to 500 MB of them works on a computer, but a phone or tablet’s browser runs out of memory past about 150 MB, and Anabasis says so when a project is past that. Insert already makes pictures smaller (1800 pixels across); for the rest, a smaller copy of the biggest pictures helps.
+
 ## Troubleshooting
 
 - **“My work is gone after I cleared my browser.”** Clearing site data removes the working copy. Open your last saved project file. If you used GitHub backup, open the latest backup from the GitHub dialog.
 - **“Saving downloads a new file every time.”** That’s how Firefox and Safari work. Use Chrome or Edge to save back to the same file, or keep the newest download.
 - **“Autosave stopped.”** After a browser restart, click **Resume autosave** in the top bar.
 - **“Anabasis asked before saving over my project file.”** The file in the folder changed, and it can’t be merged in: it may be a 2.x `.json` file or a copy locked again with a new key. Choose **Open that version** (a backup of yours is kept first), or keep yours and save over it.
+- **“This browser has no room left to keep your work as you type.”** The browser’s space for Anabasis is full. Nothing is lost while the tab is open: choose **Save now** to keep your work in the project file, then make room (remove saved pages or PDFs you don’t need, or old projects in this browser).
+- **“A picture in this file is damaged and was left out.”** The picture didn’t match the checksum the file was saved with, so it wasn’t used; everything else opened. Open a backup or an earlier copy for the picture.
 - **“I opened the hosted copy and my project isn’t there.”** Each address keeps its own working copy. Save the file where you were working and open it at the new address.
 
 ## Related pages
