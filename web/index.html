@@ -96,6 +96,10 @@ p{margin:0}
 .hero .lede{font-size:clamp(18px,2vw,21px);line-height:1.55;max-width:38em;margin-top:22px;color:var(--ink)}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
 .fine{margin-top:14px;font-size:14.5px;color:var(--muted)}
+.older{margin-top:22px;max-width:38em;padding:14px 18px;border:1px solid var(--line);border-left:4px solid var(--sun);border-radius:6px;background:var(--panel);font-size:15.5px}
+.older p{margin:0 0 8px}.older p:last-child{margin-bottom:0}
+.older-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}.older-acts .btn{min-height:40px;padding:8px 16px;font-size:15px}
+.older code{font-size:.92em}
 .sheet{margin:56px 0 0;background:var(--page);padding:10px;border:1px solid var(--neat);box-shadow:var(--page-shadow);outline:1px solid var(--neat);outline-offset:4px}
 .sheet img{width:100%}
 figcaption{font:italic 500 16px/1.4 var(--display);color:var(--muted);margin-top:16px}
@@ -298,13 +302,18 @@ section{padding:96px 0 0}
       <h1>A writing desk for nonfiction.</h1>
       <p class="lede">Drafts, notes, sources and citations in one project, kept in one file that runs offline in your browser. Anabasis formats your citations as you write and checks the draft the way a careful editor would.</p>
       <div class="cta">
-        <a class="btn primary" href="app/">Open in your browser</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
         <a class="btn" href="anabasis.html" download="anabasis.html">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
           Download <small>{{SIZE}}</small>
         </a>
       </div>
       <p class="fine">Version {{VERSION}}. Free and open source. No account, no server, no tracking. Works in Chrome, Edge, Firefox and Safari, on a computer, tablet or phone.</p>
+      <div class="older" role="note">
+        <p><b>Need Anabasis 2.12?</b> It stays at its old address, unchanged.</p>
+        <p class="older-acts"><a class="btn" href="https://zerohistory.net/anabasis/app/">Open Anabasis 2.12</a> <a href="https://github.com/gmichaelrapp/anabasis/releases/tag/v2.12.0">Download 2.12</a></p>
+        <p><b>The two don’t share files.</b> 3.0 saves projects as <code>.anabasis</code> files, which 2.12 can’t open. 3.0 opens 2.12’s <code>.json</code> files, so you can move a project up but not back. Each version also keeps its own projects in your browser: to move one, choose <b>Save</b> in 2.12, then <b>Open</b> the file here.</p>
+      </div>
 
       <figure>
         <div class="sheet">
@@ -667,7 +676,7 @@ section{padding:96px 0 0}
         <footer>Xenophon, <cite>Anabasis</cite> IV.7, translated by H. G. Dakyns</footer>
       </blockquote>
       <div class="cta">
-        <a class="btn primary" href="app/">Open in your browser</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
         <a class="btn" href="anabasis.html" download="anabasis.html">Download <small>{{SIZE}}</small></a>
       </div>
     </div>
