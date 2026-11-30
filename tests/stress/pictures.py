@@ -84,7 +84,7 @@ async def main():
                 n3 = await pg.evaluate("(async () => { const pk = await packageOpen(new Uint8Array(await window.__pk.arrayBuffer())); return Object.values(pk.o.assets).filter(a => a.data && a.data.length > 1e5).length; })()")
                 rep.check('the saved package holds every picture', n3 == N, n3)
             # the working copy in this browser, pictures and all, once it's written (a big book's pictures take a while)
-            try: await pg.wait_for_function(f"(async () => {{ if (keptWarned) return true; const i = JSON.parse((await idb.get(ASSET_KEY)) || '{{}}'); return Object.keys(i).length === {N} && !!(await idb.get(STORE_KEY)); }})()", timeout=300000, polling=1000)
+            try: await pg.wait_for_function(f"(async () => {{ if (keptWarned) return true; if (bkBusy || !bkLast) return false; const i = JSON.parse((await idb.get(ASSET_KEY)) || '{{}}'); return Object.keys(i).length === {N} && !!(await idb.get(STORE_KEY)); }})()", timeout=300000, polling=1000)
             except Exception: pass
             no_room = await pg.evaluate("keptWarned")
             w.cancel()

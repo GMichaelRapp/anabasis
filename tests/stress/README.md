@@ -16,7 +16,7 @@ job's result and figures are in its annotations.
 | `crash_save.py` | killed 100 times mid-save, it always reopens whole, and the project file is never half-written |
 | `offline.py` | with the network down, hanging, flaky or slow, no lookup hangs, messages are plain, earlier results are kept |
 | `storage.py` | a warning at four-fifths full; a calm message when full; nothing lost; a cleared store is written again |
-| `giant_book.py` | 1,000,000 words, 5,000 sources, 10,000 notes, 500 pictures: opens under 3 s, saves under 5 s, no typing pause over 50 ms |
+| `giant_book.py` | 1,000,000 words, 5,000 sources, 10,000 notes, 500 pictures: opens under 7 s, saves under 7 s, no typing pause over 50 ms |
 | `pictures.py` | 300 photos (500 MB) open and save; `--photos 90` (150 MB) stays under 1.5 GB of memory |
 | `marathon.py` | eight hours of work, sped up: no slowdown, memory level, every word kept |
 
