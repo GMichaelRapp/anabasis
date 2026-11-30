@@ -18,7 +18,10 @@ Say what’s on your mind, in ordinary sentences. “I think the retreat was dec
 
 ### What it notices
 
-- **Its own last question.** It keeps track of what it just asked, so a plain “yes”, “no” or “hmm” gets a sensible reply rather than a non sequitur.
+- **Its own last question.** It keeps track of what it just asked, so a plain “yes”, “no” or “hmm” gets a sensible reply rather than a non sequitur. A “yes” to “was this author in a position to know?” is answered about that author; a “no” to “what does the piece lose if that goes?” offers the cut as a next step. A “yes” to a question that wasn’t yes-or-no gets the question back.
+- **Who “he” and “it” are.** “He” or “she” is the person you named a moment ago, so “He wants to make himself look good” is about Xenophon if you’d just mentioned Xenophon. “It” is the subject of what you said just before, and nothing older. A word that only starts a sentence (“Maybe”, “Perhaps”, “Honestly”) is never taken for a subject.
+- **What you said you might do.** “I guess I could cut the Kurds section”: when you pause (“hmm”, “ok”), it comes back to that, with **Add it as a next step**.
+- **A writer’s motives.** Say a writer exaggerates, is biased or wants to look good, and it asks whether that’s in what the writer wrote or in what you know about them, with a way to note it to check.
 - **What you’ve said before.** It remembers a few things you mentioned earlier in the conversation and brings them back when they bear on what you’re saying now.
 - **Your sources’ authors**, by name. Mention Lee or Waterfield and it knows they’re authors in your project.
 - **Certainty.** Say “obviously”, “clearly” or “it proves” a few times and it notices.
@@ -32,7 +35,11 @@ It copes with word endings (*supplies*, *supplied*, *supplying*), with a typo or
 
 ### Pointing into your project
 
-When what you say is close to something you’ve already written, the Oracle says so, with a link: a note on the same subject, a source that discusses it, or a paragraph that makes the same point without a citation yet. It searches the project in the browser each time; the search index is built on the spot and thrown away.
+When what you say is close to something you’ve already written, the Oracle says so, with a link: a note on the same subject, a source that discusses it, or a paragraph that makes the same point without a citation yet.
+
+Name the author of one of your sources just after making a claim (“I think the retreat was decided by supply” … “Engels did the numbers”) and, if the draft makes that claim with nothing citing it, the Oracle quotes the sentence and says that’s where the author belongs, with **Go to it**.
+
+Say a chapter is too long or too short and it gives the real count, against the chapter’s target if it has one, and how it compares with the longest. Give it a number (“it’s about 9,000 words”) and it checks it against the count. Name a chapter it can’t find and it says so. It searches the project in the browser each time; the search index is built on the spot and thrown away.
 
 If you saved your last conversation to the journal, it can pick up where you left off.
 
