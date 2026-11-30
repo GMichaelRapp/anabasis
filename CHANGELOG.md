@@ -4,6 +4,9 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+- **A stronger lock.** Each locked project has a random key of its own, opened by your password (now stretched with Argon2id, which makes guessing on graphics cards slow and costly), by a **recovery key** you print or save, or by a **passkey** (Touch ID, Face ID, Windows Hello, a security key) in the installed app or at anabasis.zerohistory.net. Changing the password no longer re-encrypts anything. Checkpoints and backups kept in this browser are locked and unlocked with the project. Projects locked by 2.x open with their password and move to the new lock; once saved, 2.x can’t open them.
+
 ## [3.0.0-alpha.2] — test build
 
 The second test build of Anabasis 3.0, at alpha.zerohistory.net and as a download. Not for your only copy of anything.

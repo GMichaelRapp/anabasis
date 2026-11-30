@@ -112,6 +112,7 @@ def build():
     lazy += '<script type="text/plain" id="lib-excal-vendor">/*! Excalidraw 0.17.6 (vendor chunk) | MIT | excalidraw.com */' + nocmt(read(EX / 'excalidraw-vendor.js')) + '</script>\n'
     lazy += '<script type="text/plain" id="lib-excal">/*! Excalidraw 0.17.6 | MIT | excalidraw.com; fonts Virgil, Cascadia Code, Assistant | SIL OFL 1.1 */' + nocmt(exc) + '</script>\n'
     # 3.0 alpha: the project package (a zip holding a SQLite database). Both load only when a package is opened or saved.
+    lazy += '<script type="text/plain" id="lib-argon2">/*! hash-wasm 4.12.0 (Argon2 only) | MIT | (c) Dani Biró | github.com/Daninet/hash-wasm */' + nocmt(read(VJ / 'hashwasm-argon2.umd.min.js')) + '</script>\n'  # locking (3.0)
     lazy += '<script type="text/plain" id="lib-fflate">/*! fflate 0.8.3 | MIT | github.com/101arrowz/fflate */' + nocmt(read(VJ / 'fflate.umd.js')) + '</script>\n'
     lazy += '<script type="text/plain" id="lib-yjs">' + nocmt(read(VJ / 'yjs.iife.js')) + '</script>\n'  # merging copies (3.0 alpha)
     lazy += '<script type="text/plain" id="lib-sqlite">' + nocmt(sqlite_classic()) + '</script>\n'

@@ -153,7 +153,7 @@ async def main():
         check('a ledger too large to read is set aside, and the project opens', not r['ledger'] and r['docs'] >= 1 and 'set aside' in r['toast'], r)
 
         # ---- locked projects
-        await pg.evaluate("""async () => { const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey('correct horse battery', salt), salt, iter: ITER };
+        await pg.evaluate("""async () => { LOCK = await newLock('correct horse battery');
           openQM(); $('#qmStart').click(); }"""); await pg.wait_for_timeout(300)
         await pg.evaluate("openQM()"); await pg.click('#qmReport'); await pg.wait_for_timeout(300)
         check('a report from a locked project asks first', await pg.evaluate("$('#askDlg').open && $('#askTitle').textContent") == 'The report isn’t locked')

@@ -27,6 +27,7 @@ Anabasis bundles the following open-source software, data and fonts in `dist/ana
 | [SQLite](https://sqlite.org), WebAssembly build ([@sqlite.org/sqlite-wasm](https://www.npmjs.com/package/@sqlite.org/sqlite-wasm)) | 3.54.1 | SQLite: none (public domain); Emscripten glue: © Emscripten authors | SQLite: public domain; Emscripten: MIT / NCSA; npm package: Apache-2.0 | the project database inside .anabasis packages (3.0 alpha; read only when used) |
 | [Yjs](https://github.com/yjs/yjs), with [lib0](https://github.com/dmonad/lib0) | 13.6.33 (lib0 0.2.120) | © 2014 Kevin Jahns | MIT | merging copies of a project edited apart (3.0 alpha; read only when used) |
 | [fflate](https://github.com/101arrowz/fflate) | 0.8.3 | © 2023 Arjun Barrett | MIT | packing and unpacking .anabasis packages (3.0 alpha; read only when used) |
+| [hash-wasm](https://github.com/Daninet/hash-wasm) (Argon2 only) | 4.12.0 | © Dani Biró | MIT | Argon2id for the project lock (3.0; read only when used) |
 | [topojson-client](https://github.com/topojson/topojson-client) | 3.1.0 | © Mike Bostock | ISC | map data decoding |
 | [world-atlas](https://github.com/topojson/world-atlas) | 2.0.2 | © Mike Bostock | ISC | country outlines (Crimea assigned to Ukraine; see tools/data) |
 | [Natural Earth](https://www.naturalearthdata.com) | 2026 snapshot | — | Public domain | countries, provinces, rivers, lakes, populated places |

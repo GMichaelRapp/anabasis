@@ -360,6 +360,8 @@ async function loadLocal() {
   let a = null, b = null;
   try { const v = await idb.get(STORE_KEY); if (v) a = JSON.parse(v); } catch (e) {}
   try { const v = lsGet(STORE_KEY); if (v && v !== 'idb') b = JSON.parse(v); } catch (e) {}
+  // a plain copy beside a locked one is what 2.x left as the page closed: never prefer it, and don't keep it
+  if (a && b && isLocked(a) && !isLocked(b)) { lsSet(STORE_KEY, 'idb'); return a; }
   if (a && b) return (b.stamp || 0) > (a.stamp || 0) ? b : a;
   return a || b;
 }
@@ -501,7 +503,7 @@ async function loadProjectText(text, handle = null, name = '') {
   }
   let np; try { np = normalize(useLocal ? local.project : data); } catch (e) { console.error(e); toast('That project couldn’t be opened: ' + e.message); return; }
   P = np;
-  LOCK = newLock; document.body.classList.toggle('locked', !!LOCK); pendingHandle = null; autoFailed = false; ghUnsealToken();
+  LOCK = newLock; document.body.classList.toggle('locked', !!LOCK); pendingHandle = null; autoFailed = false; ghUnsealToken(); setTimeout(lockAfterOpen, 0);
   fileHandle = handle; lastFileName = name || (handle && handle.name) || ''; lastFileSave = null;
   dirtyFile = useLocal; dirtySince = useLocal ? (local.dirtySince || Date.now()) : null;
   srcVersion++;
@@ -2816,7 +2818,9 @@ document.addEventListener('keydown', e => {
   if ((mod && e.altKey && e.code === 'KeyE') || (e.altKey && !mod && e.code === 'Equal' && document.activeElement === editor)) { e.preventDefault(); if (!dlgOpen) openEq(); }
   if (e.key === 'Escape') { closePop(); if (!dlgOpen && !$('#findBar').classList.contains('hidden')) closeFind(); else if (!dlgOpen && document.body.classList.contains('focus')) toggleFocus(false); }
 });
-window.addEventListener('beforeunload', e => { if (dirtyFile) { syncEditor(); lsSet(STORE_KEY, sessionRecord()); e.preventDefault(); e.returnValue = ''; } });
+// a last copy as the page closes: written at once, so plainly; for a locked project there's no time to encrypt it, so it's
+// left to the sealed copy written a moment after each change (3.0: earlier versions wrote this one in plain text)
+window.addEventListener('beforeunload', e => { if (dirtyFile) { syncEditor(); if (LOCK) persistLocal(); else lsSet(STORE_KEY, sessionRecord()); e.preventDefault(); e.returnValue = ''; } });
 
 function renderAll() { try { padSync(); trashCount(); slushCount(); } catch (e) { /* set up below */ } $('#projTitle').value = P.title; renderDocList(); renderNoteList(); renderSourceList(); if (typeof renderResearch === 'function') renderResearch(); if (!POPOUT && POPS.size) popSync(); setTimeout(qmAsideToast, 1800); }
 
@@ -9361,24 +9365,107 @@ async function restoreAutosaveHandle() {
 }
 
 /* ================================================================
-   Password protection: AES-GCM with a PBKDF2 key. The key stays in memory only.
-   ================================================================ */
-let LOCK = null; // { key, salt, iter }
-const ITER = 600000;
-const isLocked = o => !!(o && o.encrypted === 1 && o.data && o.iv && o.kdf);
-async function deriveKey(pass, salt, iter = ITER) {
+   Locking (3.0): one random key per project, opened three ways
+   ================================================================
+   Each locked project has its own random 256-bit key, which encrypts everything (AES-256-GCM). That key is stored
+   in the file only wrapped (encrypted) by keys made from what you know or hold:
+     - your password, stretched with Argon2id (64 MiB of memory, 3 passes), which makes guessing on graphics cards slow
+       and expensive;
+     - a recovery key, 32 random characters you print or keep, for when the password is forgotten;
+     - a passkey (Touch ID, Face ID, Windows Hello, a security key) where the browser supports the PRF extension.
+   Changing the password rewraps the key; nothing else is re-encrypted. Files locked by 2.x (PBKDF2, the password's
+   key used directly) still open, and are moved to the new form the next time they're saved. */
+let LOCK = null; // { key: the project's AES-GCM key, raw: its bytes (in memory only), wraps: [how it's stored, wrapped] }
+const ITER = 600000; // 2.x locks: PBKDF2-SHA-256 rounds
+const A2 = { m: 65536, t: 3, p: 1 }; // Argon2id: memory in KiB, passes, lanes (RFC 9106's second recommended setting, one lane for phones)
+const LOCK_AAD = new TextEncoder().encode('Anabasis project key v2');
+const isLocked = o => !!(o && o.encrypted === 1 && o.data && o.iv && (o.kdf || Array.isArray(o.keys)));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function deriveKey(pass, salt, iter = ITER) { // 2.x locks, read only
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-async function sealText(text, extra = {}) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, new TextEncoder().encode(text)));
-  return JSON.stringify(Object.assign({ app: 'Anabasis', encrypted: 1, v: 1, kdf: { name: 'PBKDF2', hash: 'SHA-256', iter: LOCK.iter, salt: bytesToB64(LOCK.salt) }, cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) }, extra));
+const aesKey = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function argon2(pass, salt, w = A2) {
+  useLib('lib-argon2');
+  return hashwasm.argon2id({ password: String(pass).normalize('NFC'), salt, parallelism: w.p, iterations: w.t, memorySize: w.m, hashLength: 32, outputType: 'binary' });
 }
-async function openSealed(env, pass) {
-  const salt = b64ToBytes(env.kdf.salt), iter = +env.kdf.iter || ITER, key = await deriveKey(pass, salt, iter);
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data)); // throws on a wrong password
-  return { text: new TextDecoder().decode(pt), lock: { key, salt, iter } };
+async function hkdf(ikm, salt, info) {
+  const base = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode(info) }, base, 256));
+}
+async function wrapKey(kek, raw, rec) { const iv = rnd(12); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: LOCK_AAD }, await aesKey(kek), raw); return Object.assign(rec, { iv: bytesToB64(iv), key: bytesToB64(new Uint8Array(ct)) }); }
+async function unwrapKey(kek, w) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(w.iv), additionalData: LOCK_AAD }, await aesKey(kek), b64ToBytes(w.key))); }
+// a file sets the Argon2 cost of opening it: keep it within bounds, so a crafted file can't ask for gigabytes or hours
+const a2Of = w => { const m = +w.m, t = +w.t, p = +w.p; return m >= 8192 && m <= 1048576 && t >= 1 && t <= 10 && p >= 1 && p <= 4 ? { m, t, p } : null; };
+async function wrapPassword(pass, raw) { const salt = rnd(16); return wrapKey(await argon2(pass, salt), raw, { type: 'password', kdf: 'argon2id', m: A2.m, t: A2.t, p: A2.p, salt: bytesToB64(salt) }); }
+async function newLock(pass) { const raw = rnd(32); return { raw, key: await aesKey(raw), wraps: [await wrapPassword(pass, raw)] }; }
+async function lockFromRaw(raw, wraps) { return { raw, key: await aesKey(raw), wraps: wraps.map(w => Object.assign({}, w)) }; }
+const wrapsOf = env => (Array.isArray(env.keys) ? env.keys : []).filter(w => w && typeof w === 'object' && typeof w.iv === 'string' && typeof w.key === 'string').slice(0, 12);
+async function sealText(text, extra = {}) {
+  const iv = rnd(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, new TextEncoder().encode(text)));
+  return JSON.stringify(Object.assign({ app: 'Anabasis', encrypted: 1, v: 2, keys: LOCK.wraps, cipher: 'AES-GCM', iv: bytesToB64(iv), data: bytesToB64(ct) }, extra));
+}
+async function rawFromPassword(wraps, pass) {
+  for (const w of wraps.filter(w => w.type === 'password' && w.kdf === 'argon2id')) {
+    const c = a2Of(w); if (!c) continue;
+    try { return await unwrapKey(await argon2(pass, b64ToBytes(w.salt), c), w); } catch (e) {}
+  }
+  throw new Error('wrong password');
+}
+async function openWithRaw(env, raw) { const key = await aesKey(raw); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data)); return { text: new TextDecoder().decode(pt), lock: { raw, key, wraps: wrapsOf(env).map(w => Object.assign({}, w)) } }; }
+async function openSealed(env, pass) { // throws when the password doesn't open it
+  if (Array.isArray(env.keys)) return openWithRaw(env, await rawFromPassword(wrapsOf(env), pass));
+  // 2.x: the password's own key encrypts the project. Opened, it moves to a new project key next time it's saved.
+  const salt = b64ToBytes(env.kdf.salt), iter = Math.min(Math.max(+env.kdf.iter || ITER, 1000), 10e6), key = await deriveKey(pass, salt, iter);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data));
+  const lock = await newLock(pass); lock.from = key; // the old key, so what this browser sealed with it can be resealed
+  return { text: new TextDecoder().decode(pt), lock };
+}
+// the recovery key: 20 random bytes, written as 32 letters and digits in groups of four (no 0/O or 1/I to misread)
+const RK_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const rkText = b => { let bits = 0, v = 0, out = ''; for (const x of b) { v = (v << 8) | x; bits += 8; while (bits >= 5) { out += RK_ABC[(v >>> (bits - 5)) & 31]; bits -= 5; } } return out.match(/.{1,4}/g).join('-'); };
+function rkBytes(t) { const c = String(t).toUpperCase().replace(/[\s-]/g, ''); if (c.length !== 32 || [...c].some(ch => !RK_ABC.includes(ch))) return null; let bits = 0, v = 0; const out = []; for (const ch of c) { v = (v << 5) | RK_ABC.indexOf(ch); bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
+async function addRecoveryKey() {
+  const code = rnd(20), salt = rnd(16);
+  const w = await wrapKey(await hkdf(code, salt, 'Anabasis recovery key'), LOCK.raw, { type: 'recovery', kdf: 'hkdf-sha256', salt: bytesToB64(salt), made: nowISO() });
+  LOCK.wraps = LOCK.wraps.filter(x => x.type !== 'recovery').concat(w); markDirty(); persistLocal();
+  return rkText(code);
+}
+async function rawFromRecovery(wraps, text) {
+  const code = rkBytes(text); if (!code) throw new Error('That isn’t a recovery key. It has 32 letters and digits, in groups of four.');
+  for (const w of wraps.filter(w => w.type === 'recovery' && typeof w.salt === 'string')) { try { return await unwrapKey(await hkdf(code, b64ToBytes(w.salt), 'Anabasis recovery key'), w); } catch (e) {} }
+  throw new Error('That recovery key doesn’t open this project.');
+}
+// passkeys: the WebAuthn PRF extension gives a secret only that passkey, with your fingerprint, face or PIN, can produce
+const b64u = b => bytesToB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const passkeyHere = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext && location.protocol !== 'file:');
+async function addPasskey() {
+  if (!passkeyHere()) throw new Error('Passkeys work in the installed app or at anabasis.zerohistory.net, not in a downloaded file.');
+  const salt = rnd(32), cred = await navigator.credentials.create({ publicKey: { rp: { name: 'Anabasis' }, user: { id: rnd(16), name: (P.title || 'Anabasis project').slice(0, 60), displayName: (P.title || 'Anabasis project').slice(0, 60) }, challenge: rnd(32),
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' }, extensions: { prf: { eval: { first: salt } } } } });
+  if (!cred) throw new Error('No passkey was made.');
+  const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+  let out = ext.prf && ext.prf.results && ext.prf.results.first;
+  if (!out) {
+    if (!(ext.prf && ext.prf.enabled)) throw new Error('This passkey can’t unlock projects: it doesn’t support the PRF extension. Recent Chrome, Edge and Safari with a platform passkey do.');
+    const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: cred.rawId }], userVerification: 'required', extensions: { prf: { eval: { first: salt } } } } });
+    out = a && a.getClientExtensionResults().prf?.results?.first;
+    if (!out) throw new Error('The passkey didn’t give Anabasis what it needs to unlock the project.');
+  }
+  const w = await wrapKey(await hkdf(new Uint8Array(out), salt, 'Anabasis passkey'), LOCK.raw, { type: 'passkey', id: b64u(new Uint8Array(cred.rawId)), prf: bytesToB64(salt), rp: location.hostname, label: `Passkey made ${fmtDay(new Date())}`, made: nowISO() });
+  LOCK.wraps = LOCK.wraps.concat(w); markDirty(); persistLocal(); return w;
+}
+const passkeysFor = wraps => wraps.filter(w => w.type === 'passkey' && w.rp === location.hostname && typeof w.id === 'string' && typeof w.prf === 'string');
+async function rawFromPasskey(wraps) {
+  const ws = passkeysFor(wraps); if (!ws.length || !passkeyHere()) throw new Error('There’s no passkey for this project here.');
+  const fromB64u = s => b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4));
+  const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: ws.map(w => ({ type: 'public-key', id: fromB64u(w.id) })), userVerification: 'required',
+    extensions: { prf: { evalByCredential: Object.fromEntries(ws.map(w => [w.id, { first: b64ToBytes(w.prf) }])) } } } });
+  const out = a && a.getClientExtensionResults().prf?.results?.first, id = a && b64u(new Uint8Array(a.rawId));
+  const w = ws.find(x => x.id === id); if (!out || !w) throw new Error('That passkey didn’t unlock this project.');
+  return unwrapKey(await hkdf(new Uint8Array(out), b64ToBytes(w.prf), 'Anabasis passkey'), w);
 }
 async function projectFileText() {
   const t = projectJSON(); if (!LOCK) return t;
@@ -9387,7 +9474,7 @@ async function projectFileText() {
   throw new Error('The locked copy didn’t read back correctly, so nothing was written. Try again; if it keeps happening, remove the lock and save.');
 }
 /* A lock is only as strong as its password: anyone holding the file can try guesses as fast as their computer allows
-   (the 600,000 rounds of PBKDF2 slow each guess, but not enough to save a common password). */
+   (Argon2id makes each guess cost 64 MiB of memory and about a second, but that doesn't save a common password). */
 const PW_COMMON = /^(password|passw0rd|p@ssword|qwerty|qwertyuiop|asdfghjkl|zxcvbnm|letmein|welcome|iloveyou|admin|login|abc123|monkey|dragon|football|baseball|sunshine|princess|trustno1|anabasis|changeme|secret|superman|batman|starwars|whatever|master)\d*!?$/i;
 function pwWeak(p) {
   const t = p.trim();
@@ -9396,7 +9483,7 @@ function pwWeak(p) {
   if (/^(.)\1+$/.test(t) || '0123456789012345678901234567890abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz'.includes(t.toLowerCase())) return 'A run of repeated or sequential characters is easy to guess. Try a phrase of unrelated words.';
   return '';
 }
-function askPassword(title, msg, { confirm = false, allowFresh = false, stay = false } = {}) {
+function askPassword(title, msg, { confirm = false, allowFresh = false, stay = false, wraps = [] } = {}) {
   return new Promise(res => {
     const d = $('#pwDlg');
     $('#pwTitle').textContent = title; $('#pwMsg').textContent = msg; $('#pwErr').textContent = '';
@@ -9405,7 +9492,9 @@ function askPassword(title, msg, { confirm = false, allowFresh = false, stay = f
     $('#pwWarn').classList.toggle('hidden', !confirm);
     $('#pwOk').textContent = confirm ? 'Lock project' : 'Unlock';
     $('#pwCancel').classList.toggle('hidden', allowFresh || stay);
-    const fin = v => { d.close(); $('#pwOk').onclick = $('#pwCancel').onclick = $('#pwFresh').onclick = d.oncancel = null; res(v); };
+    $('#pwRec').classList.toggle('hidden', confirm || !wraps.some(w => w.type === 'recovery'));
+    $('#pwPk').classList.toggle('hidden', confirm || !passkeyHere() || !passkeysFor(wraps).length);
+    const fin = v => { d.close(); $('#pwOk').onclick = $('#pwCancel').onclick = $('#pwFresh').onclick = $('#pwRec').onclick = $('#pwPk').onclick = d.oncancel = null; res(v); };
     $('#pwOk').onclick = () => {
       const a = $('#pw1').value;
       if (confirm) { const weak = pwWeak(a); if (weak) { $('#pwErr').textContent = weak; return; } if (a !== $('#pw2').value) { $('#pwErr').textContent = 'The two passwords don’t match.'; return; } }
@@ -9413,45 +9502,116 @@ function askPassword(title, msg, { confirm = false, allowFresh = false, stay = f
     };
     $('#pwCancel').onclick = () => fin(null);
     $('#pwFresh').onclick = () => fin('__fresh');
+    $('#pwRec').onclick = () => fin('__recovery');
+    $('#pwPk').onclick = () => fin('__passkey');
     d.oncancel = e => { if (allowFresh || stay) { e.preventDefault(); return; } fin(null); };
     d.showModal(); setTimeout(() => $('#pw1').focus(), 30);
   });
 }
 $('#pwDlg').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#pwOk').click(); } });
+const askRecovery = () => ask('Use the recovery key', 'Type the recovery key you printed or saved when you made it. Capitals, spaces and dashes don’t matter.', 'Unlock', '');
+const pkMsg = e => (e && (e.name === 'NotAllowedError' || e.name === 'AbortError') ? 'The passkey was cancelled or timed out. Try again, or use your password.' : (e && e.message) || 'The passkey didn’t unlock it.');
+async function unlockWith(wraps, how, pass) { // the project key's bytes from one of the ways in (throws when it doesn't open)
+  if (how === '__passkey') return rawFromPasskey(wraps);
+  if (how === '__recovery') { const t = await askRecovery(); if (t === null) throw new Error(''); return rawFromRecovery(wraps, t); }
+  return rawFromPassword(wraps, pass);
+}
 async function unlockLoop(env, title, msg, allowFresh) {
+  const wraps = wrapsOf(env);
   for (;;) {
-    const pass = await askPassword(title, msg, { allowFresh });
+    const pass = await askPassword(title, msg, { allowFresh, wraps });
     if (pass === null) return null;
     if (pass === '__fresh') return '__fresh';
-    try { $('#pwOk').disabled = true; const r = await openSealed(env, pass); return r; }
-    catch (e) { msg = 'That password didn’t unlock it. Try again.'; }
-    finally { $('#pwOk').disabled = false; }
+    const label = $('#pwOk').textContent;
+    try {
+      $('#pwOk').disabled = true; $('#pwOk').textContent = 'Unlocking…';
+      if (pass === '__recovery' || pass === '__passkey') { const r = await openWithRaw(env, await unlockWith(wraps, pass)); if (pass === '__recovery') r.lock.recovered = true; return r; }
+      return await openSealed(env, pass);
+    } catch (e) { msg = pass === '__passkey' ? pkMsg(e) : pass === '__recovery' ? (e.message || msg) : 'That password didn’t unlock it. Try again.'; }
+    finally { $('#pwOk').disabled = false; $('#pwOk').textContent = label; }
   }
 }
-async function openLockSettings() {
-  if (LOCK) {
-    const d = $('#lockDlg'); $('#lockIdle').value = String(idleMins()); d.showModal(); return;
+const envOf = t => { if (typeof t !== 'string' || t[0] !== '{' || !t.slice(0, 200).includes('"encrypted"')) return null; try { const e = JSON.parse(t); return e && e.encrypted ? e : null; } catch (e) { return null; } };
+async function openEnvText(env, key) { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data))); }
+/* Checkpoints and backups kept in this browser follow the lock: sealed when the project is locked, moved to the new key
+   when a 2.x lock is upgraded, and stored plainly again when the lock comes off. One sealed with some other key is left as it is. */
+async function resealTexts(oldKey, newKey) {
+  const ids = cpList().map(c => CPK(c.id)).concat((await bkList()).map(x => BKD(x.id)));
+  for (const k of ids) {
+    try {
+      const t = await idb.get(k); if (!t) continue;
+      const env = envOf(t); let plain = t;
+      if (env) { if (!oldKey) continue; try { plain = await openEnvText(env, oldKey); } catch (e) { continue; } }
+      else if (!newKey) continue;
+      await idb.set(k, newKey ? await sealText(plain) : plain);
+    } catch (e) { console.warn('reseal', k, e); }
   }
+}
+// after a locked project opens: move a 2.x lock to the new kind, and after a recovery-key unlock, ask for a new password
+async function lockAfterOpen() {
+  if (!LOCK || !P) return;
+  if (LOCK.from) {
+    const from = LOCK.from; delete LOCK.from;
+    await resealStored(from, LOCK.key); await resealTexts(from, LOCK.key); await ghUnsealToken(from); await ghStoreToken();
+    markDirty(); persistLocal();
+    toast('This project’s lock was made by an earlier version. It now uses the stronger 3.0 lock. Save to update the file; Anabasis 2.x won’t be able to open it after that.');
+  }
+  if (LOCK.recovered) { delete LOCK.recovered; await lockSetPassword('Choose a new password', 'You unlocked this project with its recovery key. Choose a new password for it. The recovery key keeps working.'); }
+}
+async function lockSetPassword(title, msg) {
+  const pass = await askPassword(title, msg, { confirm: true }); if (!pass || !LOCK) return false;
+  LOCK.wraps = LOCK.wraps.filter(w => w.type !== 'password').concat(await wrapPassword(pass, LOCK.raw));
+  markDirty(); persistLocal(); toast('Password changed. Save the project to update the file.'); return true;
+}
+const sameBytes = (a, b) => a.length === b.length && a.reduce((d, x, i) => d | (x ^ b[i]), 0) === 0;
+async function openLockSettings() {
+  if (LOCK) { $('#lockIdle').value = String(idleMins()); renderLockWays(); $('#lockDlg').showModal(); return; }
   const pass = await askPassword('Lock this project', 'Anyone opening the project file, or this browser’s working copy, will need the password.', { confirm: true });
   if (!pass) return;
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  LOCK = { key: await deriveKey(pass, salt), salt, iter: ITER };
-  document.body.classList.add('locked'); markDirty(); await persistLocal(); ghStoreToken(); resealStored(null, LOCK.key);
+  toast('Locking…'); LOCK = await newLock(pass);
+  document.body.classList.add('locked'); markDirty(); await persistLocal(); ghStoreToken(); await resealStored(null, LOCK.key); await resealTexts(null, LOCK.key);
   if (fileHandle && PREFS.fileAutosave) fileAutosave();
-  toast('Locked. Save the project now so the file on disk is locked too.');
+  toast('Locked. Save the project now so the file on disk is locked too. In Lock settings you can make a recovery key in case you forget the password.');
 }
-$('#lockChange').addEventListener('click', async () => { $('#lockDlg').close(); const old = LOCK; LOCK = null; const pass = await askPassword('New password', 'Choose a new password for this project.', { confirm: true }); if (!pass) { LOCK = old; return; } const salt = crypto.getRandomValues(new Uint8Array(16)); LOCK = { key: await deriveKey(pass, salt), salt, iter: ITER }; markDirty(); persistLocal(); ghStoreToken(); resealStored(old.key, LOCK.key); toast('Password changed. Save the project to update the file.'); });
-$('#lockRemove').addEventListener('click', async () => { $('#lockDlg').close(); if (!(await ask('Remove the lock?', 'The project file and this browser’s copy will be stored as plain text again after the next save.', 'Remove lock'))) return; const oldKey = LOCK.key; LOCK = null; document.body.classList.remove('locked'); markDirty(); persistLocal(); ghStoreToken(); resealStored(oldKey, null); toast('Lock removed. Save to write an unlocked file.'); });
+function renderLockWays() {
+  if (!LOCK) return;
+  const rec = LOCK.wraps.find(w => w.type === 'recovery'), pks = LOCK.wraps.filter(w => w.type === 'passkey'), here = passkeyHere();
+  $('#lockWays').innerHTML = `<div class="lk-row"><div><b>Recovery key</b><span class="muted small">${rec ? `Made ${esc(dfWhen(rec.made || ''))}. Making a new one stops the old one working in copies saved after that.` : 'None yet. It opens the project if you forget the password.'}</span></div><button class="small" data-lk="rec">${rec ? 'Make a new one' : 'Make a recovery key'}</button></div>`
+    + pks.map(w => `<div class="lk-row" data-pk="${esc(w.id)}"><div><b>${esc(w.label || 'Passkey')}</b><span class="muted small">Works at ${esc(w.rp || 'this address')}${w.rp && w.rp !== location.hostname ? ', not here' : ''}.</span></div><button class="small ghost danger" data-lk="pkdel">Remove</button></div>`).join('')
+    + `<div class="lk-row"><div><b>Passkey</b><span class="muted small">${here ? 'Unlock with Touch ID, Face ID, Windows Hello or a security key. It works at this address only.' : 'Passkeys work in the installed app or at anabasis.zerohistory.net, not in a downloaded copy.'}</span></div><button class="small" data-lk="pk"${here ? '' : ' disabled'}>Add a passkey</button></div>`;
+}
+$('#lockWays').addEventListener('click', async e => {
+  const b = e.target.closest('[data-lk]'); if (!b || !LOCK) return;
+  if (b.dataset.lk === 'rec') {
+    if (LOCK.wraps.some(w => w.type === 'recovery') && !(await ask('Make a new recovery key?', 'The old recovery key will stop opening this project in copies saved from now on. Copies already saved still open with it.', 'Make a new one'))) return;
+    showRecoveryKey(await addRecoveryKey()); renderLockWays(); return;
+  }
+  if (b.dataset.lk === 'pk') {
+    b.disabled = true;
+    try { await addPasskey(); toast('Passkey added. Save the project to put it in the file.'); } catch (err) { toast(pkMsg(err)); } finally { b.disabled = false; renderLockWays(); }
+    return;
+  }
+  if (b.dataset.lk === 'pkdel') {
+    const id = b.closest('[data-pk]').dataset.pk;
+    if (!(await ask('Remove this passkey?', 'It won’t open copies saved from now on. Copies already saved still open with it; to shut it out of those too, remove the lock and lock the project again, which makes a new key.', 'Remove'))) return;
+    LOCK.wraps = LOCK.wraps.filter(w => !(w.type === 'passkey' && w.id === id)); markDirty(); persistLocal(); renderLockWays();
+  }
+});
+function showRecoveryKey(code) {
+  infoDialog('Your recovery key', `<p>This opens “${esc(P.title || 'this project')}” if you forget its password. Keep it somewhere safe and apart from the computer: printed, or in a password manager. It’s shown only now.</p><p class="rk-code" id="rkCode">${esc(code)}</p><p class="muted small">Anyone with this key and a copy of the project can open it. Save the project so the file includes it.</p><p><button class="small" id="rkCopy">Copy</button> <button class="small" id="rkSave">Save as a text file</button></p>`);
+  $('#rkCopy').onclick = () => { navigator.clipboard.writeText(code).then(() => toast('Copied.'), () => toast('Couldn’t copy. Select the key and copy it.')); };
+  $('#rkSave').onclick = () => download(fileSafe(`${P.title || 'Project'} - recovery key`) + '.txt', `Anabasis recovery key\n\nProject: ${P.title || ''}\nMade: ${new Date().toLocaleString()}\n\n${code}\n\nThis opens the project if you forget its password. Keep it somewhere safe.\n`, 'text/plain');
+}
+$('#lockChange').addEventListener('click', async () => { $('#lockDlg').close(); await lockSetPassword('New password', 'Choose a new password for this project. Its recovery key and passkeys keep working.'); });
+$('#lockRemove').addEventListener('click', async () => { $('#lockDlg').close(); if (!(await ask('Remove the lock?', 'The project file and this browser’s copy will be stored as plain text again after the next save.', 'Remove lock'))) return; const oldKey = LOCK.key; await resealTexts(oldKey, null); LOCK = null; document.body.classList.remove('locked'); markDirty(); persistLocal(); ghStoreToken(); resealStored(oldKey, null); toast('Lock removed. Save to write an unlocked file.'); });
 $('#lockClose').addEventListener('click', () => $('#lockDlg').close());
 /* Stepping away: after a spell with no typing, clicking or scrolling, a locked project is hidden until its
    password is entered again (the key stays in memory, so nothing is lost and saving carries on). */
 let idleAt = Date.now(), idleLocked = false;
 const idleMins = () => (PREFS.idleLock === undefined ? 15 : +PREFS.idleLock || 0);
 ['keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, () => { if (!idleLocked) idleAt = Date.now(); }, { capture: true, passive: true }));
-async function lockMatches(pass) { // same password? compare what the two keys make of the same bytes (never stored or sent)
-  const k = await deriveKey(pass, LOCK.salt, LOCK.iter), iv = new Uint8Array(12), t = new TextEncoder().encode('Anabasis idle lock');
-  const a = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, t)), b = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, t));
-  return a.length === b.length && a.every((x, i) => x === b[i]);
+async function lockMatches(how, pass) { // the same project key? (compared here; nothing is stored or sent)
+  return sameBytes(await unlockWith(LOCK.wraps, how, pass), LOCK.raw);
 }
 async function idleLockNow(why) {
   if (!LOCK || idleLocked) return; idleLocked = true;
@@ -9460,10 +9620,10 @@ async function idleLockNow(why) {
   document.body.classList.add('idle-locked'); const title = document.title; document.title = 'Anabasis (locked)';
   let msg = why;
   for (;;) {
-    const pass = await askPassword('Locked', msg, { stay: true });
-    if (pass && LOCK && (await lockMatches(pass).catch(() => false))) break;
+    const pass = await askPassword('Locked', msg, { stay: true, wraps: LOCK ? LOCK.wraps : [] });
     if (!LOCK) break;
-    msg = pass ? 'That password didn’t unlock it. Try again.' : why;
+    let err = null; if (pass && (await lockMatches(pass, pass).catch(e => { err = e; return false; }))) break;
+    msg = !pass ? why : pass === '__passkey' ? pkMsg(err) : pass === '__recovery' ? ((err && err.message) || why) : 'That password didn’t unlock it. Try again.';
   }
   document.body.classList.remove('idle-locked'); document.title = title; idleLocked = false; idleAt = Date.now();
 }
@@ -10566,9 +10726,9 @@ async function ghStoreToken(tok = ghToken()) {
     } else { localStorage.setItem(GH_TOKEN_KEY, tok); if (P) localStorage.removeItem(ghSealKey()); }
   } catch (e) { console.warn('GitHub token', e); }
 }
-async function ghUnsealToken() {
+async function ghUnsealToken(older) {
   if (!LOCK || !P) return; let raw = null; try { raw = localStorage.getItem(ghSealKey()); } catch (e) {} if (!raw) return;
-  try { const x = JSON.parse(raw); ghTokenMem = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(x.iv) }, LOCK.key, b64ToBytes(x.data))); } catch (e) {}
+  for (const k of [LOCK.key, older].filter(Boolean)) { try { const x = JSON.parse(raw); ghTokenMem = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(x.iv) }, k, b64ToBytes(x.data))); return; } catch (e) {} }
 }
 function ghPath() { const c = ghCfg(); return c.paths[P.id] || `${(c.folder || 'anabasis').replace(/^\/+|\/+$/g, '')}/${fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}.json`; }
 function ghErr(status, body) {
@@ -11267,7 +11427,7 @@ async function cpSave(name, note, auto = false) {
 }
 async function cpText(id) {
   const t = await idb.get(CPK(id)); if (!t) return null;
-  if (t[0] === '{' && t.slice(0, 200).includes('"encrypted"')) { try { const env = JSON.parse(t); if (!env.encrypted) return t; if (!LOCK) return null; const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, LOCK.key, b64ToBytes(env.data)); return new TextDecoder().decode(pt); } catch (e) { return null; } }
+  const env = envOf(t); if (env) { if (!LOCK) return null; try { return await openEnvText(env, LOCK.key); } catch (e) { return null; } }
   return t;
 }
 async function cpLoad(id) { if (CP_CACHE[id]) return CP_CACHE[id]; const t = await cpText(id); if (!t) return null; try { CP_CACHE[id] = normalize(JSON.parse(t)); return CP_CACHE[id]; } catch (e) { return null; } }
@@ -11301,7 +11461,7 @@ async function bkTake(reason = 'auto') {
 function bkMaybe() { bkEdits = true; if (PREFS.autoBackup === false || Date.now() - bkLast < BK_EVERY) return; bkTake(); }
 async function bkText(id) {
   const t = await idb.get(BKD(id)); if (!t) return null;
-  if (t[0] === '{' && t.slice(0, 200).includes('"encrypted"')) { try { const env = JSON.parse(t); if (!env.encrypted) return t; if (!LOCK) return null; return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, LOCK.key, b64ToBytes(env.data))); } catch (e) { return null; } }
+  const env = envOf(t); if (env) { if (!LOCK) return null; try { return await openEnvText(env, LOCK.key); } catch (e) { return null; } }
   return t;
 }
 async function renderBackups() {
@@ -20942,7 +21102,7 @@ function sendClip(to, clip) {
     if (await ask('A newer version saved this', `The project kept in this browser was last saved by Anabasis ${rec.by}, a newer version than this one (${APP_VERSION}). This version may not understand everything in it, and saving here could lose what’s newer. Open the newest version instead, or save a project file there first.`, 'Open the newest version')) { location.href = IS_ALPHA ? 'https://alpha.zerohistory.net/' : HOSTED_URL; return; }
   }
   if (rec && rec.project) {
-    P = normalize(rec.project); curDocId = rec.curDocId; ghUnsealToken();
+    P = normalize(rec.project); curDocId = rec.curDocId; ghUnsealToken(); setTimeout(lockAfterOpen, 600);
     dirtyFile = rec.dirtyFile !== undefined ? !!rec.dirtyFile : true;
     dirtySince = dirtyFile ? (rec.dirtySince || Date.now()) : null;
     lastFileSave = rec.lastFileSave ? new Date(rec.lastFileSave) : null; lastFileName = rec.lastFileName || '';

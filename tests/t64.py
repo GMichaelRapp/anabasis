@@ -136,8 +136,7 @@ async def main():
 
         # ---- a locked package holds nothing readable
         r2 = await pg.evaluate("""(async () => {
-          const salt = crypto.getRandomValues(new Uint8Array(16));
-          LOCK = { key: await deriveKey('a long test passphrase', salt), salt, iter: ITER };
+          LOCK = await newLock('a long test passphrase');
           const u8 = new Uint8Array(await projectPackage()); LOCK = null;
           return bytesToB64(u8);
         })()""")

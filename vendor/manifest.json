@@ -862,5 +862,13 @@
     "license": "MIT",
     "source": "npm:yjs@13.6.33, bundled by esbuild 0.25 to one script (see the first line of the file for the command)",
     "sha256": "b00851beec5b203240ba67debac9a05ae74da214682ebe92344abc4c29d07d8a"
+  },
+  {
+    "file": "vendor/js/hashwasm-argon2.umd.min.js",
+    "name": "hash-wasm (Argon2 only)",
+    "version": "4.12.0",
+    "license": "MIT",
+    "source": "npm:hash-wasm@4.12.0 dist/argon2.umd.min.js",
+    "sha256": "dcec617a2e1b700fa132d1583a186cb70611113395e869f2dd6cc82b415d3094"
   }
 ]
