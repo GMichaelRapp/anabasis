@@ -177,7 +177,8 @@ function normalize(p) {
   out.parts = Array.isArray(out.parts) ? out.parts.filter(x => x && x.id).map(x => ({ id: x.id, name: x.name || 'Untitled part', collapsed: !!x.collapsed })) : [];
   const partIds = new Set(out.parts.map(x => x.id));
   out.docs.forEach((x, i) => { if (!partIds.has(x.partId)) x.partId = ''; if (typeof x.order !== 'number') x.order = i; x.target = +x.target || 0;
-    x.snapshots = Array.isArray(x.snapshots) ? x.snapshots : []; { let k = 0; x.snapshots.forEach(v => { v.kind = v.kind || (/^Before /.test(v.name || '') ? 'safety' : 'draft'); v.note = v.note || ''; }); [...x.snapshots].reverse().forEach(v => { if (v.kind === 'draft') { if (!v.n) v.n = k + 1; k = Math.max(k, v.n); } }); } x.comments = Array.isArray(x.comments) ? x.comments : []; x.role = x.role || 'body'; x.status = x.status || ''; x.deadline = x.deadline || ''; });
+    x.snapshots = Array.isArray(x.snapshots) ? x.snapshots : []; { let k = 0; x.snapshots.forEach(v => { v.kind = v.kind || (/^Before /.test(v.name || '') ? 'safety' : 'draft'); v.note = v.note || ''; }); [...x.snapshots].reverse().forEach(v => { if (v.kind === 'draft') { if (!v.n) v.n = k + 1; k = Math.max(k, v.n); } }); } x.comments = Array.isArray(x.comments) ? x.comments : []; x.role = ['front', 'back', 'notes'].includes(x.role) ? x.role : 'body'; x.status = ['idea', 'drafting', 'revising', 'final'].includes(x.status) ? x.status : ''; x.deadline = /^\d{4}-\d\d-\d\d$/.test(x.deadline || '') ? x.deadline : '';
+    if (x.layout.script !== undefined) { const sc = x.layout.script && typeof x.layout.script === 'object' ? x.layout.script : {}; x.layout.script = { on: !!sc.on, wpm: Math.max(60, Math.min(260, parseInt(sc.wpm, 10) || 150)) }; } x.layout.sceneNums = !!x.layout.sceneNums; });
   out.entities = Array.isArray(out.entities) ? out.entities.filter(e => e && e.name).map(e => ({ id: e.id || uid('e'), name: e.name, kind: e.kind || 'person', variants: Array.isArray(e.variants) ? e.variants : [], note: e.note || '', pseudo: asStr(e.pseudo), aka: Array.isArray(e.aka) ? e.aka.map(asStr).filter(Boolean) : [], consent: ['', 'given', 'pending', 'declined', 'withdrawn', 'public'].includes(e.consent) ? e.consent : '' })) : [];
   out.indexTerms = Array.isArray(out.indexTerms) ? out.indexTerms.filter(t => t && t.term).map(t => ({ id: t.id || uid('x'), term: t.term, sub: t.sub || '', match: Array.isArray(t.match) ? t.match : [], see: t.see || '', seeAlso: t.seeAlso || '' })) : [];
   out.indexOpts = Object.assign({ names: false }, out.indexOpts || {});
@@ -969,7 +970,7 @@ const qmApply = (paras, d) => paras.slice(0, d.a).concat(d.s, paras.slice(d.a + 
 // 3.0, lighter: a change inside one paragraph is kept as just that change (where, how much went, what came), not the whole paragraph
 const qmEdit = (paras, d) => { const p = paras.slice(), t = p[d.a] || ''; p[d.a] = t.slice(0, d.o) + d.s + t.slice(d.o + d.x); return p; };
 const QM_TEXT = { snap: qmApply, edit: qmEdit }; // the entries that change the text
-function qmReplay(L, upto = Infinity) { let p = []; for (let i = 0; i < L.events.length && i <= upto; i++) { const e = L.events[i]; if (QM_TEXT[e.k]) p = QM_TEXT[e.k](p, e.d); } return p; }
+function qmReplay(L, upto = Infinity) { let p = []; for (let i = 0; i < L.events.length && i <= upto; i++) { const e = L.events[i]; if (Object.hasOwn(QM_TEXT, e.k)) p = QM_TEXT[e.k](p, e.d); } return p; }
 const qmQuick = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(36) + '.' + s.length; }
 const QM_OK = new WeakSet();
 function qmPrev(L) { // the text as of the last snapshot: a cache beside the chain (checked once, rebuilt from the chain if it doesn't match)
@@ -1774,6 +1775,10 @@ function relTime(iso) {
 }
 /* ---------- binder: documents grouped into parts, in manual order ---------- */
 const DOC_WORDS = new Map(); // a chapter's count is kept until its words change: the list redraws often, and a long book has many chapters
+/* Document HTML read for its text or structure: parsed into a document with no window, where nothing loads or runs.
+   Never box.innerHTML = html on an element of this page (its images would start loading). */
+const INERT = document.implementation.createHTMLDocument('');
+function inertBox(html) { const box = INERT.createElement('div'); box.innerHTML = html || ''; return box; }
 const docWords = d => {
   if (d.id === curDocId) return wordsIn(editor);
   const h = d.html || '', c = DOC_WORDS.get(d.id); if (c && c.h === h) return c.n;
@@ -4134,7 +4139,7 @@ async function handleClip(c) {
 }
 /* the bookmarklet itself: runs on the page being clipped */
 function clipperSource() {
-  return `(function(){var A=${JSON.stringify(location.href.replace(/#.*$/, ''))};function M(n){return Array.prototype.slice.call(document.querySelectorAll('meta[name="'+n+'"],meta[property="'+n+'"]')).map(function(m){return m.content}).filter(Boolean)}var j={};try{var S=document.querySelectorAll('script[type="application/ld+json"]');for(var i=0;i<S.length;i++){var d=JSON.parse(S[i].textContent);d=[].concat(d['@graph']||d);for(var k=0;k<d.length;k++){var t=[].concat(d[k]['@type']).join(' ');if(/Article|Posting|Report|Book|WebPage/.test(t)&&!j['@type']){j=d[k]}}}}catch(e){}function N(v){return[].concat(v||[]).map(function(x){return typeof x=='string'?x:x&&x.name}).filter(Boolean)}var au=M('citation_author');if(!au.length)au=N(j.author);if(!au.length)au=M('author').concat(M('parsely-author'),M('sailthru.author'),M('dc.creator'),M('DC.creator'));var cn=document.querySelector('link[rel=canonical]');var tt=M('citation_title')[0]||M('og:title')[0]||j.headline||'';var c={v:1,k:${JSON.stringify(clipKey())},url:(cn&&cn.href)||location.href,title:tt||document.title,titleFromDoc:!tt,site:M('og:site_name')[0]||(j.publisher&&j.publisher.name)||location.hostname.replace(/^www\\./,''),journal:M('citation_journal_title')[0]||'',authors:au,date:M('citation_publication_date')[0]||M('citation_date')[0]||M('article:published_time')[0]||j.datePublished||M('date')[0]||M('dc.date')[0]||M('DC.date.issued')[0]||'',volume:M('citation_volume')[0]||'',issue:M('citation_issue')[0]||'',firstpage:M('citation_firstpage')[0]||'',lastpage:M('citation_lastpage')[0]||'',doi:M('citation_doi')[0]||M('dc.identifier')[0]&&/^10\\./.test(M('dc.identifier')[0])&&M('dc.identifier')[0]||'',publisher:M('citation_publisher')[0]||'',type:[].concat(j['@type']||'').join(' '),sel:String(window.getSelection()).trim().slice(0,12000)};window.open(A+'#clip='+encodeURIComponent(JSON.stringify(c)),'commonplace')})()`;
+  return `(function(){var A=${JSON.stringify(location.href.replace(/#.*$/, '')).replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))};function M(n){return Array.prototype.slice.call(document.querySelectorAll('meta[name="'+n+'"],meta[property="'+n+'"]')).map(function(m){return m.content}).filter(Boolean)}var j={};try{var S=document.querySelectorAll('script[type="application/ld+json"]');for(var i=0;i<S.length;i++){var d=JSON.parse(S[i].textContent);d=[].concat(d['@graph']||d);for(var k=0;k<d.length;k++){var t=[].concat(d[k]['@type']).join(' ');if(/Article|Posting|Report|Book|WebPage/.test(t)&&!j['@type']){j=d[k]}}}}catch(e){}function N(v){return[].concat(v||[]).map(function(x){return typeof x=='string'?x:x&&x.name}).filter(Boolean)}var au=M('citation_author');if(!au.length)au=N(j.author);if(!au.length)au=M('author').concat(M('parsely-author'),M('sailthru.author'),M('dc.creator'),M('DC.creator'));var cn=document.querySelector('link[rel=canonical]');var tt=M('citation_title')[0]||M('og:title')[0]||j.headline||'';var c={v:1,k:${JSON.stringify(clipKey())},url:(cn&&cn.href)||location.href,title:tt||document.title,titleFromDoc:!tt,site:M('og:site_name')[0]||(j.publisher&&j.publisher.name)||location.hostname.replace(/^www\\./,''),journal:M('citation_journal_title')[0]||'',authors:au,date:M('citation_publication_date')[0]||M('citation_date')[0]||M('article:published_time')[0]||j.datePublished||M('date')[0]||M('dc.date')[0]||M('DC.date.issued')[0]||'',volume:M('citation_volume')[0]||'',issue:M('citation_issue')[0]||'',firstpage:M('citation_firstpage')[0]||'',lastpage:M('citation_lastpage')[0]||'',doi:M('citation_doi')[0]||M('dc.identifier')[0]&&/^10\\./.test(M('dc.identifier')[0])&&M('dc.identifier')[0]||'',publisher:M('citation_publisher')[0]||'',type:[].concat(j['@type']||'').join(' '),sel:String(window.getSelection()).trim().slice(0,12000)};window.open(A+'#clip='+encodeURIComponent(JSON.stringify(c)),'commonplace')})()`;
 }
 function openClipper() {
   const href = 'javascript:' + encodeURIComponent(clipperSource());
@@ -5499,7 +5504,7 @@ function openRecord() {
   $('#recChart').innerHTML = svg;
   $('#recPattern').innerHTML = patternsHTML();
   const ST = ['', 'idea', 'drafting', 'revising', 'final'];
-  $('#recDocs').innerHTML = binderOrder().map(d => { const w = docWords(d); return `<tr data-d="${d.id}"><td>${d.role && d.role !== 'body' ? `<span class="role-tag">${d.role}</span>` : ''}${esc(d.title || 'Untitled')}</td>
+  $('#recDocs').innerHTML = binderOrder().map(d => { const w = docWords(d); return `<tr data-d="${d.id}"><td>${d.role && d.role !== 'body' ? `<span class="role-tag">${esc(d.role)}</span>` : ''}${esc(d.title || 'Untitled')}</td>
     <td><select data-r="status" aria-label="Status of “${esc(d.title || 'Untitled')}”">${ST.map(s => `<option value="${s}" ${s === d.status ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></td>
     <td><input type="date" data-r="deadline" value="${esc(d.deadline || '')}" aria-label="Deadline for “${esc(d.title || 'Untitled')}”"></td><td>${w.toLocaleString()}${d.target ? ` / ${d.target.toLocaleString()}<span class="bar"><i style="width:${Math.min(100, w / d.target * 100)}%"></i></span>` : ''}</td><td>${dueLabel(d)}</td></tr>`; }).join('');
   $('#recDlg').showModal();
@@ -20994,7 +20999,7 @@ function orc3Say(text) {
       let p = again ? '' : `<b>${esc(d.title || 'This document')}</b> is ${w.toLocaleString()} ${w === 1 ? 'word' : 'words'} now${d.target ? `, against a target of ${d.target.toLocaleString()}` : ''}.`;
       if (num) { const said = Math.round(parseFloat(num[1].replace(/,/g, '')) * (num[2] ? 1000 : 1)); if (said > 0 && Math.abs(said - w) / Math.max(said, w) > 0.25) p += again ? `By my count it’s ${w.toLocaleString()}, so the draft here may not be all of it.` : ` You said about ${said.toLocaleString()}, so the draft here may not be all of it.`; else if (again) p += 'That matches my count.'; }
       if (all.length >= 2 && longest && !again) p += longest[0] === d ? ' It’s the longest in the project.' : ` The longest is ${esc(longest[0].title || 'Untitled')}, at ${longest[1].toLocaleString()}${mid ? `; the middle of the pack is ${mid.toLocaleString()}` : ''}.`;
-      if (missing) p = missing + 'The one open, ' + p.replace(/^<b>/, '<b>').replace(/ is /, ', is ');
+      if (missing) p = missing + 'The one open, ' + p.replace(/ is /, ', is ');
       return { html: `${p ? `<p>${p.trim()}</p>` : ''}<p>${esc(orcOne('len', ['If it had to lose a fifth, what would go first?', 'What’s the one section a reader would miss least?', 'Is it long because there’s a lot to say, or because it hasn’t decided what it’s saying?']))}</p>`, kind: 'length', obj: d.title || '', objId: d.id };
     }
   }
@@ -21725,7 +21730,7 @@ function newScreenplay(title = 'Screenplay') {
 }
 /* Fountain out */
 function toFountain(doc) {
-  const box = document.createElement('div'); box.innerHTML = stripCp(doc.html);
+  const box = inertBox(stripCp(doc.html));
   const inl = el => { let o = ''; el.childNodes.forEach(n => { if (n.nodeType === 3) o += n.data; else if (n.nodeType === 1) { const t = inl(n); o += /^(B|STRONG)$/.test(n.nodeName) ? `**${t}**` : /^(I|EM)$/.test(n.nodeName) ? `*${t}*` : n.nodeName === 'U' ? `_${t}_` : n.nodeName === 'BR' ? '\n' : t; } }); return o; };
   const m = doc.meta || {}, head = [['Title', doc.title], ['Credit', m.author ? 'Written by' : ''], ['Author', m.author], ['Draft date', m.date]].filter(x => x[1]).map(([k, v]) => `${k}: ${v}`).join('\n');
   const out = []; let prev = '';
@@ -21750,7 +21755,7 @@ function toFountain(doc) {
 function fromFountain(text) {
   let src = String(text || '').replace(/\r\n?/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\[\[[\s\S]*?\]\]/g, '');
   const meta = {};
-  const tp = /^((?:[A-Za-z][A-Za-z ]*:[^\n]*\n(?:[ \t]+[^\n]*\n)*)+)\n/.exec(src.trimStart() + '\n');
+  const tp = /^((?:[A-Za-z][A-Za-z ]*:[^\n]*\n(?:[ \t][^\n]*\n)*)+)\n/.exec(src.trimStart() + '\n');
   if (tp && /^(title|credit|author|authors|source|draft date|contact)\s*:/im.test(tp[1])) {
     tp[1].split(/\n(?=[A-Za-z][A-Za-z ]*:)/).forEach(l => { const m = /^([^:]+):\s*([\s\S]*)$/.exec(l.trim()); if (m) meta[m[1].toLowerCase()] = m[2].split('\n').map(x => x.trim()).filter(Boolean).join(' '); });
     src = src.trimStart().slice(tp[0].length);
@@ -21825,7 +21830,7 @@ function scriptCueRows(root) { // video and podcast scripts: paragraphs that sta
 }
 function openScriptTools() {
   const d = curDoc(); if (!d) return; if (d.id === curDocId) syncEditor();
-  const box = document.createElement('div'); box.innerHTML = d.html;
+  const box = inertBox(d.html);
   const sp = d.form === 'screenplay', S = $('#scrBody');
   if (sp) {
     const sc = spScenes(box), total = sc.reduce((a, x) => a + x.pages, 0), cast = [...new Set(sc.flatMap(x => [...x.cast]))].filter(Boolean).sort();
@@ -21840,7 +21845,7 @@ function openScriptTools() {
     $('#scrNums').addEventListener('change', e => { d.layout.sceneNums = e.target.checked; markDirty(); if (d.id === curDocId) $('#page').classList.toggle('scene-nums', d.layout.sceneNums); });
   } else {
     const { rows, total } = scriptCueRows(box);
-    S.innerHTML = `<p class="small muted" style="margin-top:0">${rows.length} lines and cues, about ${fmtMin(total)} at ${(d.layout.script && d.layout.script.wpm) || 150} words a minute (Page setup → Script mode changes the pace).</p>
+    S.innerHTML = `<p class="small muted" style="margin-top:0">${rows.length} lines and cues, about ${fmtMin(total)} at ${+(d.layout.script && d.layout.script.wpm) || 150} words a minute (Page setup → Script mode changes the pace).</p>
       <div class="scr-make"><button data-mk="rundown">Rundown</button><span class="small muted">A table of every cue with its start time: for the host, the editor or the control room</span>
       <button data-mk="clean">Clean copy</button><span class="small muted">No notes, flags, marks or suggestions</span></div>`;
   }
@@ -22201,7 +22206,7 @@ function qpBuild() {
   const k = qpKind(), d = curDoc(), title = s => `<h1 class="qp-title">${esc(s)}</h1><p class="qp-sub">${esc(P.title || '')} · ${esc(fmtDay(new Date()))}</p>`;
   if (k === 'sel') return { name: (d.title || 'Selection') + ' (selection)', html: title(d.title || 'Selection') + `<div class="qp-body">${scrubHTML(qpSel)}</div>` };
   if (k === 'margin') {
-    const box = document.createElement('div'); box.innerHTML = stripCp(d.html);
+    const box = inertBox(stripCp(d.html));
     const rows = d.comments.map(c => { const sp = box.querySelector(`.cmt[data-cmt="${CSS.escape(c.id)}"]`); return `<div class="qp-mg">${sp && sp.textContent.trim() ? `<blockquote>${esc(sp.textContent.trim().slice(0, 600))}</blockquote>` : ''}<p>${esc(c.text)}</p><p class="qp-meta">${esc([c.author, c.date ? fmtDay(new Date(c.date)) : ''].filter(Boolean).join(' · '))}</p></div>`; });
     return { name: d.title + ' (margin notes)', html: title(`Margin notes: ${d.title}`) + rows.join('') };
   }

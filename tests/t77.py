@@ -44,7 +44,7 @@ async def main():
         # ---- where a copy runs from
         w = lambda href: pg.evaluate("h => { const u = new URL(h); return copyWhere(u); }", href)
         r = await w('https://anabasis.zerohistory.net/app/')
-        check('the new address is an official copy', r['kind'] == 'ok' and r['head'] == 'Official copy' and 'anabasis.zerohistory.net' in r['text'], r)
+        check('the new address is an official copy', r['kind'] == 'ok' and r['head'] == 'Official copy' and r['text'].find('anabasis.zerohistory.net') >= 0, r)
         check('…as are the test-build address, the old address and GitHub Pages', all([(await w(u))['kind'] == 'ok' for u in ('https://alpha.zerohistory.net/', 'https://zerohistory.net/anabasis/app/', 'https://gmichaelrapp.github.io/anabasis/')]))
         for u in ('https://anabasis.zerohistory.net.evil.example/app/', 'https://anabasis-zerohistory.net/app/', 'http://anabasis.zerohistory.net/app/', 'https://gmichaelrapp.github.io/other/', 'https://zerohistory.net/somewhere/'):
             r = await w(u)
@@ -67,7 +67,7 @@ async def main():
         r = await pick(old)
         check('…an older release too, saying a newer one is in use', 'Anabasis 2.12.0, exactly as released' in r['t'] and 'newer version' in r['t'], r)
         r = await pick(bad)
-        check('a changed file matches nothing, and the warning says what to do', 'Doesn’t match any release' in r['t'] and ' warn' in r['k'] and 'anabasis.zerohistory.net' in r['t'], r)
+        check('a changed file matches nothing, and the warning says what to do', 'Doesn’t match any release' in r['t'] and ' warn' in r['k'] and r['t'].find('anabasis.zerohistory.net') >= 0, r)
         check('…a draft release doesn’t count, and junk in GitHub’s answer is ignored and shown as text', r['imgs'] == 0 and not await pg.evaluate("window.__x || 0") and '2 releases' in r['t'], r['t'])
         check('only the release list was fetched (the file stayed here)', all(u.startswith('https://api.github.com/repos/gmichaelrapp/anabasis/releases?') for u in asked) and len(asked) == 3, asked)
         state['mode'] = 'limit'; r = await pick(good)
