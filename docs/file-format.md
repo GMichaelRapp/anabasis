@@ -139,6 +139,10 @@ A locked project is saved as an envelope around the encrypted JSON (since 3.0):
 - **recovery:** HKDF-SHA-256 of the recovery key’s 20 bytes, with `salt` and info `Anabasis recovery key`. The recovery key is written as 32 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (5 bits each), in groups of four.
 - **passkey:** HKDF-SHA-256 of the WebAuthn PRF output for credential `id` with input `prf` (empty salt, info `Anabasis passkey`). Offered only at the host `rp`.
 
+`keysAt` is when the entries last changed (a new password, recovery key or passkey). When two copies of a locked project merge, the one changed more recently keeps its entries.
+
+In a `.anabasis` package, a locked project is `project.sealed.json`: the same envelope with `"content": "sqlite"`, where `data` decrypts to the project database an unlocked package holds as `project.sqlite`, merge record included. Packages from 3.0 alphas before this held the project JSON instead, with no `content`; they still open.
+
 At most 12 entries are read. A file locked by 2.x has `"v": 1` and `"kdf": { "name": "PBKDF2", "hash": "SHA-256", "iter": 600000, "salt": "<base64>" }` in place of `keys`: the key is derived from the password directly. Anabasis 3.0 opens these and writes the new form when the project is next saved. Before writing a locked file, Anabasis decrypts what it is about to write and compares it with the original. If they differ, nothing is written.
 
 ## Changing the format

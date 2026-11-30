@@ -27,8 +27,8 @@ async def pw_enter(pg, text, button='#pwOk'):
     try: await pg.wait_for_selector('#pwDlg[open]', timeout=25000)
     except Exception:
         print('STATE no password dialog', await pg.evaluate("() => ({ title: typeof P !== 'undefined' && P && P.title, lock: typeof LOCK !== 'undefined' && !!LOCK, dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id) })")); raise
-    await pg.fill('#pw1', text)
-    if await pg.is_visible('#pw2'): await pg.fill('#pw2', text)
+    # fill both boxes in one step, so a busy machine can't show the second box after the test looked; the dialog's own button
+    await pg.evaluate("t => { $('#pw1').value = t; if (!$('#pw2Row').classList.contains('hidden')) $('#pw2').value = t; }", text)
     await pg.click(button)
 
 

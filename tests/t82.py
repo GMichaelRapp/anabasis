@@ -58,10 +58,13 @@ async def main():
         check('Checkpoints lists the automatic backups', r['rows'] >= 12 and r['on'], r)
         first = await pg.evaluate("async () => (await bkList())[0].id")
         await pg.evaluate("id => { const t = idb.get(BKD(id)); return t; }", first)
-        await pg.evaluate("async () => { const l = await bkList(); const real = l.find(x => !x.id.startsWith('old')); const li = $(`#bkList li[data-bk=\"${real.id}\"]`); li.querySelector('[data-a=restore]').click(); }")
+        await pg.evaluate("async () => { const l = await bkList(); let real = null; for (const x of l) { if (x.id.startsWith('old')) continue; const t = await bkText(x.id); if (t && t.includes('First change.') && !t.includes('Changed after the backup')) { real = x; break; } } /* the one from before the change, not one an automatic backup took since */ const li = $(`#bkList li[data-bk=\"${real.id}\"]`); li.querySelector('[data-a=restore]').click(); }")
         await pg.wait_for_timeout(400)
         check('Restore asks first, saying a backup of now is taken', await pg.evaluate("() => $('#askDlg').open && /backup of how it is now/.test($('#askMsg').textContent)"))
-        await pg.click('#askOk'); await pg.wait_for_timeout(1200)
+        await pg.click('#askOk')
+        try: await pg.wait_for_function("() => $('#editor').textContent.includes('First change.')", timeout=30000)  # a restore takes longer on a busy machine
+        except Exception: pass
+        await pg.wait_for_timeout(800)
         r = await pg.evaluate("async () => ({ txt: $('#editor').textContent, top: (await bkList())[0].reason })")
         check('…restores the project', 'First change.' in r['txt'] and 'Changed after the backup' not in r['txt'], r['txt'][:200])
         check('…and the copy of how it was is at the top of the list', r['top'] == 'before', r)
