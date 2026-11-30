@@ -117,6 +117,22 @@ Unknown fields are kept when Anabasis saves, so add-ons and future versions can 
 
 Anything outside this subset is removed when a file is opened (see [privacy](privacy.md#files-from-other-people)).
 
+## The .anabasis package (3.0)
+
+From 3.0, Save writes a `.anabasis` file: a zip that holds the same project as a SQLite database, so a long book saves and opens quickly and two copies can be merged. Projects in `.json` files still open, and save back as `.json` until you choose **Save project as…**. Rename a package to `.zip` to look inside:
+
+| File | What it holds |
+|---|---|
+| `manifest.json` | `app`, `package` (the package version, below), `format`, `appVersion`, `saved`, `locked`, `title`, and `files`: for each file Anabasis reads back, its size and SHA-256. A file whose checksum doesn't match isn't used. |
+| `project.sqlite` | The project. Tables: `meta` (top-level values, JSON), `docs` (`id`, `ord`, `title`, `html`, and `rest`: the document's other fields as JSON), `items` (every other list, one row per entry: `coll`, `ord`, `id`, `data` as JSON), `assets` (pictures: `id`, `mime`, `bytes`, `rest`), `crdt` (each document's merge record, a Yjs update) and `search` (an FTS5 index of documents, notes and sources). |
+| `pictures/<id>.<ext>` | Package 2: each picture as a file of its own, stored without compression (pictures are compressed already). Its `assets` row has no `bytes`, and `rest.file` names the file. |
+| `readable/NNN Title.md` | Every document as Markdown, with its citations formatted and pictures named, so the writing can be read without Anabasis. Not read back. |
+| `project.sealed.json` | A locked project, in place of `project.sqlite`, the pictures and the readable copies (see below). |
+
+Package versions: **1** (3.0 test builds alpha.1 and alpha.2) keeps pictures as blobs in the `assets` table; **2** (3.0) keeps an unlocked project's pictures as files of their own, which keeps memory down when a project has hundreds of megabytes of pictures. Anabasis 3.0 opens both. A package with a higher version than the copy of Anabasis opening it is refused with a message to update.
+
+Opening a package treats every part as untrusted: only the names above are read, sizes are capped before anything is unpacked, checksums must match, and the database may hold only the tables Anabasis makes. `tests/projfile.py` reads a package with nothing but Python's `zipfile` and `sqlite3`.
+
 ## Locked files
 
 A locked project is saved as an envelope around the encrypted JSON (since 3.0):
