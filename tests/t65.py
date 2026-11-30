@@ -2,7 +2,7 @@
 citations, a figure, a table and emoji survives the merge record unchanged; then two copies of a project are edited
 apart and merged: separate paragraphs, the same paragraph, both rewriting one sentence, one deleting what the other
 edited, both adding at the end, new documents, notes and sources. Also: copies started separately are refused, the
-record travels inside the .anabasis package, a merge from a real file works end to end, and a big book is timed."""
+record travels inside the .anabasis package, a merge from a real file works end to end, the Export menu command, the iPad pickers, and a big book is timed."""
 import asyncio, base64, json, time
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from env import URL
@@ -133,6 +133,19 @@ async def main():
         check('their new note comes in too, and a safety copy is kept first', st['note'] and st['safety'], st)
         refused = await pg.evaluate("""(async () => { const keep = P.id; P.id = 'p-not-this'; let msg = ''; const orig = window.ask; window.ask = async (t, m) => { msg = m; return true; }; await mergeCopy(new File([PK0], 'Old.anabasis')); window.ask = orig; P.id = keep; return msg; })()""")
         check('a copy of a different project is refused with a reason', 'different project' in refused, refused)
+        # the command lives in the Export menu (where people look for it), and picks a file where there's no file-system picker
+        await pg.evaluate("() => { window.showOpenFilePicker = undefined; document.querySelectorAll('dialog[open]').forEach(d => d.close()); }")
+        await pg.click('#btnExport')
+        async with pg.expect_file_chooser(timeout=5000) as fc: await pg.click('#exportMenu [data-x=mergecopy]')
+        ch = await fc.value
+        acc = await ch.element.get_attribute('accept')
+        check('Export has Merge another copy of this project…, and it asks for a project file', acc == '.anabasis', acc)
+        await ch.set_files([])
+        ipad = await b.new_context(user_agent='Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')
+        pgi = await ipad.new_page(); await pgi.goto(URL); await pgi.wait_for_timeout(800)
+        r = await pgi.evaluate("() => ({ open: $('#fileOpen').accept, merge: pickAccept('.anabasis'), csv: pickAccept('.csv') })")
+        check('on an iPad, the project pickers don’t name .anabasis (Safari would grey the file out); others still filter', r == {'open': '', 'merge': '', 'csv': '.csv'}, r)
+        await ipad.close()
 
         # ---- 9. a big book: time and size
         r = await pg.evaluate("""(() => {

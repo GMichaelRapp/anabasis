@@ -60,7 +60,7 @@ Save on one device and wait for the sync service to bring the file across before
 
 ### Merge another copy
 
-In Safari and Firefox, or for a copy someone else has been working on, open the command search (Ctrl+K, ⌘K on a Mac) and choose **Merge another copy of this project**, then pick the other `.anabasis` file. It merges the same way: edits from both copies are kept, and sentences both of you rewrote are outlined for you to choose between.
+In Safari and Firefox, or for a copy someone else has been working on, choose **Merge another copy of this project…** in the Export menu (or search for it with Ctrl+K, ⌘K on a Mac), then pick the other `.anabasis` file. It merges the same way: edits from both copies are kept, and sentences both of you rewrote are outlined for you to choose between.
 
 To send a co-writer a copy and take their work back, see **Send a copy for review or co-writing** in [Exporting](Exporting).
 

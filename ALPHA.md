@@ -1,11 +1,10 @@
-# Anabasis 3.0 alpha
+# Test builds of Anabasis
 
-This branch (`v3-alpha`) is where Anabasis 3.0 is being built: the same browser app, made excellent for writing
-and research, plus everything planned for 2.13. It is for testing only. Version 2.12 on the website is still the
-one to use for real work.
+Anabasis 3.0 was built on the `v3-alpha` branch and tested in public as pre-releases (3.0.0-alpha.1 and alpha.2) at
+alpha.zerohistory.net before its release on 30 November 2026. This page records how that worked, how the 3.0
+project file and merging are put together, and how to publish a test build of a later version the same way.
 
-**Use copies.** Open copies of your projects in the alpha, never your only copy. The file format may still change
-before 3.0 is released.
+**Testers of a test build: use copies.** Open copies of your projects in a test build, never your only copy.
 
 ## The shape of 3.0
 
@@ -49,10 +48,10 @@ The storage probe (`python tools/probe/probe.py`, which builds `dist/probe.html`
 keeping a database in its private storage. The Storage probe workflow runs it in Chromium, Firefox and WebKit on
 every change; open it yourself in real Safari and on an iPad.
 
-## What's next on this branch
+## Before a release
 
-A beta, then the stress tests in Part 6 of the design document (merging included), then 3.0. The plan lives in the
-design document, *Anabasis 3.0: User Guide and Design*.
+The stress tests in `tests/stress/` (Part 6 of the 3.0 design) run in Chromium, Firefox and WebKit before every
+release to `main`, weekly, and when they change. See `tests/stress/README.md`.
 
 ## How the project package is put together
 
