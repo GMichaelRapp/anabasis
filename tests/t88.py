@@ -11,9 +11,9 @@ IMPORT = """async t => { pickFile = async () => new File([t], 'settings.json', {
   return { open: $('#stxDlg').open, areas: $$('#stxList input').map(i => [i.dataset.stx, i.checked]), toast: $('#toast').textContent }; }"""
 
 
-async def restart(pg):  # press the dialog's button and wait for Anabasis to have started again
-    await pg.evaluate("window.__before = 1"); await pg.click('#stxOk')
-    await pg.wait_for_function("() => !window.__before && typeof PREFS !== 'undefined' && document.readyState === 'complete'", timeout=20000); await pg.wait_for_timeout(1200)
+async def restart(pg):  # press the dialog's button: the settings take hold in the open page, which isn't reloaded
+    await pg.evaluate("window.__same = 1"); await pg.click('#stxOk'); await pg.wait_for_timeout(500)
+    assert await pg.evaluate("() => window.__same === 1"), 'the page reloaded'
 
 
 async def main():
@@ -53,7 +53,7 @@ async def main():
         await restart(B)
         r = await B.evaluate("() => ({ name: PREFS.myName, size: PREFS.scrSize, tw: PREFS.twAlways, hid: PREFS.tbHidden, zoom: PREFS.readerZoom, off: PREFS.offline, tpl: (PREFS.noteTpls || [])[0], gh: { repo: ghCfg().repo, auto: ghCfg().auto, remember: !!ghCfg().remember }, tok: ghToken(),"
                              " pal: paletteNow(), theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), uses: (PREFS.uses || {})['d:settingsDlg'] || 0 })")
-        check('…and after Anabasis restarts, they’re in force: writing, layout, reading, saving, tools', r['name'] == 'Dana Whitfield' and r['size'] == 19 and r['tw'] and r['hid'] == ['cite', 'mark'] and r['zoom'] == 1.4 and r['off'] and r['tpl']['name'] == 'Archive box', r)
+        check('…and they’re in force at once, without a restart: writing, layout, reading, saving, tools', r['name'] == 'Dana Whitfield' and r['size'] == 19 and r['tw'] and r['hid'] == ['cite', 'mark'] and r['zoom'] == 1.4 and r['off'] and r['tpl']['name'] == 'Archive box', r)
         check('…the theme and your own colors too', r['pal'] == 'custom' and r['theme'] == 'dark' and r['bg'].upper() == '#101820', r)
         check('…GitHub’s repository and settings, with no token and nothing remembered', r['gh'] == {'repo': 'dana/backups', 'auto': True, 'remember': False} and r['tok'] == '', r)
         check('…and this browser’s own counts aren’t replaced', r['uses'] < 40, r)
@@ -72,19 +72,26 @@ async def main():
         check('Reset lists every area, none chosen until you choose', r['open'] and len(r['areas']) == 6 and not any(c for a, c in r['areas']) and r['ok'] and r['danger'], r)
         await B.evaluate("() => { $('#stxList input[data-stx=writing]').checked = true; $('#stxList').dispatchEvent(new Event('change')); }")
         await restart(B)
-        r = await B.evaluate("() => ({ name: PREFS.myName || '', size: PREFS.scrSize, tw: !!PREFS.twAlways, hid: PREFS.tbHidden, pal: paletteNow(), off: !!PREFS.offline, title: P.title })")
-        check('resetting Writing puts its settings back and leaves layout, theme and saving alone', r['name'] == '' and r['size'] is None and not r['tw'] and r['hid'] == ['cite', 'mark'] and r['pal'] == 'custom' and r['off'], r)
+        r = await B.evaluate("() => ({ name: PREFS.myName || '', size: PREFS.scrSize, tw: !!PREFS.twAlways, spell: PREFS.spellcheck, goal: PREFS.uncitedMin, hid: PREFS.tbHidden, pal: paletteNow(), off: !!PREFS.offline, title: P.title, stored: JSON.parse(localStorage.getItem('commonplace.prefs')).myName || '' })")
+        check('resetting Writing puts its settings back to how they start (spellcheck on, 40 words) and leaves layout, theme and saving alone', r['name'] == '' and r['size'] is None and not r['tw'] and r['spell'] is True and r['goal'] == 40 and r['hid'] == ['cite', 'mark'] and r['pal'] == 'custom' and r['off'] and r['stored'] == '', r)
         await B.evaluate("() => { $('#stReset'); openSettings(); $('#stReset').click(); $('#stxList input[data-stx=look]').checked = true; $('#stxList').dispatchEvent(new Event('change')); }")
         await restart(B)
-        r = await B.evaluate("() => ({ hid: PREFS.tbHidden || null, pal: paletteNow(), custom: localStorage.getItem(PAL_CUSTOM_KEY) })")
-        check('resetting Look and layout brings back the standard theme and toolbar', r['hid'] is None and r['pal'] == 'map' and r['custom'] is None, r)
+        r = await B.evaluate("() => ({ hid: PREFS.tbHidden || null, pal: paletteNow(), custom: localStorage.getItem(PAL_CUSTOM_KEY), shown: document.documentElement.dataset.palette, bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toUpperCase() })")
+        check('resetting Look and layout brings back the standard theme and toolbar, on screen at once', r['hid'] is None and r['pal'] == 'map' and r['custom'] is None and r['shown'] == 'map' and r['bg'] != '#101820', r)
 
         # ---- the work survives a restart, unsaved changes and all
         await B.evaluate("() => { editor.innerHTML = '<p>Typed just before importing.</p>'; onEdit(); }"); await B.wait_for_timeout(200)
         r = await B.evaluate(IMPORT, text)
         await restart(B)
         r = await B.evaluate("() => ({ txt: editor.textContent, dirty: dirtyFile })")
-        check('unsaved writing is still there after the restart, still marked unsaved, with no “leave page?” prompt', 'Typed just before importing.' in r['txt'] and r['dirty'], r)
+        check('unsaved writing is untouched, still marked unsaved', 'Typed just before importing.' in r['txt'] and r['dirty'], r)
+        # a locked project stays open: no restart, so no password to enter again
+        await B.evaluate("async () => { LOCK = await newLock('correct horse battery'); document.body.classList.add('locked'); }")
+        r = await B.evaluate(IMPORT, text)
+        await restart(B)
+        r = await B.evaluate("() => ({ locked: !!LOCK, pw: $('#pwDlg').open, name: PREFS.myName })")
+        check('a locked project stays open and unlocked while settings are imported', r == {'locked': True, 'pw': False, 'name': 'Dana Whitfield'}, r)
+        await B.evaluate("() => { LOCK = null; document.body.classList.remove('locked'); }")
 
         # ---- a hostile or broken file
         bad = {'app': 'Anabasis', 'kind': 'settings', 'v': 1, 'areas': {

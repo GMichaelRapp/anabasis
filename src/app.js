@@ -336,7 +336,8 @@ const idb = (() => {
 })();
 const PREFS_KEY = 'commonplace.prefs';
 const POPOUT = (() => { const m = /[#&]popout=(notes|sources|desk|doc)(?:&dv=([a-z]+))?(?:&doc=([\w-]+))?/.exec(location.hash); return m ? { view: m[1], dv: m[2] || '', doc: m[3] || '' } : null; })();
-let PREFS = { remindMins: 15, sessionGoal: 0, typewriter: true, dimOthers: true, uncitedMin: 40, spellcheck: true };
+const PREFS_DEF = { remindMins: 15, sessionGoal: 0, typewriter: true, dimOthers: true, uncitedMin: 40, spellcheck: true }; // what a setting is when nothing's been chosen
+let PREFS = Object.assign({}, PREFS_DEF);
 try { Object.assign(PREFS, JSON.parse(lsGet(PREFS_KEY) || '{}')); } catch (e) {}
 const savePrefs = () => (POPOUT ? false : lsSet(PREFS_KEY, JSON.stringify(PREFS)));
 let autosaveOk = true, dirtySince = null, snoozeUntil = 0, lastFileName = '';
@@ -2820,8 +2821,7 @@ document.addEventListener('keydown', e => {
 });
 // a last copy as the page closes: written at once, so plainly; for a locked project there's no time to encrypt it, so it's
 // left to the sealed copy written a moment after each change (3.0: earlier versions wrote this one in plain text)
-let LEAVING = false; // set just before Anabasis reloads itself, once the working copy is safely stored
-window.addEventListener('beforeunload', e => { if (dirtyFile && !LEAVING) { syncEditor(); if (LOCK) persistLocal(); else lsSet(STORE_KEY, sessionRecord()); e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (dirtyFile) { syncEditor(); if (LOCK) persistLocal(); else lsSet(STORE_KEY, sessionRecord()); e.preventDefault(); e.returnValue = ''; } });
 
 function renderAll() { try { padSync(); trashCount(); slushCount(); } catch (e) { /* set up below */ } $('#projTitle').value = P.title; renderDocList(); renderNoteList(); renderSourceList(); if (typeof renderResearch === 'function') renderResearch(); if (!POPOUT && POPS.size) popSync(); setTimeout(qmAsideToast, 1800); }
 
@@ -3230,14 +3230,18 @@ function settingsApply(parsed, which) {
 }
 function settingsReset(which) {
   for (const a of ST_AREAS.filter(a => which.includes(a.k))) {
-    a.keys.forEach(k => { if (k === 'gh') { const g = ghCfg(); Object.assign(g, { repo: '', branch: 'main', folder: 'anabasis', auto: false }); } else delete PREFS[k]; });
+    a.keys.forEach(k => { if (k === 'gh') { const g = ghCfg(); Object.assign(g, { repo: '', branch: 'main', folder: 'anabasis', auto: false }); } else if (k in PREFS_DEF) PREFS[k] = PREFS_DEF[k]; else delete PREFS[k]; });
     (a.store || []).forEach(x => { try { localStorage.removeItem(ST_STORE[x]()); } catch (e) {} });
   }
   savePrefs();
 }
-async function settingsReload(msg) { // most settings take hold as Anabasis starts: store the work, then start again
-  toast(msg); try { if (curDocId) syncEditor(); await persistLocal(); } catch (e) {}
-  LEAVING = true; setTimeout(() => location.reload(), 900);
+function settingsLive() { // put imported or reset settings in force in the open page (no restart, so a locked project stays open)
+  applyPalette(); applyScreen(); applyWritingView(); editor.spellcheck = PREFS.spellcheck !== false;
+  if (innerWidth > 860) document.body.classList.toggle('side-hidden', !!PREFS.sideHidden);
+  try { TB_PB.layout(); } catch (e) {}
+  ORS = null; ORC.rot = {}; snoozeUntil = 0;
+  sgRefresh(); checkReminder(); renderOutline(); updateTargets();
+  if (homeOn) renderHome();
 }
 let STX = null; // the open import or reset: { mode, parsed }
 function stxOpen(mode, parsed) {
@@ -3248,7 +3252,7 @@ function stxOpen(mode, parsed) {
     : `This file has settings for the areas below${parsed.version ? `, from Anabasis ${parsed.version}` : ''}. The ones you choose replace this browser’s. Your projects aren’t touched.`;
   $('#stxList').innerHTML = list.map(a => `<label class="stx-row"><input type="checkbox" data-stx="${a.k}" ${mode === 'reset' ? '' : 'checked'}><span><b>${esc(a.name)}</b><span class="small muted">${esc(a.note)}</span></span></label>`).join('');
   $('#stxOk').textContent = mode === 'reset' ? 'Reset' : 'Import'; $('#stxOk').classList.toggle('danger', mode === 'reset');
-  $('#stxNote').textContent = 'Anabasis restarts to apply them. Your work is kept.' + (LOCK ? ' You’ll be asked for this project’s password again.' : '');
+  $('#stxNote').textContent = 'They take effect at once. Side-by-side panes and workspaces follow the next time you open them.';
   stxSync(); $('#stxDlg').showModal();
 }
 const stxSync = () => { $('#stxOk').disabled = !$$('#stxList input:checked').length; };
@@ -3257,8 +3261,9 @@ $('#stxCancel').addEventListener('click', () => { $('#stxDlg').close(); STX = nu
 $('#stxOk').addEventListener('click', async () => {
   const which = $$('#stxList input:checked').map(i => i.dataset.stx); if (!which.length || !STX) return;
   const { mode, parsed } = STX; STX = null; $('#stxDlg').close(); $('#settingsDlg').close();
-  if (mode === 'reset') { settingsReset(which); await settingsReload(`Reset: ${which.map(k => ST_AREAS.find(a => a.k === k).name).join(', ')}. Restarting…`); }
-  else { settingsApply(parsed, which); await settingsReload('Settings imported. Restarting…'); }
+  const names = which.map(k => ST_AREAS.find(a => a.k === k).name).join(', ');
+  if (mode === 'reset') settingsReset(which); else settingsApply(parsed, which);
+  settingsLive(); toast(mode === 'reset' ? `Reset: ${names}.` : `Settings imported: ${names}.`);
 });
 $('#stExport').addEventListener('click', () => {
   download('Anabasis settings ' + todayKey() + '.json', JSON.stringify(settingsExport(), null, 2), 'application/json');

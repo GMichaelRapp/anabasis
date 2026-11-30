@@ -122,7 +122,7 @@ The `.json` file is plain, documented JSON, so your work is never locked in. Doc
 Settings belong to the browser they’re made in. To take them to another browser or computer, open **Settings → This browser → Your settings**:
 
 - **Export settings…** saves them to a file, `Anabasis settings` and the date.
-- **Import settings…** in the other browser reads that file, lists the areas it holds, and replaces the ones you choose. Anabasis then restarts to apply them; your work, saved or not, is kept.
+- **Import settings…** in the other browser reads that file, lists the areas it holds, and replaces the ones you choose. They take effect at once, and your work isn’t touched. Side-by-side panes and workspaces follow the next time you open them.
 - **Reset…** puts the areas you choose back as they were when you first opened Anabasis.
 
 The areas are **Writing** (your name, word goals, the save reminder, the page on screen, typewriter scrolling and dimming, spellcheck, freewriting, manuscript format), **Look and layout** (theme and your own colors, the toolbar, Project home’s cards, the sidebar, side-by-side panes and workspaces), **Reading and the prompter**, **Starting and saving** (opening to Project home, autosave to the file, automatic backups, update checks, working offline, the idle lock), **Research tools** (your note templates, the Oracle’s manner, special characters, transliteration, the review message, board and plan views) and **GitHub backup** (repository, branch, folder, automatic backups).

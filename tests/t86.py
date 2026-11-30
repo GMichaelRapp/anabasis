@@ -24,13 +24,21 @@ def serve():  # passkeys need a secure context that isn't a file: localhost over
 
 
 async def pw_enter(pg, text, button='#pwOk'):
-    await pg.wait_for_selector('#pwDlg[open]', timeout=25000); await pg.fill('#pw1', text)
+    try: await pg.wait_for_selector('#pwDlg[open]', timeout=25000)
+    except Exception:
+        print('STATE no password dialog', await pg.evaluate("() => ({ title: typeof P !== 'undefined' && P && P.title, lock: typeof LOCK !== 'undefined' && !!LOCK, dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id) })")); raise
+    await pg.fill('#pw1', text)
     if await pg.is_visible('#pw2'): await pg.fill('#pw2', text)
     await pg.click(button)
 
 
 async def until(pg, js, timeout=30000):
-    await pg.wait_for_function(js, timeout=timeout)
+    try: await pg.wait_for_function(js, timeout=timeout)
+    except Exception:  # say where things stood, so a failure on a slow machine can be read from the log
+        print('STATE waiting for', js[:160]); print('STATE', await pg.evaluate("""() => ({ title: typeof P !== 'undefined' && P && P.title, lock: typeof LOCK !== 'undefined' && !!LOCK, from: typeof LOCK !== 'undefined' && LOCK && 'from' in LOCK,
+          dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id), pwTitle: document.querySelector('#pwTitle')?.textContent, pwMsg: document.querySelector('#pwMsg')?.textContent,
+          toast: document.querySelector('#toast')?.textContent, body: document.body.className })"""))
+        raise
 
 TOASTED = "t => document.querySelector('#toast').textContent.includes(t)"
 
@@ -122,8 +130,8 @@ async def main():
         check('…making a new one replaces the old one', r['oneRecovery'] == 1 and r['oldStops'] == 'refused', r)
 
         # ---- changing the password rewraps the key; the recovery key keeps working
-        await pg.evaluate("() => { lockSetPassword('New password', 'x'); }")
-        await pw_enter(pg, 'a different long passphrase'); await pg.wait_for_function(TOASTED, arg='Password changed', timeout=30000)
+        await pg.evaluate("() => { window.__salt = LOCK.wraps.find(w => w.type === 'password').salt; lockSetPassword('New password', 'x'); }")
+        await pw_enter(pg, 'a different long passphrase'); await until(pg, "() => LOCK.wraps.find(w => w.type === 'password').salt !== window.__salt")
         r = await pg.evaluate(f"""async () => {{ const env = JSON.parse(await projectFileText()), out = {{}};
           for (const p of ['{PW}', 'a different long passphrase']) {{ try {{ await openSealed(env, p); out[p] = 'opens'; }} catch (e) {{ out[p] = 'refused'; }} }}
           out.rk = sameBytes(await rawFromRecovery(wrapsOf(env), window.__rk), LOCK.raw); out.n = env.keys.length; return out; }}""")
@@ -138,7 +146,8 @@ async def main():
         await pg.click('#pwRec'); await pg.wait_for_selector('#askDlg[open]'); await pg.fill('#askInput', await pg.evaluate("window.__rk")); await pg.click('#askOk')
         await until(pg, "() => document.querySelector('#pwDlg').open && document.querySelector('#pwTitle').textContent === 'Choose a new password'")
         title = await pg.text_content('#pwTitle'); confirm = await pg.is_visible('#pw2')
-        await pw_enter(pg, 'third passphrase, chosen after'); await pg.wait_for_function(TOASTED, arg='Password changed', timeout=30000)
+        await pg.evaluate("() => { window.__salt = LOCK.wraps.find(w => w.type === 'password').salt; }")
+        await pw_enter(pg, 'third passphrase, chosen after'); await until(pg, "() => LOCK.wraps.find(w => w.type === 'password').salt !== window.__salt")
         r = await pg.evaluate("""async () => { const env = JSON.parse(await projectFileText()); try { await openSealed(env, 'third passphrase, chosen after'); return 'opens'; } catch (e) { return 'refused'; } }""")
         check('the unlock dialog offers the recovery key (and no passkey in a file: copy)', vis and not pk, (vis, pk))
         check('…says when what was typed isn’t a recovery key', 'isn’t a recovery key' in (msg or ''), msg)
