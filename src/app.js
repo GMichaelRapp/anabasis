@@ -14,7 +14,7 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '3.0.0-alpha.2';
+const APP_VERSION = '3.0.0-alpha.3';
 const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labeled reports, alpha updates
 /* File-format migrations. Each step takes a project at version n and returns it at n + 1.
    Add a step here whenever the shape of the saved file changes, and bump FORMAT. */
@@ -12194,6 +12194,16 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
+  '3.0.0-alpha.3': ['The third test build: sync folders, backups, a stronger lock, the manuscript map, Projects, script tools and more. Keep backups of anything you write here.',
+    'Sync folders: keep the project file in a folder Drive, iCloud or OneDrive syncs, with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself. Locked projects merge too, with no password to enter.',
+    'Automatic backups every half hour of work, kept in this browser (Project checkpoints), and a backup folder that gets a dated copy each time you save.',
+    'A stronger lock: a key of the project’s own, opened by your password, a recovery key you print or save, or a passkey (Touch ID, Face ID, Windows Hello).',
+    'The manuscript map: every chapter as a column of section cards. Drag a section to another chapter, or a chapter to another place in the book.',
+    'Projects (Project home): every project opened in this browser, and a search across all of them.',
+    'Stay on this version (Settings) keeps the version you have until you choose to update. About this copy (Help) says whether the copy you’re using is official, and checks any anabasis.html against the releases.',
+    'Script tools: scenes with their length and cast, numbered scenes, a clean copy, sides and a shot list; a rundown with cue times for video and podcast scripts.',
+    'The Oracle follows the thread of what you’ve said, and Socrates listens harder: a definition that only repeats the word is sent back, and “I don’t know” becomes a research question.',
+    'Also: pre-writing tools (a mind map, a question grid), WordStar blocks and markers, Explain it plainly, an annotated bibliography, review copies for comments only, slope charts, timeline eras, words on maps, your settings in another browser, and a faster start on older computers.'],
   '3.0.0-alpha.2': ['The second test build: new templates and parts, paper details, screenplays, research tools, co-author comments from Word and PDF, known and unknown, quick print, walkthroughs, tables, captions and writing patterns. Keep backups of anything you write here.',
     'Paper details in Page setup: affiliation, ORCID, funding, conflicts of interest, correspondence and a running head, in the title block and every export.',
     'Screenplays: scene headings, action, characters, parentheticals, dialogue and transitions in standard format. Tab changes the element, Enter moves to the next, and Fountain files go in and out. Video and podcast scripts get cues (VO, SOT, B-roll and more) in Insert.',
