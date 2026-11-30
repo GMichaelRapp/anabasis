@@ -84,8 +84,11 @@ async def main():
                 n3 = await pg.evaluate("(async () => { const pk = await packageOpen(new Uint8Array(await window.__pk.arrayBuffer())); return Object.values(pk.o.assets).filter(a => a.data && a.data.length > 1e5).length; })()")
                 rep.check('the saved package holds every picture', n3 == N, n3)
             # the working copy in this browser, pictures and all, once it's written (a big book's pictures take a while)
+            t_w = time.time(); waited = 'written'
             try: await pg.wait_for_function(f"(async () => {{ if (keptWarned) return true; if (bkBusy || !bkLast) return false; const i = JSON.parse((await idb.get(ASSET_KEY)) || '{{}}'); return Object.keys(i).length === {N} && !!(await idb.get(STORE_KEY)); }})()", timeout=300000, polling=1000)
-            except Exception: pass
+            except Exception as e: waited = 'not written: ' + str(e).split('\n')[0][:160]
+            before = await pg.evaluate("(async () => { const i = await idb.get(ASSET_KEY); return { rec: !!(await idb.get(STORE_KEY)), index: i ? Object.keys(JSON.parse(i)).length : -1 }; })()")
+            print(f'  working copy before closing: {waited} after {time.time() - t_w:.1f} s, {before}')
             no_room = await pg.evaluate("keptWarned")
             w.cancel()
             # a new tab (opened before this one closes, as Firefox needs a window to open one from)

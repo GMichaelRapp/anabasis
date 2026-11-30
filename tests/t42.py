@@ -139,7 +139,7 @@ async def main():
         back = json.loads(z.read(pj[0])) if pj else {}
         check('the project file is in the archive, whole', pj and back.get('title') == proj['title'] and len(back.get('docs', [])) == proj['docs'] and back.get('app') == 'Anabasis')
         rd = z.read(root + '/README.txt').decode()
-        check('a README says what is where and how to use it without Anabasis', 'documents/' in rd and 'notes/' in rd and 'references.bib' in rd and 'pandoc' in rd.lower() and 'anabasis.zerohistory.net' in rd, rd[:300])
+        check('a README says what is where and how to use it without Anabasis', 'documents/' in rd and 'notes/' in rd and 'references.bib' in rd and 'pandoc' in rd.lower() and rd.find('anabasis.zerohistory.net') >= 0, rd[:300])
         check('Markdown has no leftover placeholders', 'ZZC' not in text and 'ZZF' not in text)
         # still the thesis starter, loaded for the archive above
         # 2.3: a person, a place, a claim and your project

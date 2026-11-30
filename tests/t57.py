@@ -47,6 +47,19 @@ async def main():
         check('Markdown: entities decoded once', await pg.evaluate("plainToMd('A &amp;lt;b&amp;gt; &amp; <i>C</i>')") == 'A &lt;b&gt; & *C*')
         check('messages between windows go to our own origin only', await pg.evaluate("POP_TO === (/^https?:/.test(location.origin) ? location.origin : '*') && popFromUs({ origin: 'https://evil.example' }) === false"))
         check('a saved copy of an ordinary project is unchanged by the hardening', await pg.evaluate("(() => { const a = JSON.parse(projectJSON()); const b = JSON.parse(JSON.stringify(normalize(JSON.parse(projectJSON())))); return JSON.stringify(a.notes.map(n => [n.id, n.kind, n.pile])) === JSON.stringify(b.notes.map(n => [n.id, n.kind, n.pile])); })()"))
+        # ---- 3.0, after CodeQL's first look at main: document fields, document HTML read inertly, the ledger, Fountain
+        r = await pg.evaluate("""(() => { const raw = JSON.parse(projectJSON()), d = raw.docs[0], E = 'x"><img src=x onerror="window.PWN=1">';
+          Object.assign(d, { role: E, status: E, deadline: E }); d.layout.script = { on: 1, wpm: E }; d.layout.sceneNums = E;
+          const n = normalize(raw).docs[0]; return { role: n.role, status: n.status, deadline: n.deadline, script: n.layout.script, sn: n.layout.sceneNums }; })()""")
+        check('a document’s role, status, deadline and script pace from a file are only the values Anabasis makes', r == {'role': 'body', 'status': '', 'deadline': '', 'script': {'on': True, 'wpm': 150}, 'sn': True}, r)
+        r = await pg.evaluate("""(() => { window.PWN3 = 0; const box = inertBox('<p>Hi <img src="https://x.invalid/a.png" onerror="window.PWN3=1"></p>');
+          return new Promise(res => setTimeout(() => res({ text: box.textContent, img: box.querySelectorAll('img').length, ran: window.PWN3,
+            loading: performance.getEntriesByType('resource').some(e => e.name.includes('x.invalid')) }), 400)); })()""")
+        check('document HTML read for its text loads nothing and runs nothing', r == {'text': 'Hi ', 'img': 1, 'ran': 0, 'loading': False}, r)
+        r = await pg.evaluate("""(() => { const L = { events: [{ k: 'constructor', d: 'x' }, { k: '__proto__', d: 'x' }, { k: 'toString', d: 'x' }] }; try { return JSON.stringify(qmReplay(L)); } catch (e) { return 'threw ' + e.message; } })()""")
+        check('a ledger event of an unknown kind is skipped, even one named like a built-in', r == '[]', r)
+        t = await pg.evaluate("""(() => { const s = 'A:\\n' + ' '.repeat(100000) + 'x'; const t0 = performance.now(); fromFountain(s); return performance.now() - t0; })()""")
+        check('a crafted Fountain title page is read quickly', t < 500, t)
         await b.close()
     print('ERRS', json.dumps(errs))
     _sys.exit(0 if ok and not errs else 1)

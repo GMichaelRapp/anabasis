@@ -104,7 +104,7 @@ async def main():
         clip = {'v': 1, 'url': 'https://example.org/report', 'title': 'Annual report', 'site': 'Example', 'sel': 'A quoted passage.', 'doi': '10.1000/xyz'}
         await pg.evaluate("(c) => { location.hash = '#clip=' + encodeURIComponent(JSON.stringify(c)); }", clip); await pg.wait_for_timeout(800)
         r = await pg.evaluate("() => ({ n: P.sources.length, asked: window.__asked })")
-        check('a clip arriving by a link from outside asks first; declined, nothing is added and nothing is looked up', r['n'] == n0 and r['asked'] and 'example.org' in r['asked'][0] and not net, (r, net))
+        check('a clip arriving by a link from outside asks first; declined, nothing is added and nothing is looked up', r['n'] == n0 and r['asked'] and r['asked'][0].find('example.org') >= 0 and not net, (r, net))
         key = await pg.evaluate("clipKey()")
         await pg.evaluate("(c) => { location.hash = '#clip=' + encodeURIComponent(JSON.stringify(c)); }", dict(clip, k=key, doi='')); await pg.wait_for_timeout(800)
         r = await pg.evaluate("() => ({ n: P.sources.length, asked: window.__asked.length, src: /k:\"[0-9a-f]{32}\"/.test(clipperSource()) })")

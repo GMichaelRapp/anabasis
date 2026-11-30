@@ -6,6 +6,7 @@ and everything works again when the network returns.
 
 The network is played by the test: every request to the outside is answered (or not) by a route in the browser,
 so nothing leaves the machine."""
+import urllib.parse
 import asyncio, json, time
 from playwright.async_api import async_playwright
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -26,8 +27,10 @@ async def route(r):
     if m == 'hang': return  # never answered
     if m == 'flaky' and hash(u + str(time.time())) % 2: return await r.abort('connectionreset')
     if m == 'slow': await asyncio.sleep(4)
-    body = (CSL if 'doi.org/' in u and 'crossref' not in u else OL if 'openlibrary' in u else CITOID if 'wikipedia' in u
-            else WAYBACK if 'archive.org' in u else XREF if 'crossref' in u else {})
+    host = urllib.parse.urlsplit(u).hostname or ''
+    on = lambda d: host == d or host.endswith('.' + d)
+    body = (CSL if on('doi.org') else OL if on('openlibrary.org') else CITOID if on('wikipedia.org')
+            else WAYBACK if on('archive.org') else XREF if on('crossref.org') else {})
     await r.fulfill(status=200, content_type='application/json', body=json.dumps(body))
 
 
