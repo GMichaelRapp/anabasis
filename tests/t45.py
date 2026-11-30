@@ -21,11 +21,12 @@ COVER = {
     'My library, searching sources & submissions': 'Sources',
     'Revising & copyediting': 'Revising-and-Copyediting', 'Contents, numbering, books & submission packages': 'Exporting',
     'Your desk: themes, workspaces, tasks & sketches': 'Your-Desk',
+    'Charts, maps, timelines & relationships': 'Charts-Maps-and-Data', 'Data & dashboards': 'Charts-Maps-and-Data', 'Data in the writing': 'Charts-Maps-and-Data',
 }
 # Help sections whose wiki pages are still to be written
 PENDING = {
-    'Drafting', 'Nonfiction tools', 'Cross-references', 'Equations', 'Charts, maps, timelines & relationships', 'Data & dashboards',
-    'Data in the writing', 'Beside the writing & in other windows', 'Research: threads, claims, review keys & questions',
+    'Drafting', 'Nonfiction tools', 'Cross-references', 'Equations',
+    'Beside the writing & in other windows', 'Research: threads, claims, review keys & questions',
     'Settings for the screen', 'Getting-started tips', 'Co-writing and review', 'Suggest mode & working with editors', 'Drafts',
     'Figures, tables & the margin', 'Planning', 'Index', 'Binder & manuscripts', 'Keyboard', 'Open-source components',
 }

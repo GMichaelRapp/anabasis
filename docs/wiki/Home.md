@@ -14,6 +14,7 @@ Anabasis is a word processor for research writing that runs as a single web page
 - **[Sources](Sources)**: adding sources by DOI, ISBN or web address, importing from Zotero and BibTeX, source types and ratings, the reading list, the source audit, retractions, duplicates, evidence fingerprints, searching inside sources, and My library across projects.
 - **[Notes and the board](Notes-and-the-Board)**: quote, paraphrase, summary and idea notes, linking notes to each other, and sorting them on the board before you draft.
 - **[Planning and structure](Planning-and-Structure)**: the manuscript map, the mind map and question grid, and WordStar’s blocks and place markers.
+- **[Charts, maps and data](Charts-Maps-and-Data)**: charts from data (slope charts too), maps with markers, routes, areas and text, timelines with groups and eras, datasets and dashboards, including ones built from the project itself.
 - **[Reading PDFs and ePubs](Reading-PDFs)**: the reader, for PDFs and DRM-free ePubs; quote and paraphrase notes with page numbers, highlights in four colors, quoting straight into the draft, reading aloud, where you left off and the reading list; and Take notes, which puts the PDF or book and a note pad side by side.
 - **[Archive photos](Archive-Photos)**: photos from an archive visit, filed by box and folder, transcribed, and turned into notes that cite where each document came from.
 - **[Languages and translation](Languages-and-Translation)**: writing in 27 languages, passages in another language, transliteration, special characters, translation notes, the glossary and the translation workspace.
@@ -40,6 +41,6 @@ Anabasis is a word processor for research writing that runs as a single web page
 - **[File format](https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md)** documents the project file, for anyone who wants to read it with other tools.
 - **[Releases](https://github.com/gmichaelrapp/anabasis/releases)** has every version, with checksums.
 
-Some parts of Anabasis are covered so far only in Help: the editor and toolbar, figures, charts and maps, data and dashboards, threads and claims, planning, co-writing and suggestions, drafts and checkpoints, and keyboard shortcuts (press **?** when you’re not typing).
+Some parts of Anabasis are covered so far only in Help: the editor and toolbar, threads and claims, planning, co-writing and suggestions, drafts and checkpoints, and keyboard shortcuts (press **?** when you’re not typing).
 
 These pages are kept in the main repository under `docs/wiki/` and published here automatically, so a correction can come as an ordinary pull request.

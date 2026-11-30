@@ -280,7 +280,7 @@ function hardenProject(p) {
 /* a dashboard tile, tidied: used for saved dashboards and for the copies data-linked figures, tables and numbers keep */
 function normTile(t) {
   const rstr = v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : ''), arr = v => (Array.isArray(v) ? v : []), strs = v => arr(v).map(rstr).filter(Boolean);
-  const TT = new Set(['stat', 'chart', 'map', 'timeline', 'table', 'text', 'image', 'video']), KS = new Set(['bar', 'hbar', 'stack', 'line', 'area', 'multi', 'dot', 'scatter', 'hist', 'heat', 'choro']), clamp = (v, a, b, d) => { v = Math.round(+v); return v >= a && v <= b ? v : d; };
+  const TT = new Set(['stat', 'chart', 'map', 'timeline', 'table', 'text', 'image', 'video']), KS = new Set(['bar', 'hbar', 'stack', 'line', 'area', 'multi', 'dot', 'scatter', 'hist', 'heat', 'choro', 'slope']), clamp = (v, a, b, d) => { v = Math.round(+v); return v >= a && v <= b ? v : d; };
   if (!t || typeof t !== 'object' || Array.isArray(t) || !TT.has(t.type)) return null;
   return { id: rstr(t.id) || uid('tl'), type: t.type, w: clamp(t.w, 1, 4, 2), h: clamp(t.h, 1, 3, 2), title: rstr(t.title), note: rstr(t.note), ds: rstr(t.ds), sourceId: rstr(t.sourceId),
     col: rstr(t.col), agg: AGG.some(a => a[0] === t.agg) ? t.agg : 'latest', fmt: ['n', 'd1', 'pct', 'usd', 'k'].includes(t.fmt) ? t.fmt : 'n', prefix: rstr(t.prefix), suffix: rstr(t.suffix),
@@ -5038,7 +5038,7 @@ function dateKey(s) {
   const bce = /\b(BCE?|B\.C\.)\b/i.test(s);
   const d = parseDate(s.replace(/^(c\.|ca\.|circa|about)\s*/i, '').replace(/\s*[–—-]\s*\d{3,4}.*$/, '').replace(/\s*\b(BCE?|CE|AD|B\.C\.|A\.D\.)\b\.?/gi, ''));
   let p = d && d['date-parts'] ? d['date-parts'][0] : null;
-  if (!p) { const y = s.match(/\d{3,4}/); if (!y) return null; p = [+y[0]]; }
+  if (!p) { const y = s.match(/\b(BCE?|CE|AD|B\.C\.|A\.D\.)/i.test(s) ? /\d{1,4}/ : /\d{3,4}/); if (!y) return null; p = [+y[0]]; } // 3.0: "50 BCE", "14 AD": short years when the era is written
   const y = bce ? -p[0] : p[0];
   return y * 10000 + (p[1] || 0) * 100 + (p[2] || 0);
 }
@@ -10129,9 +10129,30 @@ async function placeSpecFigure(spec, oldSpec, link) {
   hydrateImages(); renumberFigures(); markDirty();
   toast('Figure added. Click it any time to edit.');
 }
+// 3.0: a figure's settings come back from the project file, which may not be ours; check types and lengths before an editor draws them
+function cleanSpec(s) {
+  const str = (v, n) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').slice(0, n), num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d), arr = (v, n) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object' && !Array.isArray(x)).slice(0, n);
+  const id = (v, p) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : uid(p)), pt = v => (Array.isArray(v) && v.length === 2 && v.every(x => typeof x === 'number' && Number.isFinite(x)) ? [v[0], v[1]] : null);
+  if (s.type === 'map') {
+    const b = blankMap(); s.w = num(s.w, b.w); s.h = num(s.h, b.h); s.caption = str(s.caption, 2000); s.source = str(s.source, 2000); s.north = s.north === true;
+    s.view = { center: pt(s.view && s.view.center) || b.view.center, scale: Math.min(1e6, Math.max(50, num(s.view && s.view.scale, b.view.scale))) };
+    s.keys = arr(s.keys, 30).map(k => Object.assign({}, k, { id: id(k.id, 'k'), label: str(k.label, 80), color: /^#[0-9a-f]{3,8}$/i.test(k.color) ? k.color : '#3f5f8a', hatch: !!k.hatch }));
+    s.markers = arr(s.markers, 500).filter(m => Number.isFinite(m.lon) && Number.isFinite(m.lat)).map(m => { const o = { id: id(m.id, 'mk'), lon: m.lon, lat: m.lat, label: str(m.label, 200), sym: ['dot', 'star', 'square', 'tri', 'cross'].includes(m.sym) ? m.sym : 'dot', key: str(m.key, 40), pos: ['r', 'l', 't', 'b'].includes(m.pos) ? m.pos : 'r' }; if (Number.isFinite(m.ldx) && Number.isFinite(m.ldy)) { o.ldx = Math.max(-600, Math.min(600, m.ldx)); o.ldy = Math.max(-600, Math.min(600, m.ldy)); } return o; });
+    const line = (x, p) => Object.assign({}, x, { id: id(x.id, p), key: str(x.key, 40), pts: (Array.isArray(x.pts) ? x.pts : []).map(pt).filter(Boolean).slice(0, 2000) });
+    s.routes = arr(s.routes, 200).map(r => line(r, 'rt')); s.areas = arr(s.areas, 200).map(a => line(a, 'ar'));
+    s.texts = arr(s.texts, 200).filter(t => Number.isFinite(t.lon) && Number.isFinite(t.lat)).map(t => ({ id: id(t.id, 'tx'), lon: t.lon, lat: t.lat, text: str(t.text, 120), style: Object.hasOwn(MAP_TEXT, t.style) ? t.style : 'place' }));
+    const dict = v => { const o = {}; if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).slice(0, 400).forEach(k => { if (/^[\w .'()-]{1,60}$/.test(k) && typeof v[k] === 'string') o[k] = v[k].slice(0, 40); }); return o; };
+    s.countries = dict(s.countries); s.regions = dict(s.regions);
+  } else if (s.type === 'timeline') {
+    s.w = num(s.w, 960); s.caption = str(s.caption, 2000); s.source = str(s.source, 2000);
+    s.events = arr(s.events, 500).map(e => ({ id: id(e.id, 'te'), date: str(e.date, 60), label: str(e.label, 300), lane: str(e.lane, 60), on: e.on !== false, own: !!e.own, noteId: str(e.noteId, 40) }));
+    s.eras = arr(s.eras, 12).map(x => ({ date: str(x.date, 60), label: str(x.label, 60), on: x.on !== false }));
+  }
+  return s;
+}
 function openSpecEditor(spec, fig) {
   specTarget = fig || null;
-  const s = JSON.parse(JSON.stringify(spec));
+  const s = cleanSpec(JSON.parse(JSON.stringify(spec)));
   if (s.type === 'chart') openChart(s);
   else if (s.type === 'map') openMap(s);
   else if (s.type === 'timeline') openTimelineFig(s);
@@ -10264,7 +10285,7 @@ async function chartPNG(spec) {
    1.7 charts drawn as SVG: scatter and bubble, histogram, heatmap,
    shaded map. Same SVG feeds figures (as PNG) and dashboards (inline).
    ================================================================ */
-const SVG_KINDS = new Set(['scatter', 'hist', 'heat', 'choro']);
+const SVG_KINDS = new Set(['scatter', 'hist', 'heat', 'choro', 'slope']);
 const SEQ = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b'];
 const DIV_NEG = ['#7f1d1d', '#b22d2c', '#e34948', '#f0a39e'], DIV_MID = '#f0efec', DIV_POS = ['#9ec5f4', '#3987e5', '#1c5cab', '#0d366b'];
 const hexRGB = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -10412,13 +10433,46 @@ function choroSVG(spec, w, h) {
   s += `<rect x="${16 + Math.min(260, w * .32) + 18}" y="${h - 40}" width="14" height="10" rx="2" fill="#e4e3dd"/><text x="${16 + Math.min(260, w * .32) + 36}" y="${h - 31}" font-size="11.5" fill="${VIZ.ink2}">No data</text>`;
   return s + '</svg>';
 }
+/* slope chart (3.0): where each item started and where it ended up, a line between */
+function slopeData(text) {
+  const g = parseGrid(text); if (!g || !g.body.length) return { err: 'Paste a label column and two columns of numbers: the start and the end.' };
+  const nc = [...g.head.keys()].slice(1).filter(i => isNumCol(g.body, i)); if (nc.length < 2) return { err: 'Add two columns of numbers after the labels: where each one started, and where it ended up.' };
+  const [a, b] = nc, rows = g.body.map(r => ({ label: String(r[0] || '').trim(), a: numOf(r[a]), b: numOf(r[b]) })).filter(r => r.label && r.a != null && r.b != null).slice(0, 40);
+  if (!rows.length) return { err: 'No rows have both numbers.' };
+  return { rows, ha: g.head[a] || 'Start', hb: g.head[b] || 'End', more: nc.length > 2 };
+}
+function slopeSVG(spec, w, h) {
+  const d = slopeData(spec.data); if (d.err) throw new Error(d.err);
+  const lw = Math.min(210, 30 + Math.max(...d.rows.map(r => r.label.length)) * 7), x0 = lw + 52, x1 = w - lw - 52, y0 = 58, y1 = h - 30;
+  const all = d.rows.flatMap(r => [r.a, r.b]), lo = Math.min(...all), hi = Math.max(...all), Y = v => y1 - (hi === lo ? .5 : (v - lo) / (hi - lo)) * (y1 - y0);
+  const UP = SERIES[0], DOWN = SERIES[1], same = VIZ.ink2;
+  const spread = (side) => { // labels at least 15px apart, in order
+    const L = d.rows.map((r, i) => ({ i, y: Y(r[side]) })).sort((p, q) => p.y - q.y);
+    for (let k = 1; k < L.length; k++) if (L[k].y - L[k - 1].y < 15) L[k].y = L[k - 1].y + 15;
+    const over = L.length ? L[L.length - 1].y - (y1 + 6) : 0; if (over > 0) L.forEach(x => { x.y -= over; });
+    const out = []; L.forEach(x => { out[x.i] = x.y; }); return out;
+  };
+  const la = spread('a'), lb = spread('b');
+  let s = svgOpen(w, h);
+  s += `<text x="${x0}" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="${VIZ.ink}">${svgEsc(d.ha)}</text><text x="${x1}" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="${VIZ.ink}">${svgEsc(d.hb)}</text>`;
+  s += `<line x1="${x0}" x2="${x0}" y1="${y0 - 12}" y2="${y1 + 6}" stroke="${VIZ.grid || '#d9d7d0'}"/><line x1="${x1}" x2="${x1}" y1="${y0 - 12}" y2="${y1 + 6}" stroke="${VIZ.grid || '#d9d7d0'}"/>`;
+  d.rows.forEach((r, i) => {
+    const c = r.b > r.a ? UP : r.b < r.a ? DOWN : same, ya = Y(r.a), yb = Y(r.b), f = v => svgEsc(fmtNum(v, spec.fmt));
+    s += `<line x1="${x0}" y1="${ya.toFixed(1)}" x2="${x1}" y2="${yb.toFixed(1)}" stroke="${c}" stroke-width="2.4" stroke-linecap="round"><title>${svgEsc(`${r.label}: ${fmtNum(r.a, spec.fmt)} → ${fmtNum(r.b, spec.fmt)}`)}</title></line>`;
+    s += `<circle cx="${x0}" cy="${ya.toFixed(1)}" r="4.5" fill="${c}" stroke="#fff" stroke-width="1.5"/><circle cx="${x1}" cy="${yb.toFixed(1)}" r="4.5" fill="${c}" stroke="#fff" stroke-width="1.5"/>`;
+    s += `<text x="${x0 - 10}" y="${(la[i] + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${VIZ.ink}">${svgEsc(r.label.slice(0, 28))} <tspan fill="${VIZ.ink2}">${f(r.a)}</tspan></text>`;
+    s += `<text x="${x1 + 10}" y="${(lb[i] + 4).toFixed(1)}" font-size="12" fill="${VIZ.ink}"><tspan fill="${VIZ.ink2}">${f(r.b)}</tspan> ${svgEsc(r.label.slice(0, 28))}</text>`;
+  });
+  return s + '</svg>';
+}
 function vizSVG(spec) {
   const [w, h] = spec.size || CH_SIZE[spec.aspect] || CH_SIZE.wide;
-  const svg = spec.kind === 'scatter' ? scatterSVG(spec, w, h) : spec.kind === 'hist' ? histSVG(spec, w, h) : spec.kind === 'heat' ? heatSVG(spec, w, h) : choroSVG(spec, w, h);
+  const svg = spec.kind === 'slope' ? slopeSVG(spec, w, h) : spec.kind === 'scatter' ? scatterSVG(spec, w, h) : spec.kind === 'hist' ? histSVG(spec, w, h) : spec.kind === 'heat' ? heatSVG(spec, w, h) : choroSVG(spec, w, h);
   return { svg, w, h };
 }
 function vizCheck(spec) { // the dialog's error and note lines
   try {
+    if (spec.kind === 'slope') { const d = slopeData(spec.data); if (d.err) return { err: d.err }; const up = d.rows.filter(r => r.b > r.a).length, dn = d.rows.filter(r => r.b < r.a).length; return { note: `${up} rose, ${dn} fell${d.rows.length - up - dn ? `, ${d.rows.length - up - dn} stayed the same` : ''}.${d.more ? ' Only the first two columns of numbers are drawn.' : ''}` }; }
     if (spec.kind === 'scatter') { const d = scatterData(spec.data); if (d.err) return { err: d.err }; return { note: d.groups.length > 8 ? 'Only the first 8 groups get their own color.' : '' }; }
     if (spec.kind === 'hist') { const d = histData(spec.data); return d.err ? { err: d.err } : { note: `${d.vals.length} values.` }; }
     if (spec.kind === 'heat') { const d = heatData(spec.data); return d.err ? { err: d.err } : { note: d.min < 0 && d.max > 0 ? 'Values cross zero, so the colors run from red (below) through gray to blue (above).' : '' }; }
@@ -10440,7 +10494,7 @@ function openChart(spec) {
   $('#chDlg').showModal(); chartPreview();
 }
 function chartSpecFromForm() { return Object.assign({}, chSpec, { bins: +$('#chBins').value || 0, region: $('#chRegion').value || 'world', data: $('#chData').value, events: $('#chEvents').value, kind: $('#chType').value, ylabel: $('#chYLabel').value.trim(), fmt: $('#chFmt').value, aspect: $('#chAspect').value, caption: $('#chCaption').value.trim(), source: $('#chSource').value.trim() }); }
-const CH_HINTS = { scatter: ['Label, Military spending, Troops, Population&#10;France, 64, 203, 68&#10;Germany, 88, 181, 84&#10;Poland, 32, 164, 37', 'First column labels the points; then x, then y. A third number column sizes the bubbles, and a text column colors them by group.'],
+const CH_HINTS = { slope: ['Country, 2014, 2024&#10;Poland, 1.9, 4.1&#10;Germany, 1.2, 2.1&#10;France, 1.8, 2.1&#10;Italy, 1.1, 1.5', 'Labels in the first column and two columns of numbers: where each one started and where it ended up. Rises are drawn in one color, falls in another.'], scatter: ['Label, Military spending, Troops, Population&#10;France, 64, 203, 68&#10;Germany, 88, 181, 84&#10;Poland, 32, 164, 37', 'First column labels the points; then x, then y. A third number column sizes the bubbles, and a text column colors them by group.'],
   hist: ['Casualties&#10;12&#10;40&#10;7&#10;23', 'One column of numbers; a header row is optional. Choose the number of bins, or leave it on Auto.'],
   heat: ['Region, 2021, 2022, 2023, 2024&#10;North, 12, 30, 44, 51&#10;South, 8, 9, 17, 22', 'Row labels down the first column, column labels across the first row, numbers in the cells.'],
   choro: ['Country, Defense spending (% GDP)&#10;Poland, 4.1&#10;Estonia, 3.4&#10;United States, 3.4&#10;Germany, 2.1', 'Place names in the first column (countries, US states or postal codes, or regions), a number in the next. Names that don’t match are listed below the preview.'] };
@@ -10501,6 +10555,9 @@ function places() {
 }
 const MAP_KEYS = () => [{ id: 'a', label: '', color: SERIES[0] }, { id: 'b', label: '', color: SERIES[1] }, { id: 'c', label: '', color: SERIES[2] }, { id: 'n', label: '', color: '#8a8f98' }, { id: 'h', label: 'Contested or occupied', color: '#c0392b', hatch: true }];
 const MAP_PRESETS = { world: ['World', [10, 12], 160], europe: ['Europe', [15, 52], 950], east: ['Eastern Europe & Black Sea', [33, 48], 1500], ukraine: ['Ukraine', [31.5, 48.6], 2700], mideast: ['Middle East', [44, 29], 1100], asia: ['East Asia & Western Pacific', [125, 28], 650], taiwan: ['Taiwan Strait', [120.5, 24.3], 4200], south: ['South Asia', [78, 23], 1000], africa: ['Africa', [18, 3], 430], na: ['North America', [-100, 44], 500], la: ['Latin America', [-68, -14], 430], arctic: ['Arctic', [10, 78], 700] };
+const MAP_TEXT = { place: { label: 'Region', size: 12, weight: 700, italic: false, track: 1.6, upper: true, fill: '#55534b', halo: '#f3f1ea' },
+  sea: { label: 'Sea or river', size: 13, weight: 400, italic: true, track: 2, upper: false, fill: '#3f6f93', halo: '#dde7ee' },
+  note: { label: 'Note', size: 12.5, weight: 400, italic: false, track: 0, upper: false, fill: '#1d2733', halo: '#ffffff' } };
 function blankMap() { return { type: 'map', w: 960, h: 600, view: { center: [33, 48], scale: 1500 }, keys: MAP_KEYS(), countries: {}, markers: [], routes: [], areas: [], countryLabels: true, graticule: false, caption: '', source: '' }; }
 function mapProj(spec) {
   const g = geo(), { w, h } = spec, [lon, lat] = spec.view.center, s = spec.view.scale;
@@ -10529,7 +10586,7 @@ function mapSVG(spec, opt = {}) {
   s += mapLayersSVG(spec, proj, path, used, keyOf, tint);
   s += `<path d="${path(g.borders) || ''}" fill="none" stroke="#a8a497" stroke-width=".7" stroke-linejoin="round"/>`;
   s += `<path d="${path(g.coast) || ''}" fill="none" stroke="#8c9aa5" stroke-width=".6"/>`;
-  (spec.areas || []).forEach(a => { if (a.pts.length < 3) return; const k = keyOf(spec, a.key); used.add(k.id); const ring = [...a.pts, a.pts[0]]; const poly = { type: 'Polygon', coordinates: [d3.geoArea({ type: 'Polygon', coordinates: [ring] }) > 2 * Math.PI ? ring.slice().reverse() : ring] }; s += `<path d="${path(poly) || ''}" fill="${k.hatch ? `url(#hp-${k.id})` : tint(k.color, .45)}" fill-opacity="${k.hatch ? 1 : .75}" stroke="${k.color}" stroke-width="1.4" stroke-dasharray="5 3" data-item="${a.id}"/>`; });
+  (spec.areas || []).forEach(a => { if (a.pts.length < 3) return; const k = keyOf(spec, a.key); used.add(k.id); const ring = [...a.pts, a.pts[0]]; const poly = { type: 'Polygon', coordinates: [d3.geoArea({ type: 'Polygon', coordinates: [ring] }) > 2 * Math.PI ? ring.slice().reverse() : ring] }; s += `<path d="${path(poly) || ''}" fill="${k.hatch ? `url(#hp-${k.id})` : tint(k.color, .45)}" fill-opacity="${k.hatch ? 1 : .75}" stroke="${k.color}" stroke-width="1.4" stroke-dasharray="5 3" data-item="${esc(a.id)}"/>`; });
   s += riverLabelsSVG(spec, proj);
   if (spec.countryLabels) {
     const labels = []; g.fc.features.forEach(f => { const b = path.bounds(f); const aw = b[1][0] - b[0][0], ah = b[1][1] - b[0][1]; if (!isFinite(aw) || aw < 46 || ah < 18) return; const c = path.centroid(f); if (!c || isNaN(c[0]) || c[0] < 10 || c[0] > w - 10 || c[1] < 10 || c[1] > h - 10) return; labels.push({ x: c[0], y: c[1], t: f.properties.name, a: aw * ah }); });
@@ -10538,19 +10595,25 @@ function mapSVG(spec, opt = {}) {
   (spec.routes || []).forEach(r => {
     if (r.pts.length < 2) return; const k = keyOf(spec, r.key); used.add(k.id);
     const d = path({ type: 'LineString', coordinates: r.pts }); if (!d) return;
-    s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/><path d="${d}" fill="none" stroke="${k.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" ${r.dash ? 'stroke-dasharray="7 5"' : ''} ${r.arrow !== false ? `marker-end="url(#ah-${k.id})"` : ''} data-item="${r.id}"/>`;
+    s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/><path d="${d}" fill="none" stroke="${k.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" ${r.dash ? 'stroke-dasharray="7 5"' : ''} ${r.arrow !== false ? `marker-end="url(#ah-${k.id})"` : ''} data-item="${esc(r.id)}"/>`;
     if (r.label) { const mid = proj(d3.geoInterpolate(r.pts[Math.floor((r.pts.length - 1) / 2)], r.pts[Math.ceil((r.pts.length - 1) / 2)])(.5)); if (mid) s += `<text x="${mid[0].toFixed(1)}" y="${(mid[1] - 9).toFixed(1)}" text-anchor="middle" font-size="12.5" font-style="italic" fill="${VIZ.ink}" paint-order="stroke" stroke="#fff" stroke-width="3.5" stroke-linejoin="round">${esc(r.label)}</text>`; }
   });
   (spec.markers || []).forEach(m => {
     const p = proj([m.lon, m.lat]); if (!p || p[0] < -20 || p[0] > w + 20 || p[1] < -20 || p[1] > h + 20) return;
     const k = m.key ? keyOf(spec, m.key) : null; if (k) used.add(k.id);
     const col = k ? k.color : VIZ.ink, [x, y] = p;
-    s += m.sym === 'cross' ? `<path d="${symbolPath('cross', x, y, 7)}" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="${symbolPath('cross', x, y, 7)}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" data-item="${m.id}"/>`
-      : `<path d="${symbolPath(m.sym, x, y, m.sym === 'star' ? 7.5 : 6.5)}" fill="${col}" stroke="#fff" stroke-width="2" data-item="${m.id}"/>`;
-    if (m.label) { const pos = m.pos || 'r', dx = pos === 'r' ? 10 : pos === 'l' ? -10 : 0, dy = pos === 't' ? -11 : pos === 'b' ? 17 : 4.5, anc = pos === 'r' ? 'start' : pos === 'l' ? 'end' : 'middle';
-      s += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anc}" font-size="${m.sym === 'star' ? 13.5 : 12.5}" font-weight="${m.sym === 'star' ? 700 : 400}" fill="${VIZ.ink}" paint-order="stroke" stroke="#fff" stroke-width="3.5" stroke-linejoin="round">${esc(m.label)}</text>`; }
+    s += m.sym === 'cross' ? `<path d="${symbolPath('cross', x, y, 7)}" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="${symbolPath('cross', x, y, 7)}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" data-item="${esc(m.id)}"/>`
+      : `<path d="${symbolPath(m.sym, x, y, m.sym === 'star' ? 7.5 : 6.5)}" fill="${col}" stroke="#fff" stroke-width="2" data-item="${esc(m.id)}"/>`;
+    if (m.label) { const pos = m.pos || 'r', moved = Number.isFinite(+m.ldx) && Number.isFinite(+m.ldy) && m.ldx !== '' && m.ldx != null, dx = moved ? +m.ldx : pos === 'r' ? 10 : pos === 'l' ? -10 : 0, dy = moved ? +m.ldy : pos === 't' ? -11 : pos === 'b' ? 17 : 4.5, anc = moved ? 'middle' : pos === 'r' ? 'start' : pos === 'l' ? 'end' : 'middle';
+      if (moved && Math.hypot(dx, dy) > 22) s += `<line x1="${x}" y1="${y}" x2="${(x + dx).toFixed(1)}" y2="${(y + dy - 4).toFixed(1)}" stroke="${VIZ.ink2}" stroke-width=".8"/>`; // a leader line to a label dragged away
+      s += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anc}" font-size="${m.sym === 'star' ? 13.5 : 12.5}" font-weight="${m.sym === 'star' ? 700 : 400}" fill="${VIZ.ink}" paint-order="stroke" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" data-lab="${esc(m.id)}" class="mp-lab">${esc(m.label)}</text>`; }
+  });
+  (spec.texts || []).forEach(t => { // free labels (3.0): a sea, a region, a front line, a note
+    const q = proj([+t.lon, +t.lat]); if (!q || !(t.text || '').trim()) return; const st = Object.hasOwn(MAP_TEXT, t.style) ? MAP_TEXT[t.style] : MAP_TEXT.place, lines = String(t.text).slice(0, 120).split('\n').slice(0, 3);
+    s += `<text x="${q[0].toFixed(1)}" y="${q[1].toFixed(1)}" text-anchor="middle" font-size="${st.size}" font-weight="${st.weight}" font-style="${st.italic ? 'italic' : 'normal'}" letter-spacing="${st.track}" fill="${st.fill}" paint-order="stroke" stroke="${st.halo}" stroke-width="3" stroke-linejoin="round" data-item="${esc(t.id)}">${lines.map((l, i) => `<tspan x="${q[0].toFixed(1)}" dy="${i ? st.size * 1.2 : 0}">${esc(st.upper ? l.toUpperCase() : l)}</tspan>`).join('')}</text>`;
   });
   s += '</g>';
+  if (spec.north) s += `<g transform="translate(26 ${spec.locator !== false && spec.view.scale >= 700 ? 30 : 30})" aria-label="North"><path d="M0 -16 L7 6 L0 2 L-7 6 Z" fill="#1d2733"/><text x="0" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#1d2733">N</text></g>`;
   const leg = spec.keys.filter(k => used.has(k.id) && k.label.trim());
   if (leg.length) {
     const lh = 20, bw = Math.min(330, 34 + Math.max(...leg.map(k => k.label.length)) * 7.2), bh = 12 + leg.length * lh;
@@ -10568,12 +10631,12 @@ function openMap(spec) {
   MP = spec || blankMap(); MP.keys = MP.keys && MP.keys.length ? MP.keys : MAP_KEYS(); mpOld = spec ? JSON.parse(JSON.stringify(spec)) : null;
   mpMode = 'pan'; mpDraft = null; mpSel = null;
   $('#mpPreset').innerHTML = '<option value="">Jump to a region…</option>' + Object.entries(MAP_PRESETS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('');
-  $('#mpCaption').value = MP.caption || ''; $('#mpSource').value = MP.source || ''; $('#mpLabels').checked = !!MP.countryLabels; $('#mpGrat').checked = !!MP.graticule; MP.regions = MP.regions || {}; $('#mpProv').checked = !!MP.provinces; $('#mpRivers').checked = !!MP.rivers; $('#mpRiverNames').checked = !!MP.riverNames; $('#mpScale').checked = MP.scaleBar !== false; $('#mpLocator').checked = MP.locator !== false;
+  $('#mpCaption').value = MP.caption || ''; $('#mpSource').value = MP.source || ''; $('#mpLabels').checked = !!MP.countryLabels; $('#mpGrat').checked = !!MP.graticule; MP.regions = MP.regions || {}; $('#mpProv').checked = !!MP.provinces; $('#mpRivers').checked = !!MP.rivers; $('#mpRiverNames').checked = !!MP.riverNames; $('#mpScale').checked = MP.scaleBar !== false; $('#mpLocator').checked = MP.locator !== false; $('#mpNorth').checked = !!MP.north;
   $('#mpOk').textContent = specTarget ? 'Update map' : 'Insert map';
   $('#mpDlg').showModal(); mpRender(); mpPanel(); mpTools();
 }
 let mpOld = null;
-function mpTools() { $$('#mpTools [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mpMode)); $('#mpHint').textContent = { pan: 'Drag to move the map; scroll or use + / − to zoom. Click a marker, route or area to edit it.', shade: MP.provinces ? 'Click a province or region to shade it (countries outside province coverage shade whole). Click again to clear.' : 'Click countries to shade them with the chosen key. Click again to clear.', marker: 'Click the map to place a marker, or search for a place above.', route: 'Click points along the route; double-click (or Finish) to end it. Esc cancels.', area: 'Click around the area; double-click (or Finish) to close it. Esc cancels.' }[mpMode]; $('#mpFinish').classList.toggle('hidden', !mpDraft); $('#mpKeys').innerHTML = MP.keys.map(k => `<button class="mp-key ${k.id === mpKey ? 'on' : ''}" data-k="${k.id}" title="${esc(k.label || 'Key')}"><i style="background:${k.hatch ? `repeating-linear-gradient(45deg,${k.color} 0 2px,${tint(k.color, .82)} 2px 5px)` : tint(k.color, .45)};border-color:${k.color}"></i>${esc(k.label || { a: 'Blue', b: 'Orange', c: 'Green', n: 'Gray', h: 'Hatched' }[k.id] || 'Key')}</button>`).join(''); }
+function mpTools() { $$('#mpTools [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mpMode)); $('#mpHint').textContent = { pan: 'Drag to move the map; scroll or use + / − to zoom. Click a marker, route or area to edit it.', shade: MP.provinces ? 'Click a province or region to shade it (countries outside province coverage shade whole). Click again to clear.' : 'Click countries to shade them with the chosen key. Click again to clear.', marker: 'Click the map to place a marker, or search for a place above.', route: 'Click points along the route; double-click (or Finish) to end it. Esc cancels.', area: 'Click around the area; double-click (or Finish) to close it. Esc cancels.', text: 'Click where the text goes: a sea, a region, a front line. Drag it afterward in Move; choose its look in the list.' }[mpMode]; $('#mpFinish').classList.toggle('hidden', !mpDraft); $('#mpKeys').innerHTML = MP.keys.map(k => `<button class="mp-key ${k.id === mpKey ? 'on' : ''}" data-k="${k.id}" title="${esc(k.label || 'Key')}"><i style="background:${k.hatch ? `repeating-linear-gradient(45deg,${k.color} 0 2px,${tint(k.color, .82)} 2px 5px)` : tint(k.color, .45)};border-color:${k.color}"></i>${esc(k.label || { a: 'Blue', b: 'Orange', c: 'Green', n: 'Gray', h: 'Hatched' }[k.id] || 'Key')}</button>`).join(''); }
 function mpRender() {
   const st = $('#mpStage'); const draft = mpDraft && mpDraft.pts.length ? Object.assign({}, MP, mpDraft.kind === 'route' ? { routes: [...MP.routes, { id: '_d', pts: mpDraft.pts, key: mpKey, arrow: false }] } : { areas: [...MP.areas, { id: '_d', pts: mpDraft.pts, key: mpKey }] }) : MP;
   const r = mapSVG(draft); st.innerHTML = r.svg; mpProj = r.proj;
@@ -10588,23 +10651,27 @@ $('#mpStage').addEventListener('pointerdown', e => {
   if (!MP || e.button !== 0) return; const pt = mpPt(e), ll = mpProj.invert(pt);
   const item = e.target.closest('[data-item]')?.dataset.item;
   if (mpMode === 'pan') {
-    if (item && item !== '_d') { mpSel = item; mpPanel(); mpRender(); const m = MP.markers.find(x => x.id === item); if (m) { mpDrag = { kind: 'marker', m }; $('#mpStage').setPointerCapture(e.pointerId); } return; }
+    const lab = e.target.closest('[data-lab]')?.dataset.lab, lm = lab && MP.markers.find(x => x.id === lab);
+    if (lm) { mpSel = lm.id; mpPanel(); const q = mpProj([lm.lon, lm.lat]); mpDrag = { kind: 'label', m: lm, q }; $('#mpStage').setPointerCapture(e.pointerId); return; } // drag a marker's label anywhere (3.0)
+    if (item && item !== '_d') { mpSel = item; mpPanel(); mpRender(); const m = MP.markers.find(x => x.id === item) || (MP.texts || []).find(x => x.id === item); if (m) { mpDrag = { kind: 'marker', m }; $('#mpStage').setPointerCapture(e.pointerId); } return; }
     mpDrag = { kind: 'pan', x: e.clientX, y: e.clientY, start: pt, c0: MP.view.center.slice() }; $('#mpStage').setPointerCapture(e.pointerId); return;
   }
   if (!ll || isNaN(ll[0])) return;
   if (mpMode === 'shade' && MP.provinces) { const G = geo2(), pf = G.prov.features.find(f => d3.geoContains(f, ll)); if (pf) { const k = pf.properties.c + '|' + pf.properties.n; MP.regions = MP.regions || {}; if (MP.regions[k] === mpKey) delete MP.regions[k]; else MP.regions[k] = mpKey; mpRender(); mpPanel(); return; } }
   if (mpMode === 'shade') { const f = mpCountryAt(ll); if (!f) return; const n = f.properties.name; if (MP.countries[n] === mpKey) delete MP.countries[n]; else MP.countries[n] = mpKey; mpRender(); mpPanel(); return; }
+  if (mpMode === 'text') { ask('Text on the map', 'A sea, a region, a front line, a note. A new line starts a second line.', 'Add text', '').then(t => { if (!t || !t.trim()) return; const x = { id: uid('t'), lon: +ll[0].toFixed(3), lat: +ll[1].toFixed(3), text: t.trim().slice(0, 120), style: 'place' }; (MP.texts = MP.texts || []).push(x); mpSel = x.id; mpRender(); mpPanel(); }); return; }
   if (mpMode === 'marker') { ask('Marker label', 'Name for this point (leave blank for none).', 'Add marker', '').then(t => { if (t === null) return; const m = { id: uid('m'), lon: +ll[0].toFixed(3), lat: +ll[1].toFixed(3), label: t.trim(), sym: 'dot', key: '', pos: 'r' }; MP.markers.push(m); mpSel = m.id; mpRender(); mpPanel(); $('#mpDlg').open || $('#mpDlg').showModal(); }); return; }
   if (mpMode === 'route' || mpMode === 'area') { if (!mpDraft) mpDraft = { kind: mpMode, pts: [] }; mpDraft.pts.push([+ll[0].toFixed(3), +ll[1].toFixed(3)]); mpRender(); mpTools(); }
 });
 $('#mpStage').addEventListener('pointermove', e => {
   if (!mpDrag) return;
   if (mpDrag.kind === 'marker') { const ll = mpProj.invert(mpPt(e)); if (ll) { mpDrag.m.lon = +ll[0].toFixed(3); mpDrag.m.lat = +ll[1].toFixed(3); mpDrag.moved = true; mpRenderSoon(); } return; }
+  if (mpDrag.kind === 'label') { const pt = mpPt(e); if (mpDrag.q) { mpDrag.m.ldx = Math.round(pt[0] - mpDrag.q[0]); mpDrag.m.ldy = Math.round(pt[1] - mpDrag.q[1] + 4); mpRenderSoon(); } return; }
   const svg = $('#mpStage svg'), r = svg.getBoundingClientRect(); svg.style.transform = `translate(${e.clientX - mpDrag.x}px,${e.clientY - mpDrag.y}px)`; mpDrag.dx = (e.clientX - mpDrag.x) * MP.w / r.width; mpDrag.dy = (e.clientY - mpDrag.y) * MP.h / r.height;
 });
 $('#mpStage').addEventListener('pointerup', () => {
   if (!mpDrag) return; const d = mpDrag; mpDrag = null;
-  if (d.kind === 'marker') { mpRender(); mpPanel(); return; }
+  if (d.kind === 'marker' || d.kind === 'label') { mpRender(); mpPanel(); return; }
   if (d.dx || d.dy) { const ll = mpProj.invert([MP.w / 2 - d.dx, MP.h / 2 - d.dy]); if (ll && !isNaN(ll[0])) MP.view.center = [+ll[0].toFixed(3), +Math.max(-85, Math.min(85, ll[1])).toFixed(3)]; }
   mpRender();
 });
@@ -10633,7 +10700,7 @@ function mpFitAll() {
   let s = p.scale(); if (feats.length === 1 && feats[0].geometry.type === 'Point') s = 2600;
   MP.view = { center: [+c[0].toFixed(3), +c[1].toFixed(3)], scale: Math.round(Math.max(130, Math.min(30000, s))) }; mpRender();
 }
-['#mpLabels', '#mpGrat', '#mpProv', '#mpRivers', '#mpRiverNames', '#mpScale', '#mpLocator'].forEach(s => $(s).addEventListener('change', () => { MP.countryLabels = $('#mpLabels').checked; MP.graticule = $('#mpGrat').checked; MP.provinces = $('#mpProv').checked; MP.rivers = $('#mpRivers').checked; MP.riverNames = $('#mpRiverNames').checked; MP.scaleBar = $('#mpScale').checked; MP.locator = $('#mpLocator').checked; if (MP.provinces || MP.rivers) { try { geo2(); } catch (e) { toast('Map layers couldn’t load: ' + e.message); } } mpRender(); mpTools(); }));
+['#mpLabels', '#mpGrat', '#mpProv', '#mpRivers', '#mpRiverNames', '#mpScale', '#mpLocator', '#mpNorth'].forEach(s => $(s).addEventListener('change', () => { MP.north = $('#mpNorth').checked; MP.countryLabels = $('#mpLabels').checked; MP.graticule = $('#mpGrat').checked; MP.provinces = $('#mpProv').checked; MP.rivers = $('#mpRivers').checked; MP.riverNames = $('#mpRiverNames').checked; MP.scaleBar = $('#mpScale').checked; MP.locator = $('#mpLocator').checked; if (MP.provinces || MP.rivers) { try { geo2(); } catch (e) { toast('Map layers couldn’t load: ' + e.message); } } mpRender(); mpTools(); }));
 /* place search */
 $('#mpSearch').addEventListener('input', debounce(() => {
   const q = $('#mpSearch').value.trim().toLowerCase(); const box = $('#mpResults');
@@ -10662,20 +10729,21 @@ function mpPanel() {
   $('#mpLegend').innerHTML = MP.keys.map(k => `<div class="mp-lk"><i style="background:${k.hatch ? `repeating-linear-gradient(45deg,${k.color} 0 2px,${tint(k.color, .82)} 2px 5px)` : tint(k.color, .45)};border-color:${k.color}"></i><input data-key="${k.id}" value="${esc(k.label)}" placeholder="${k.hatch ? 'e.g. Occupied since 2022' : 'Legend label, e.g. NATO members'}"></div>`).join('');
   $('#mpItems').innerHTML = (shaded.length ? `<div class="mp-grp">Shaded countries</div>` + shaded.map(([n, k]) => `<div class="mp-it"><span>${esc(n)}</span><select data-cty="${esc(n)}">${keyOpts(k)}</select><button class="ghost small" data-delc="${esc(n)}" title="Clear">✕</button></div>`).join('') : '') +
     (regs.length ? `<div class="mp-grp">Shaded regions</div>` + regs.map(([n, k]) => `<div class="mp-it"><span>${esc(n.split('|')[1])} <span class="muted small">${esc(n.split('|')[0])}</span></span><select data-reg="${esc(n)}">${keyOpts(k)}</select><button class="ghost small" data-delr="${esc(n)}" title="Clear">✕</button></div>`).join('') : '') +
-    (MP.markers.length ? `<div class="mp-grp">Markers</div>` + MP.markers.map(m => `<div class="mp-it ${m.id === mpSel ? 'sel' : ''}" data-id="${m.id}"><input data-f="label" value="${esc(m.label)}" placeholder="Label"><select data-f="sym">${['dot', 'star', 'square', 'triangle', 'cross'].map(s => `<option ${s === m.sym ? 'selected' : ''}>${s}</option>`).join('')}</select><select data-f="key">${keyOpts(m.key, true)}</select><select data-f="pos" title="Label position">${[['r', 'Right'], ['l', 'Left'], ['t', 'Above'], ['b', 'Below']].map(([v, l]) => `<option value="${v}" ${v === (m.pos || 'r') ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="ghost small" data-save="${m.id}" title="Save as one of your places">☆</button><button class="ghost small" data-del="${m.id}" title="Delete">✕</button></div>`).join('') : '') +
-    (MP.routes.length ? `<div class="mp-grp">Routes and arrows</div>` + MP.routes.map(r => `<div class="mp-it ${r.id === mpSel ? 'sel' : ''}" data-id="${r.id}"><input data-f="label" value="${esc(r.label)}" placeholder="Label (optional)"><select data-f="key">${keyOpts(r.key)}</select><label class="mp-chk"><input type="checkbox" data-f="arrow" ${r.arrow !== false ? 'checked' : ''}> arrow</label><label class="mp-chk"><input type="checkbox" data-f="dash" ${r.dash ? 'checked' : ''}> dashed</label><button class="ghost small" data-del="${r.id}" title="Delete">✕</button></div>`).join('') : '') +
-    (MP.areas.length ? `<div class="mp-grp">Areas</div>` + MP.areas.map(a => `<div class="mp-it ${a.id === mpSel ? 'sel' : ''}" data-id="${a.id}"><span>${a.pts.length} points</span><select data-f="key">${keyOpts(a.key)}</select><button class="ghost small" data-del="${a.id}" title="Delete">✕</button></div>`).join('') : '') ||
+    (MP.markers.length ? `<div class="mp-grp">Markers</div>` + MP.markers.map(m => `<div class="mp-it ${m.id === mpSel ? 'sel' : ''}" data-id="${esc(m.id)}"><input data-f="label" value="${esc(m.label)}" placeholder="Label"><select data-f="sym">${['dot', 'star', 'square', 'triangle', 'cross'].map(s => `<option ${s === m.sym ? 'selected' : ''}>${s}</option>`).join('')}</select><select data-f="key">${keyOpts(m.key, true)}</select><select data-f="pos" title="Label position">${[['r', 'Right'], ['l', 'Left'], ['t', 'Above'], ['b', 'Below']].map(([v, l]) => `<option value="${v}" ${v === (m.pos || 'r') ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="ghost small" data-save="${m.id}" title="Save as one of your places">☆</button><button class="ghost small" data-del="${esc(m.id)}" title="Delete">✕</button></div>`).join('') : '') +
+    ((MP.texts || []).length ? `<div class="mp-grp">Text</div>` + MP.texts.map(t => `<div class="mp-it ${t.id === mpSel ? 'sel' : ''}" data-id="${esc(t.id)}"><input data-f="text" value="${esc(t.text)}" placeholder="Text"><select data-f="style">${Object.entries(MAP_TEXT).map(([k, v]) => `<option value="${k}" ${k === (t.style || 'place') ? 'selected' : ''}>${v.label}</option>`).join('')}</select><button class="ghost small" data-del="${esc(t.id)}" aria-label="Remove">×</button></div>`).join('') : '') +
+    (MP.routes.length ? `<div class="mp-grp">Routes and arrows</div>` + MP.routes.map(r => `<div class="mp-it ${r.id === mpSel ? 'sel' : ''}" data-id="${esc(r.id)}"><input data-f="label" value="${esc(r.label)}" placeholder="Label (optional)"><select data-f="key">${keyOpts(r.key)}</select><label class="mp-chk"><input type="checkbox" data-f="arrow" ${r.arrow !== false ? 'checked' : ''}> arrow</label><label class="mp-chk"><input type="checkbox" data-f="dash" ${r.dash ? 'checked' : ''}> dashed</label><button class="ghost small" data-del="${esc(r.id)}" title="Delete">✕</button></div>`).join('') : '') +
+    (MP.areas.length ? `<div class="mp-grp">Areas</div>` + MP.areas.map(a => `<div class="mp-it ${a.id === mpSel ? 'sel' : ''}" data-id="${esc(a.id)}"><span>${a.pts.length} points</span><select data-f="key">${keyOpts(a.key)}</select><button class="ghost small" data-del="${esc(a.id)}" title="Delete">✕</button></div>`).join('') : '') ||
     '<div class="mp-none">Nothing on the map yet. Pick a tool above.</div>';
 }
-function mpDelete(id) { MP.markers = MP.markers.filter(x => x.id !== id); MP.routes = MP.routes.filter(x => x.id !== id); MP.areas = MP.areas.filter(x => x.id !== id); if (mpSel === id) mpSel = null; mpRender(); mpPanel(); }
+function mpDelete(id) { MP.texts = (MP.texts || []).filter(x => x.id !== id); MP.markers = MP.markers.filter(x => x.id !== id); MP.routes = MP.routes.filter(x => x.id !== id); MP.areas = MP.areas.filter(x => x.id !== id); if (mpSel === id) mpSel = null; mpRender(); mpPanel(); }
 $('#mpSide').addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.key) { const k = MP.keys.find(x => x.id === t.dataset.key); k.label = t.value; mpRenderSoon(); mpTools(); return; }
   const row = t.closest('[data-id]'); if (!row || !t.dataset.f) return;
-  const it = [...MP.markers, ...MP.routes, ...MP.areas].find(x => x.id === row.dataset.id); if (!it) return;
-  it[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; mpRenderSoon();
+  const it = [...MP.markers, ...MP.routes, ...MP.areas, ...(MP.texts || [])].find(x => x.id === row.dataset.id); if (!it) return;
+  it[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.f === 'pos') { delete it.ldx; delete it.ldy; } mpRenderSoon(); // choosing a side puts a dragged label back
 });
-$('#mpSide').addEventListener('change', e => { const t = e.target; if (t.dataset.cty) { MP.countries[t.dataset.cty] = t.value; mpRender(); } if (t.dataset.reg) { MP.regions[t.dataset.reg] = t.value; mpRender(); } });
+$('#mpSide').addEventListener('change', e => { const t = e.target; if (t.dataset.f === 'style') { const it = (MP.texts || []).find(x => x.id === t.closest('[data-id]').dataset.id); if (it) { it.style = Object.hasOwn(MAP_TEXT, t.value) ? t.value : 'place'; mpRender(); } return; } if (t.dataset.cty) { MP.countries[t.dataset.cty] = t.value; mpRender(); } if (t.dataset.reg) { MP.regions[t.dataset.reg] = t.value; mpRender(); } });
 $('#mpSide').addEventListener('click', e => {
   const d = e.target.closest('[data-del]'); if (d) { mpDelete(d.dataset.del); return; }
   const c = e.target.closest('[data-delc]'); if (c) { delete MP.countries[c.dataset.delc]; mpRender(); mpPanel(); return; }
@@ -10695,9 +10763,12 @@ $('#mpOk').addEventListener('click', async () => {
 function dateRangeKeys(s) {
   s = String(s || '').trim(); if (!s) return null;
   const parts = s.split(/\s*(?:–|—|\bto\b|(?<=\d)\s*-\s*(?=[A-Za-z]*\s*\d))\s*/);
-  const a = dateKey(parts[0]); if (a === null) return null;
+  let a = dateKey(parts[0]); if (a === null) return null;
+  // 3.0: "431–404 BCE" means both ends are BCE; an era marker on either end counts for both unless that end has its own
+  const BC = /\b(BCE?|B\.C\.)/i, AD = /\b(CE|AD|A\.D\.)\b/i;
+  if (parts[1] && a > 0 && BC.test(parts[1]) && !BC.test(parts[0]) && !AD.test(parts[0])) a = -a;
   let b = parts[1] ? dateKey(/\d{3,4}/.test(parts[1]) ? parts[1] : parts[1] + ' ' + Math.trunc(Math.abs(a) / 10000)) : null;
-  if (b !== null && /\b(BCE?|B\.C\.)\b/i.test(s) && b > 0) b = -b;
+  if (b !== null && BC.test(s) && b > 0 && !AD.test(parts[1] || '')) b = -b;
   return [a, b !== null && b > a ? b : null];
 }
 const keyYear = k => { const y = Math.trunc(k / 10000), m = Math.trunc(Math.abs(k) % 10000 / 100), d = Math.abs(k) % 100; return y + (m ? (m - 1) / 12 : 0) + (d ? (d - 1) / 372 : 0); };
@@ -10705,8 +10776,11 @@ function yearLabel(y) { const yy = Math.floor(y); return yy < 0 ? -yy + ' BCE' :
 function timelineSVG(spec) {
   const ev = spec.events.filter(e => e.on !== false).map(e => { const r = dateRangeKeys(e.date); return r ? Object.assign({}, e, { a: keyYear(r[0]), b: r[1] !== null ? keyYear(r[1]) : null }) : null; }).filter(Boolean).sort((x, y) => x.a - y.a);
   const w = spec.w || 960, pad = 50;
+  // 3.0: groups (each its own color, with a key) and eras shaded behind the events
+  const lanes = [...new Set(ev.map(e => String(e.lane || '').trim()).filter(Boolean))].slice(0, 8), laneCol = e => { const i = lanes.indexOf(String(e.lane || '').trim()); return i < 0 ? (lanes.length ? '#8a8f98' : SERIES[0]) : SERIES[i % SERIES.length]; };
+  const eras = (Array.isArray(spec.eras) ? spec.eras : []).filter(x => x && x.on !== false).map(x => { const r = dateRangeKeys(String(x.date || '')); return r ? { label: String(x.label || ''), a: keyYear(r[0]), b: r[1] !== null ? keyYear(r[1]) : keyYear(r[0]) } : null; }).filter(Boolean).slice(0, 12);
   if (!ev.length) return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="120"><text x="20" y="60" font-family="Arial" font-size="14">No dated events selected.</text></svg>`, w, h: 120 };
-  let lo = Math.min(...ev.map(e => e.a)), hi = Math.max(...ev.map(e => e.b ?? e.a)); if (hi - lo < 0.08) { lo -= .05; hi += .05; }
+  let lo = Math.min(...ev.map(e => e.a), ...eras.map(x => x.a)), hi = Math.max(...ev.map(e => e.b ?? e.a), ...eras.map(x => x.b)); if (hi - lo < 0.08) { lo -= .05; hi += .05; }
   const span = hi - lo; lo -= span * .03; hi += span * .03;
   const X = y => pad + (y - lo) / (hi - lo) * (w - 2 * pad);
   // stagger labels into levels above and below the axis so none overlap
@@ -10718,19 +10792,24 @@ function timelineSVG(spec) {
     return { e, lines, x, flip, L: Math.min(L, 7), side: L % 2 ? 1 : -1 };
   });
   const lvAbove = Math.max(0, ...place.filter(p => p.side < 0).map(p => Math.floor(p.L / 2) + 1)), lvBelow = Math.max(0, ...place.filter(p => p.side > 0).map(p => Math.floor(p.L / 2) + 1));
-  const step = 66, axisY = 24 + lvAbove * step, h = axisY + 34 + lvBelow * step + 10;
+  const step = 66, eraTop = eras.length ? 31 : 0, axisY = 24 + eraTop + lvAbove * step, legH = lanes.length > 1 ? 30 : 0, h = axisY + 34 + lvBelow * step + 10 + legH;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="${VIZ.mapFont}"><rect width="${w}" height="${h}" fill="#fff"/>`;
+  let eraEnd = [-1e9, -1e9]; // 3.0: right edge of the last label in each of two rows, so era names don't print over each other
+  eras.slice().sort((p, q) => p.a - q.a).forEach((x, i) => { const xa = X(x.a), xb = Math.max(xa + 3, X(x.b)), lab = x.label.slice(0, 40), half = lab.length * 3.4 + 4, cx = Math.min(w - half - 2, Math.max(half + 2, (xa + xb) / 2)), row = cx - half > eraEnd[0] ? 0 : cx - half > eraEnd[1] ? 1 : 0; eraEnd[row] = cx + half;
+    s += `<rect x="${xa.toFixed(1)}" y="4" width="${(xb - xa).toFixed(1)}" height="${h - 8 - legH}" fill="${i % 2 ? '#eef1f4' : '#f3f1ea'}"/><text x="${cx.toFixed(1)}" y="${16 + row * 13}" text-anchor="middle" font-size="11" font-weight="600" letter-spacing=".3" fill="#6b6a60">${esc(lab)}</text>`; });
+  if (legH) s += `<g transform="translate(${pad} ${h - 20})">${lanes.map((l, i) => { const x = lanes.slice(0, i).reduce((n, q) => n + 34 + q.length * 6.6, 0); return `<circle cx="${x + 6}" cy="0" r="5" fill="${SERIES[i % SERIES.length]}"/><text x="${x + 16}" y="4" font-size="12" fill="${VIZ.ink}">${esc(l.slice(0, 30))}</text>`; }).join('')}</g>`;
   const cand = [1 / 12, 1 / 4, 1 / 2, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]; const tstep = cand.find(c => (hi - lo) / c <= 10) || 1000;
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   s += `<line x1="${pad - 10}" x2="${w - pad + 10}" y1="${axisY}" y2="${axisY}" stroke="#9aa1a8" stroke-width="1.5"/>`;
   for (let t = Math.ceil(lo / tstep - 1e-9) * tstep; t <= hi + 1e-9; t += tstep) { const x = X(t); const sub = tstep < 1 ? Math.round((t - Math.floor(t)) * 12) % 12 : 0; const lab = tstep < 1 ? (sub ? MON[sub] : yearLabel(Math.round(t))) : yearLabel(t); s += `<line x1="${x}" x2="${x}" y1="${axisY - 4}" y2="${axisY + 4}" stroke="#9aa1a8"/><text x="${x}" y="${axisY + 18}" text-anchor="middle" font-size="11" fill="#6f7a84" font-weight="${sub ? 400 : 700}">${lab}</text>`; }
   place.forEach(p => {
     const lv = Math.floor(p.L / 2) + 1, x = p.x, anc = p.flip ? 'end' : 'start', tx = p.flip ? x - 5 : x + 5;
-    if (p.e.b !== null) { const x2 = X(p.e.b); s += `<rect x="${x}" y="${axisY - 4}" width="${Math.max(3, x2 - x)}" height="8" rx="4" fill="${SERIES[0]}" fill-opacity=".55"/>`; }
+    const col = laneCol(p.e);
+    if (p.e.b !== null) { const x2 = X(p.e.b); s += `<rect x="${x}" y="${axisY - 4}" width="${Math.max(3, x2 - x)}" height="8" rx="4" fill="${col}" fill-opacity=".55"/>`; }
     let top; // y of the date line
     if (p.side < 0) { const bottom = axisY - 14 - (lv - 1) * step; top = bottom - p.lines.length * 15; s += `<line x1="${x}" x2="${x}" y1="${axisY}" y2="${bottom}" stroke="#b7bdc3"/>`; }
     else { top = axisY + 40 + (lv - 1) * step; s += `<line x1="${x}" x2="${x}" y1="${axisY}" y2="${top - 12}" stroke="#b7bdc3"/>`; }
-    s += `<circle cx="${x}" cy="${axisY}" r="5" fill="${SERIES[0]}" stroke="#fff" stroke-width="2"/>`;
+    s += `<circle cx="${x}" cy="${axisY}" r="5" fill="${col}" stroke="#fff" stroke-width="2"/>`;
     s += `<text x="${tx}" y="${top}" text-anchor="${anc}" font-size="11" font-weight="700" fill="#52514e">${esc(p.e.date || '')}</text>`;
     p.lines.forEach((l, i) => { s += `<text x="${tx}" y="${top + 15 + i * 15}" text-anchor="${anc}" font-size="13" fill="${VIZ.ink}">${esc(l)}</text>`; });
   });
@@ -10742,17 +10821,24 @@ function openTimelineFig(spec) {
   if (!spec) {
     const src = boardOn && BG() === 'timeline' ? boardNotes() : P.notes;
     const ev = src.filter(n => dateKey(n.date) !== null).map(n => ({ id: n.id, date: n.date, label: n.title || firstLine(n.body), on: true })).sort((a, b) => dateKey(a.date) - dateKey(b.date));
-    if (!ev.length) { toast('No dated notes yet. Give notes an event date (when it happened) first; they then appear on the board’s Timeline view.'); return; }
-    spec = { type: 'timeline', w: 960, events: ev, caption: '', source: '' };
+    spec = { type: 'timeline', w: 960, events: ev.length ? ev : [{ id: uid('te'), date: '', label: '', on: true, own: true }], eras: [], caption: '', source: '' }; // 3.0: with no dated notes, start one by hand
   }
   tfSpec = spec;
   $('#tfCaption').value = spec.caption || ''; $('#tfSource').value = spec.source || '';
-  $('#tfList').innerHTML = spec.events.map((e, i) => `<div class="tf-ev"><input type="checkbox" data-i="${i}" data-f="on" ${e.on !== false ? 'checked' : ''}><input data-i="${i}" data-f="date" value="${esc(e.date)}" class="tf-date"><input data-i="${i}" data-f="label" value="${esc(e.label)}"></div>`).join('');
+  spec.eras = Array.isArray(spec.eras) ? spec.eras : [];
+  $('#tfList').innerHTML = spec.events.map((e, i) => `<div class="tf-ev"><input type="checkbox" data-i="${i}" data-f="on" ${e.on !== false ? 'checked' : ''} aria-label="Show this event"><input data-i="${i}" data-f="date" value="${esc(e.date || '')}" class="tf-date" placeholder="Date" aria-label="Date"><input data-i="${i}" data-f="label" value="${esc(e.label || '')}" placeholder="What happened" aria-label="What happened"><input data-i="${i}" data-f="lane" value="${esc(e.lane || '')}" class="tf-lane" placeholder="Group" list="tfLanes" aria-label="Group, for its color"><button class="ghost small" data-tfdel="${i}" aria-label="Remove this event" title="Remove">×</button></div>`).join('')
+    + `<datalist id="tfLanes">${[...new Set(spec.events.map(e => e.lane).filter(Boolean))].map(l => `<option value="${esc(l)}">`).join('')}</datalist>`;
+  $('#tfEras').innerHTML = spec.eras.map((x, i) => `<div class="tf-ev"><input data-e="${i}" data-f="date" value="${esc(x.date || '')}" class="tf-date" placeholder="431–404 BCE" aria-label="Era dates"><input data-e="${i}" data-f="label" value="${esc(x.label || '')}" placeholder="Name of the era" aria-label="Era name"><button class="ghost small" data-tfera="${i}" aria-label="Remove this era" title="Remove">×</button></div>`).join('') || '<p class="small muted" style="margin:2px 0">None. An era is a shaded span behind the events: a war, a reign, a term in office.</p>';
   $('#tfOk').textContent = specTarget ? 'Update timeline' : 'Insert timeline';
   $('#tfDlg').showModal(); tfPreview();
 }
 const tfPreview = debounce(() => { const r = timelineSVG(tfSpec); $('#tfStage').innerHTML = r.svg; const svg = $('#tfStage svg'); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; }, 120);
-$('#tfList').addEventListener('input', e => { const t = e.target, ev = tfSpec.events[+t.dataset.i]; if (!ev) return; ev[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; tfPreview(); });
+$('#tfList').addEventListener('input', e => { const t = e.target, ev = tfSpec.events[+t.dataset.i]; if (!ev) return; ev[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value.slice(0, 300); tfPreview(); });
+$('#tfList').addEventListener('click', e => { const b = e.target.closest('[data-tfdel]'); if (!b) return; tfSpec.events.splice(+b.dataset.tfdel, 1); openTimelineFig(tfSpec); });
+$('#tfEras').addEventListener('input', e => { const t = e.target, x = tfSpec.eras[+t.dataset.e]; if (!x) return; x[t.dataset.f] = t.value.slice(0, 120); tfPreview(); });
+$('#tfEras').addEventListener('click', e => { const b = e.target.closest('[data-tfera]'); if (!b) return; tfSpec.eras.splice(+b.dataset.tfera, 1); openTimelineFig(tfSpec); });
+$('#tfAddEv').addEventListener('click', () => { tfSpec.events.push({ id: uid('te'), date: '', label: '', on: true, own: true }); openTimelineFig(tfSpec); const r = $$('#tfList .tf-date'); if (r.length) r[r.length - 1].focus(); });
+$('#tfAddEra').addEventListener('click', () => { tfSpec.eras.push({ date: '', label: '' }); openTimelineFig(tfSpec); const r = $$('#tfEras .tf-date'); if (r.length) r[r.length - 1].focus(); });
 $('#tfAll').addEventListener('click', () => { const on = !tfSpec.events.every(e => e.on !== false); tfSpec.events.forEach(e => e.on = on); openTimelineFig(tfSpec); });
 $('#tfCancel').addEventListener('click', () => { $('#tfDlg').close(); specTarget = null; });
 $('#bdTlFig').addEventListener('click', () => { specTarget = null; openTimelineFig(); });
@@ -10995,7 +11081,7 @@ $('#acroList').addEventListener('click', e => {
 function openAcronyms() {
   acroIssues();
   const used = acroScan();
-  $('#acRows').innerHTML = acroList().slice().sort((a, b) => a.short.localeCompare(b.short)).map(a => `<div class="ac-row" data-id="${a.id}"><input data-f="short" value="${esc(a.short)}" class="ac-s"><input data-f="long" value="${esc(a.long)}"><span class="small muted">${used[a.short] ? (used[a.short].uses.length + used[a.short].defs.length) + '× here' : ''}</span><button class="ghost small" data-del="${a.id}" title="Remove">✕</button></div>`).join('') || '<div class="small muted">None yet. Acronyms you spell out in the text, like “Islamic Revolutionary Guard Corps (IRGC)”, are added here automatically.</div>';
+  $('#acRows').innerHTML = acroList().slice().sort((a, b) => a.short.localeCompare(b.short)).map(a => `<div class="ac-row" data-id="${esc(a.id)}"><input data-f="short" value="${esc(a.short)}" class="ac-s"><input data-f="long" value="${esc(a.long)}"><span class="small muted">${used[a.short] ? (used[a.short].uses.length + used[a.short].defs.length) + '× here' : ''}</span><button class="ghost small" data-del="${esc(a.id)}" title="Remove">✕</button></div>`).join('') || '<div class="small muted">None yet. Acronyms you spell out in the text, like “Islamic Revolutionary Guard Corps (IRGC)”, are added here automatically.</div>';
   $('#acIgnore').value = (P.acroIgnore || []).join(', ');
   $('#acDlg').showModal();
 }
@@ -11419,7 +11505,8 @@ function scaleBarSVG(spec, proj) {
   const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].filter(n => n <= km).pop() || 1;
   const px = (x2 - x1) * nice / km, mi = Math.round(nice * 0.621371 * 10) / 10;
   const X = x2 - px;
-  return `<g font-size="10.5" fill="#1d2733"><rect x="${X - 8}" y="${y - 20}" width="${px + 16}" height="31" rx="3" fill="#fff" fill-opacity=".85"/><rect x="${X}" y="${y - 4}" width="${px / 2}" height="4" fill="#1d2733"/><rect x="${X + px / 2}" y="${y - 4}" width="${px / 2}" height="4" fill="#fff" stroke="#1d2733" stroke-width=".8"/><text x="${X}" y="${y - 8}" text-anchor="start">0</text><text x="${X + px}" y="${y - 8}" text-anchor="end">${nice.toLocaleString()} km (${mi.toLocaleString()} mi)</text></g>`;
+  const lab = `${nice.toLocaleString()} km (${mi.toLocaleString()} mi)`, tw = lab.length * 5.6, roomy = px - tw > 14; // 3.0: a short bar drops the "0" so the two labels can't overlap
+  return `<g font-size="10.5" fill="#1d2733"><rect x="${X + px - Math.max(px, tw) - 8}" y="${y - 20}" width="${Math.max(px, tw) + 16}" height="31" rx="3" fill="#fff" fill-opacity=".85"/><rect x="${X}" y="${y - 4}" width="${px / 2}" height="4" fill="#1d2733"/><rect x="${X + px / 2}" y="${y - 4}" width="${px / 2}" height="4" fill="#fff" stroke="#1d2733" stroke-width=".8"/>${roomy ? `<text x="${X}" y="${y - 8}" text-anchor="start">0</text><text x="${X + px}" y="${y - 8}" text-anchor="end">${lab}</text>` : `<text x="${X + px}" y="${y - 8}" text-anchor="end">${lab}</text>`}</g>`;
 }
 function locatorSVG(spec, proj) {
   if (spec.locator === false || spec.view.scale < 700) return '';
@@ -13884,7 +13971,39 @@ let deskOn = false, deskView = 'threads', deskSel = null, deskJ = [];
 const TILE_TYPES = [['stat', 'Number'], ['chart', 'Chart'], ['map', 'Map of places'], ['timeline', 'Timeline'], ['table', 'Table'], ['text', 'Text'], ['image', 'Image'], ['video', 'Video']];
 const TILE_NAME = Object.fromEntries(TILE_TYPES);
 const AGG = [['latest', 'Latest value'], ['sum', 'Total'], ['avg', 'Average'], ['max', 'Highest'], ['min', 'Lowest'], ['count', 'Number of rows'], ['first', 'First value']];
-const dsById = id => (P.datasets || []).find(d => d.id === id);
+const dsById = id => (/^proj:/.test(id || '') ? projDataset(id.slice(5)) : (P.datasets || []).find(d => d.id === id));
+/* data from this project (3.0): datasets built from the project as it is, kept up to date by themselves, for any
+   dashboard or chart. Nothing is stored: each is worked out when it's used (and reused for a moment). */
+const PROJ_DS = [['words', 'Words by chapter'], ['cites', 'Citations by chapter'], ['days', 'Words written, the last 90 days'], ['srctype', 'Sources by type'], ['srcyear', 'Sources by year published'], ['notekind', 'Notes by kind']];
+let projCache = { t: 0, m: null };
+function projDataset(k) {
+  const lab = (PROJ_DS.find(x => x[0] === k) || [])[1]; if (!lab) return null;
+  if (Date.now() - projCache.t > 1500 || projCache.p !== P) projCache = { t: Date.now(), m: new Map(), p: P };
+  if (projCache.m.has(k)) return projCache.m.get(k);
+  if (curDocId) syncEditor();
+  const count = (list, key) => { const m = new Map(); list.forEach(x => { const v = key(x); if (v) m.set(v, (m.get(v) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]); };
+  const docs = binderOrder().filter(d => d.role !== 'notes'), box = d => { const t = document.createElement('template'); t.innerHTML = d.html || ''; return t.content; };
+  let cols, rows;
+  if (k === 'words') { cols = ['Chapter', 'Words', 'Target']; rows = docs.map(d => [d.title || 'Untitled', String(docWords(d)), d.target ? String(d.target) : '']); }
+  else if (k === 'cites') { cols = ['Chapter', 'Citations', 'Sources cited']; rows = docs.map(d => { const c = box(d), cs = [...c.querySelectorAll('.cite')], ids = new Set(cs.flatMap(x => (x.dataset.ids || x.dataset.id || '').split(',').filter(Boolean))); return [d.title || 'Untitled', String(cs.length), String(ids.size)]; }); }
+  else if (k === 'days') { cols = ['Date', 'Words']; rows = []; const days = (P.stats && P.stats.days) || {}; for (let i = 89; i >= 0; i--) { const dt = new Date(); dt.setDate(dt.getDate() - i); const key = todayKey(dt); rows.push([key, String((days[key] || {}).a || 0)]); } }
+  else if (k === 'srctype') { cols = ['Type', 'Sources']; rows = count(P.sources || [], s => DESC_BY_TYPE[s.csl && s.csl.type] || (s.csl && s.csl.type) || 'Other').map(([a, b]) => [a, String(b)]); }
+  else if (k === 'srcyear') { cols = ['Year', 'Sources']; const by = count(P.sources || [], s => { const y = s.csl && s.csl.issued && s.csl.issued['date-parts'] && s.csl.issued['date-parts'][0] && s.csl.issued['date-parts'][0][0]; return y ? String(y) : ''; }); rows = by.sort((a, b) => +a[0] - +b[0]).map(([a, b]) => [a, String(b)]); }
+  else { cols = ['Kind', 'Notes']; rows = count(P.notes || [], n => ({ quote: 'Quotations', paraphrase: 'Paraphrases', summary: 'Summaries', idea: 'Ideas' }[n.kind] || (n.kind ? n.kind[0].toUpperCase() + n.kind.slice(1) : 'Other'))).map(([a, b]) => [a, String(b)]); }
+  const ds = { id: 'proj:' + k, name: 'This project: ' + lab.toLowerCase(), cols, rows, sourceId: '', note: 'Built from this project as it is now; it updates by itself.', live: true };
+  projCache.m.set(k, ds); return ds;
+}
+// a dashboard of the project, in one go: words, pace, sources and notes
+function projectDashboard() {
+  const b = newDashboard(); b.title = (P.title || 'This project') + ': the work so far'; b.subtitle = 'Built from the project; it updates as you write.';
+  const T = (type, ds, extra) => normTile(Object.assign({ id: uid('tl'), type, ds: 'proj:' + ds }, extra));
+  b.tiles = [T('stat', 'words', { title: 'Words so far', col: 'Words', agg: 'sum', w: 1, h: 1 }), T('stat', 'days', { title: 'Words, last 90 days', col: 'Words', agg: 'sum', w: 1, h: 1 }),
+    T('stat', 'srctype', { title: 'Sources', col: 'Sources', agg: 'sum', w: 1, h: 1 }), T('stat', 'notekind', { title: 'Notes', col: 'Notes', agg: 'sum', w: 1, h: 1 }),
+    T('chart', 'words', { title: 'Words by chapter', kind: 'hbar', labelCol: 'Chapter', valueCols: ['Words'], w: 2, h: 2 }), T('chart', 'days', { title: 'Words written each day', kind: 'bar', labelCol: 'Date', valueCols: ['Words'], w: 2, h: 2 }),
+    T('chart', 'cites', { title: 'Citations by chapter', kind: 'hbar', labelCol: 'Chapter', valueCols: ['Citations'], w: 2, h: 2 }), T('chart', 'srctype', { title: 'Sources by type', kind: 'hbar', labelCol: 'Type', valueCols: ['Sources'], w: 2, h: 2 }),
+    T('chart', 'srcyear', { title: 'Sources by year published', kind: 'bar', labelCol: 'Year', valueCols: ['Sources'], w: 2, h: 2 }), T('chart', 'notekind', { title: 'Notes by kind', kind: 'hbar', labelCol: 'Kind', valueCols: ['Notes'], w: 2, h: 2 })].filter(Boolean);
+  b.modified = nowISO(); markDirty(); return b;
+}
 const dbById = id => (P.dashboards || []).find(d => d.id === id);
 const colIdx = (ds, name) => ds ? ds.cols.indexOf(name) : -1;
 const colVals = (ds, name) => { const i = colIdx(ds, name); return i < 0 ? [] : ds.rows.map(r => r[i]); };
@@ -13970,6 +14089,7 @@ function tileChartSpec(t, px) {
   let idx;
   if (t.kind === 'hist') idx = pick(t.valueCols.slice(0, 1));
   else if (t.kind === 'choro') idx = pick([t.labelCol, ...t.valueCols.slice(0, 1)]);
+  else if (t.kind === 'slope') idx = pick([t.labelCol, ...t.valueCols.slice(0, 2)]);
   else if (t.kind === 'scatter') idx = pick([t.labelCol, ...t.valueCols.slice(0, 3), t.groupCol || '']);
   else idx = pick([t.labelCol, ...t.valueCols]);
   if (!idx.length) return null;
@@ -14060,7 +14180,8 @@ function deskData() {
   if (!dataSel || !(dsById(dataSel) || dbById(dataSel))) dataSel = (dbs[0] || ds[0] || {}).id || null;
   const li = (x, kind) => `<li class="${x.id === dataSel ? 'on' : ''}" data-j="${DJ(() => { dataSel = x.id; renderDesk(); })}"><span class="t">${esc((kind === 'db' ? x.title : x.name) || 'Untitled')}</span><em>${kind === 'db' ? x.tiles.length : x.rows.length}</em></li>`;
   const side = `<aside class="desk-side j-side d-side"><h6>Dashboards <button class="ghost small hl" data-j="${DJ(() => { const b = newDashboard(); dataSel = b.id; dbEdit = true; renderDesk(); })}" aria-label="New dashboard">＋</button></h6><ul class="desk-list" aria-label="Dashboards">${dbs.map(x => li(x, 'db')).join('') || '<li class="muted small">None yet</li>'}</ul>
-    <h6>Datasets <button class="ghost small hl" data-j="${DJ(async () => { const d = await importDataset(); if (d) { dataSel = d.id; renderDesk(); } })}" aria-label="Add a dataset">＋</button></h6><ul class="desk-list" aria-label="Datasets">${ds.map(x => li(x, 'ds')).join('') || '<li class="muted small">None yet</li>'}</ul></aside>`;
+    <h6>Datasets <button class="ghost small hl" data-j="${DJ(async () => { const d = await importDataset(); if (d) { dataSel = d.id; renderDesk(); } })}" aria-label="Add a dataset">＋</button></h6><ul class="desk-list" aria-label="Datasets">${ds.map(x => li(x, 'ds')).join('') || '<li class="muted small">None yet</li>'}</ul>
+    <h6>From this project</h6><ul class="desk-list" aria-label="Data from this project">${PROJ_DS.map(([k]) => li(projDataset(k), 'ds')).join('')}</ul><button class="small" data-j="${DJ(() => { const b = projectDashboard(); dataSel = b.id; dbEdit = false; renderDesk(); toast('A dashboard of this project: it updates as you write. Edit its tiles, or export it as a web page.'); })}">Dashboard of this project</button></aside>`;
   const cur = dbById(dataSel), curDs = dsById(dataSel);
   let main = '';
   if (!cur && !curDs) main = `<div class="desk-empty"><p><b>Show your data, with its sources.</b></p><p>Add a dataset (a CSV or a table from one of your documents), then lay out a dashboard: headline numbers, charts, maps of places, timelines, searchable tables, text, images and video. Every tile credits its source, and the whole dashboard exports as one web page you can publish.</p><p><button class="primary" data-j="${DJ(async () => { const d = await importDataset(); if (d) { dataSel = d.id; renderDesk(); } })}">Import a CSV…</button> <button data-j="${DJ(() => { const d = datasetFromDocTable(); if (d) { dataSel = d.id; renderDesk(); } })}">Use a table from this document</button> <button data-j="${DJ(() => { const d = newDataset('Example: defense spending', gridFromText(DEMO_CSV)); d.note = 'Illustrative figures for trying out the dashboard.'; const b = newDashboard(); b.title = 'Defense spending at a glance'; b.tiles = [Object.assign(newTile('stat', d), { title: 'Poland, 2024', col: 'Poland', agg: 'latest', suffix: '% of GDP', fmt: 'd1' }), Object.assign(newTile('stat', d), { title: 'Estonia, 2024', col: 'Estonia', agg: 'latest', suffix: '% of GDP', fmt: 'd1' }), Object.assign(newTile('chart', d), { title: 'Share of GDP spent on defense', kind: 'line', labelCol: 'Year', valueCols: ['Poland', 'Estonia', 'Germany'], fmt: 'd1', ylabel: '% of GDP', w: 2, h: 2 }), Object.assign(newTile('table', d), { title: 'All figures', w: 4, h: 2 })]; b.tiles[0].w = b.tiles[1].w = 1; dataSel = b.id; renderDesk(); })}">Try an example</button></p></div>`;
@@ -14072,6 +14193,11 @@ function deskData() {
 }
 const DEMO_CSV = 'Year,Poland,Estonia,Germany\n2019,2.0,2.0,1.3\n2020,2.2,2.3,1.4\n2021,2.2,2.0,1.3\n2022,2.4,2.1,1.4\n2023,3.8,2.7,1.6\n2024,4.1,3.4,2.1';
 function dataSetView(d) {
+  if (d.live) { // from this project: shown, not edited
+    const types = d.cols.map((_, i) => colType(d, i)); $('#deskTools').innerHTML = `<button data-j="${DJ(() => dataInsert(Object.assign(newTile('table', d), { title: d.name.replace(/^This project: /, '') })))}" title="Put this data in the document as a table">Insert as table</button>`;
+    return `<div class="j-head"><h3 class="d-title">${esc(d.name)}</h3></div><p class="small muted">${esc(d.note)} Use it in any dashboard tile or chart: choose it under “From this project”.</p>
+      <div class="tl-tbl d-tbl"><table><thead><tr>${d.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr>${r.map((v, i) => `<td${types[i] === 'number' ? ' class="n"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
   const types = d.cols.map((_, i) => colType(d, i)), srcOpts = sortedSources().map(s => { const l = sourceLabel(s); return `<option value="${s.id}" ${s.id === d.sourceId ? 'selected' : ''}>${esc(((l.who ? l.who + ', ' : '') + l.title).slice(0, 70))}</option>`; }).join('');
   const linked = dlCount(d.id);
   $('#deskTools').innerHTML = `<button data-j="${DJ(() => dataInsert(Object.assign(newTile('table', d), { title: d.name })))}" title="Put this data in the document as a table, with its source">Insert as table</button>${linked ? `<button data-j="${DJ(() => refreshFromData({ ds: d.id }))}" title="Redraw the figures, tables and numbers in your writing that come from this data">Update the writing (${linked})</button>` : ''}<button data-j="${DJ(async () => { if (await importDataset(d)) renderDesk(); })}">Replace data…</button><button data-j="${DJ(() => download(fileSafe(d.name) + '.csv', datasetCSV(d), 'text/csv'))}">Download CSV</button><button class="danger" data-j="${DJ(async () => { const used = (P.dashboards || []).reduce((n, b) => n + b.tiles.filter(t => t.ds === d.id).length, 0); if (!(await ask('Delete this dataset?', `“${d.name}” ${used ? `is used by ${used} tile${used === 1 ? '' : 's'}, which will be left empty` : 'isn’t used by any dashboard'}.${linked ? ` ${linked} figure${linked === 1 ? '' : 's'}, table${linked === 1 ? '' : 's'} or number${linked === 1 ? '' : 's'} in your writing will keep their last values.` : ''}`, 'Delete'))) return; P.datasets = P.datasets.filter(x => x !== d); dataSel = null; markDirty(); renderDesk(); })}">Delete</button>`;
@@ -14265,7 +14391,7 @@ function editTile(b, t) {
 function tlForm() {
   const { t } = tlEditing, ds = dsById(t.ds), cols = ds ? ds.cols : [], types = ds ? ds.cols.map((_, i) => colType(ds, i)) : [];
   const colSel = (id, val, filter, blank) => `<select id="${id}">${blank ? `<option value="">${blank}</option>` : ''}${cols.map((c, i) => filter && !filter.includes(types[i]) ? '' : `<option ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
-  const dsSel = ['stat', 'chart', 'map', 'timeline', 'table'].includes(t.type) ? `<label for="tlDs">Dataset</label><select id="tlDs">${(P.datasets || []).map(d => `<option value="${d.id}" ${d.id === t.ds ? 'selected' : ''}>${esc(d.name)}</option>`).join('') || '<option value="">No datasets yet</option>'}</select>` : '';
+  const dsSel = ['stat', 'chart', 'map', 'timeline', 'table'].includes(t.type) ? `<label for="tlDs">Dataset</label><select id="tlDs">${(P.datasets || []).length ? `<optgroup label="Your datasets">${(P.datasets || []).map(d => `<option value="${d.id}" ${d.id === t.ds ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</optgroup>` : ''}<optgroup label="From this project">${PROJ_DS.map(([k, l]) => `<option value="proj:${k}" ${'proj:' + k === t.ds ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup></select>` : '';
   const srcOpts = sortedSources().map(s => { const l = sourceLabel(s); return `<option value="${s.id}" ${s.id === t.sourceId ? 'selected' : ''}>${esc(((l.who ? l.who + ', ' : '') + l.title).slice(0, 60))}</option>`; }).join('');
   let f = `<label for="tlTitle">${t.type === 'stat' ? 'Label' : 'Title'}</label><input id="tlTitle" value="${esc(t.title)}" placeholder="${t.type === 'stat' ? 'e.g. Poland, 2024' : 'What this shows'}">` + dsSel;
   if (t.type === 'stat') f += `<div class="grid2"><div><label for="tlCol">Column</label>${colSel('tlCol', t.col, null)}</div><div><label for="tlAgg">Show</label><select id="tlAgg">${AGG.map(([k, l]) => `<option value="${k}" ${k === t.agg ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
