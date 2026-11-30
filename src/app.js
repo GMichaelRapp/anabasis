@@ -12805,7 +12805,7 @@ $('#qDlg').addEventListener('close', () => setTimeout(() => { socPend = null; },
    ================================================================ */
 const TRIPOD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M6 7a6 6 0 0 0 12 0"/><path d="M8.5 12 6 20M15.5 12 18 20M12 13v7"/></svg>';
 let ORS = null;
-const ORC = { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, selfTalk: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false };
+const ORC = { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, selfTalk: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false, who: '', whoAt: -9, topicAt: -9, askKind: '', askObj: '', offered: {}, rawNow: '', pushed: {} };
 function orcScript() {
   if (ORS) return ORS;
   const S = { subs: {}, syn: {}, groups: [], none: [] }; let g = null, rule = null;
@@ -12903,13 +12903,15 @@ function orcReply(text) {
 }
 const ORC_STOP = new Set('about above after again against also although among another because been before being between both cannot could does doing down during each either enough every from further have having here into itself just more most much must neither never other otherwise over perhaps quite rather really same should since some such than that their them then there these they thing things this those though through under until very want were what when where whether which while whom whose will with within without would your yours chapter draft today maybe probably think believe know feel source sources evidence write writing still about really'.split(' '));
 // what the conversation is about: a quoted phrase, a known name, a capitalised name, or the longest content word
+const ORC_LEAD = /^(Maybe|Perhaps|Probably|Possibly|Actually|Honestly|Really|Still|Also|Then|Now|Just|Well|Yet|Even|Only|Because|If|Since|Though|Although|While|After|Before|Once|Every|Some|Most|Many|Our|Their|His|Her|Its|These|Those|There|Here|Not|Nothing|Everything|Something|Anyway|Plus|Instead|Otherwise|Sometimes|Usually|Clearly|Obviously|Surely|Basically|Anything|Let|Let's|Should|Could|Would|Can|Do|Does|Did|Is|Are|Was|Were|Will|Have|Has|Had|Hmm|Oh|Hey|Right|Sure|Yeah|Nope|Thanks|Please|You|Your|Me|Am|Like|Kind|Sort|Lots|All|Any|No|Yes|Ok|Okay|So|And|But|Or|The|A|An|It|It's|This|That|That's|I|I'm|I've|I'd|I'll|We|They|He|She|My|What|Why|How|When|Where|Who|Which|Too|Very|Much|First|Second|Last|Next|Again|Today|Tomorrow|Yesterday)$/;
 function orcTopic(text) {
   const q = /["“]([^"”]{2,60})["”]/.exec(text); if (q) return q[1].trim();
   const low = text.toLowerCase();
   const ent = (P.entities || []).map(e => [e.name, ...(e.variants || [])]).flat().filter(n => n && n.length > 2).sort((a, b) => b.length - a.length).find(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(text));
   if (ent) return ent;
   const MONTHS = /^(January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Today|Yesterday|Tomorrow)$/;
-  const caps = [...text.matchAll(/(?:^|[^.!?]\s)((?:[A-Z][\wÀ-ɏ'-]+)(?:\s+(?:of|the|de|al|von|van|[A-Z][\wÀ-ɏ'-]+))*)/g)].map(m => m[1]).filter(w => !/^(I|I'm|I've|The|A|An|And|But|So|It|This|That|What|Why|How|When|Where|Who|Which|My|We|They|He|She|Yes|No|Ok|Okay|Oracle)$/.test(w) && !MONTHS.test(w));
+  // 3.0: a capital at the start of a sentence is grammar, not a name ("Maybe the real problem…"), and a name doesn't end in "of" or "the"
+  const caps = [...text.matchAll(/(?:^|[^.!?]\s)((?:[A-Z][\wÀ-ɏ'-]+)(?:\s+(?:of|the|de|al|von|van|[A-Z][\wÀ-ɏ'-]+))*)/g)].map(m => m[1]).map(w => { const ws = w.split(/\s+/); while (ws.length && (ORC_LEAD.test(ws[0]) || /^(of|the|de|al|von|van)$/i.test(ws[0]))) ws.shift(); while (ws.length > 1 && /^(of|the|de|al|von|van)$/.test(ws[ws.length - 1])) ws.pop(); return ws.join(' '); }).filter(w => w && !/^(of|the|de|al|von|van)\b/.test(w) && !/^(I|I'm|I've|I'd|I'll|The|A|An|And|But|So|It|It's|This|That|That's|What|Why|How|When|Where|Who|Which|My|We|They|He|She|Yes|No|Ok|Okay|Oracle)$/.test(w) && !MONTHS.test(w));
   if (caps.length) return caps.sort((a, b) => b.length - a.length)[0];
   const w = (low.match(/[a-zÀ-ɏ][a-zÀ-ɏ'-]{4,}/g) || []).filter(x => !ORC_STOP.has(x)).sort((a, b) => b.length - a.length)[0];
   return w || '';
@@ -13252,7 +13254,8 @@ function orcTopicStem(topic) {
   const kind = /^[A-ZÀ-Ý]/.test(topic) ? socNameKind(topic) : 'term', suits = kind === 'name' ? ['person', 'event'] : kind === 'event' ? ['event', 'term'] : [kind];
   const G = socData().filter(g => g.suits.some(x => suits.includes(x))); if (!G.length) return '';
   SOCX = socContext(topic);
-  return orcStem(socPick(G[Math.floor(Math.random() * G.length)], topic, kind), topic);
+  for (let i = 0; i < 8; i++) { const q = orcStem(socPick(G[Math.floor(Math.random() * G.length)], topic, kind), topic); if (q && !q.includes('___')) return q; } // 3.0: never a question with a blank left in it
+  return '';
 }
 // "yes", "no", "hmm": answered against what it just asked
 const ORC_SHORT = /^(?:(yes|yeah|yep|yup|sure|definitely|absolutely|of course|correct|i do|it is|it does)|(no|nope|nah|not really|not exactly|i do not think so|i don'?t think so)|(maybe|perhaps|possibly|i guess|i suppose|kind of|sort of|could be|partly)|(hmm+|hm+|um+|uh+|er+|ok|okay|k|right|i see|well|so|huh)|(exactly|true|fair|fair enough|good point|agreed|indeed|that'?s true|that'?s fair))[\s.!?…,]*$/i;
@@ -13350,6 +13353,7 @@ const ORC_RE = {
 function orcTurn(raw) {
   let text = String(raw || '').trim(); if (!text) return;
   orcPush('you', `<p>${esc(text)}</p>`, text);
+  ORC.rawNow = text; ORC.o3turn = false; ORC.prevKind = ORC.askKind; ORC.prevObj = ORC.askObj; ORC.prevObjId = ORC.askObjId; ORC.prevClaim = ORC.askClaim; ORC.askKind = ''; ORC.askObj = ''; ORC.askObjId = ''; ORC.askClaim = '';
   if (typeof orc2Pre === 'function') text = orc2Pre(text);
   ORC.said++; ORC.acts.length > 400 && (ORC.acts = ORC.acts.slice(-200));
   if (ORC_RE.sure.test(text)) ORC.certainty++;
@@ -13399,8 +13403,8 @@ function orcTurn(raw) {
   if (fx) { text = fx.focus; fx.rest.forEach(r => { const q = r.split(/\s+/).slice(0, 10).join(' ') + (r.split(/\s+/).length > 10 ? '…' : ''); ORC.mem.push({ t: vary(`{You also said|Earlier you mentioned}: “${q.replace(/[.!]$/, '')}”. {What did you mean by it?|Say more about that?|Does that still hold?}`), at: ORC.said - 3 }); }); ORC.mem = ORC.mem.slice(-6); }
   const norm = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim(), wc = norm ? norm.split(' ').length : 0;
   const same = wc >= 5 ? orcSame(norm) : null;
-  (fx ? full.split(/(?<=[.!?…])\s+(?=["“A-ZÀ-Ý])/) : [text]).forEach(t => { const n = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim(); ORC.you.push({ t: t.trim(), n, w: n ? n.split(' ').length : 0, at: ORC.said, feel: !!orcFeel(t) }); }); if (ORC.you.length > 60) ORC.you.splice(0, ORC.you.length - 60);
-  const out = (html, ask) => { ORC.last = text; ORC.asked = ask || htmlToText(html).trim().split(/\n/).pop(); orcSay(html); };
+  (fx ? full.split(/(?<=[.!?…])\s+(?=["“A-ZÀ-Ý])/) : [ORC.rawNow || text]).forEach(t => { const n = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim(); ORC.you.push({ t: t.trim(), n, w: n ? n.split(' ').length : 0, at: ORC.said, feel: !!orcFeel(t) }); }); if (ORC.you.length > 60) ORC.you.splice(0, ORC.you.length - 60);
+  const out = (html, ask, o3) => { ORC.last = text; ORC.asked = ask || htmlToText(html).trim().split(/\n/).pop(); if (o3) { ORC.askKind = o3.kind || ''; ORC.askObj = o3.obj || ''; ORC.askObjId = o3.objId || ''; } else { ORC.askKind = orc3AskKind(htmlToText(html)); ORC.askObj = ORC.askKind === 'author' ? ORC.who : ORC.askKind === 'cut' ? orc3CutObj(text) : ''; } ORC.askClaim = ORC.askKind ? (ORC.rawNow || text) : ''; orcSay(html); };
   // talk about the talk
   if (ORC_RE.rude.test(text)) return out(`<p>${orcOne('rude', ['Fair. I’m a blunt instrument: a script, no AI, and questions are most of what I have.', 'That’s fair. I only turn your words around and look things up in your notes.'])} If that isn’t what you need right now, try one of these. ${orcBtn('Check in', () => orcCheckin(false))} ${orcBtn('What’s open?', () => orcStatus('open'))} ${orcBtn('Ask Socrates', () => openSocrates({ fresh: true }))}</p>`);
   if (ORC_RE.meta.test(text)) return out(`<p>${orcOne('meta', ['Because the answers are yours, and you’ll trust them more than mine. I’m a script with a good memory for your notes, not an AI.', 'Questions are most of what I have. I can’t think, but I can look things up in your project: ask what you’ve written about something.', 'Socrates got the same complaint. It didn’t end well for him. But the answers you give are the useful part.'])}</p>`);
@@ -13410,18 +13414,20 @@ function orcTurn(raw) {
   if (ORC_RE.praise.test(text) && wc <= 9) return out(`<p>${orcOne('praise', ['Good. Keep going while it’s moving: what’s next?', 'Then let’s not stop. What do you need to know next?', 'Good. Say note: if there’s something you want to keep.'])}</p>`);
   if (ORC_RE.hi.test(text)) { const h = orcHour(), g = h < 5 ? 'You’re up late.' : h < 12 ? 'Good morning.' : h < 18 ? 'Hello again.' : 'Good evening.'; return out(`<p>${g} ${ORC.topic ? `Still on ${esc(ORC.topic)}?` : orcOne('hi', ['What are you working on?', 'Where did you leave off?'])}</p>`); }
   let m2;
-  if ((m2 = ORC_SHORT.exec(text))) return out(`<p>${esc(orcShort(m2))}</p>`);
+  if ((m2 = ORC_SHORT.exec(text))) { if (ORC.topicAt === ORC.said - 1) ORC.topicAt = ORC.said; /* a yes or a hmm keeps the subject as it was */ const f = orc3Short(m2); if (f) { ORC.o3turn = true; out(f.html, '', { kind: '' }); return; } return out(`<p>${esc(orcShort(m2))}</p>`); }
   if (same) {
     const q = same.t.split(/\s+/).slice(0, 8).join(' ') + (same.w > 8 ? '…' : '');
     return out(`<p>${orcOne('same', [`You said that before, almost word for word: “${esc(q)}” It seems to matter. What is it about it that won’t let go?`, `That’s the second time you’ve said it. What would it take to settle it, so you can move on?`, `You keep coming back to that. Is it the heart of the chapter, or the thing in its way?`])}</p>`);
   }
   const unsure = ORC_RE.unsure.test(text); if (unsure) ORC.unsure++;
   const topic = orcStrong(text);
-  if (topic) { ORC.topic = topic; ORC.topics[topic.toLowerCase()] = (ORC.topics[topic.toLowerCase()] || 0) + 1; }
-  const feel = orcFeel(text), people = orcPeople(text);
+  if (topic) { ORC.topic = topic; ORC.topicAt = ORC.said; ORC.topics[topic.toLowerCase()] = (ORC.topics[topic.toLowerCase()] || 0) + 1; }
+  { const w = orc3Who(text, topic); if (w) { ORC.who = w; ORC.whoAt = ORC.said; } }
+  const feel = orcFeel(text), o3 = feel ? null : orc3Say(text), people = o3 ? '' : orcPeople(text);
   let html = '';
   if (feel) html = `<p>${esc(feel)}</p>`;
-  else if (people) html = people;
+  else if (o3) { html = o3.html; ORC.o3turn = true; }
+  else if (people) html = people + orc3Ground(text);
   else {
     const r = orcReply(text);
     if (r) html = `<p>${esc(r.text)}</p>`;
@@ -13450,7 +13456,7 @@ function orcTurn(raw) {
   if (unsure && ORC.unsure >= 3 && ORC.unsure % 3 === 0) html += orcNudge();
   else if (topic && ORC.topics[topic.toLowerCase()] === 4) html += `<p class="orc-nudge">We keep coming back to <b>${esc(topic)}</b>. ${orcBtn('Everything about ' + esc(topic), () => openDesk('about', topic))} or <b>argue the other side</b> of what you think about it?</p>`;
   else if (ORC.said >= 24 && !ORC.longSaid) { ORC.longSaid = true; html += `<p class="orc-nudge">We’ve been at this a while. Keep what’s useful before it scrolls away? ${orcBtn('Save this conversation to the journal', orcSaveJournal)}</p>`; }
-  out(html);
+  out(html, undefined, o3);
 }
 function orcSaveJournal() {
   const lines = ORC.log.map(m => `${m.who === 'you' ? 'You' : 'Oracle'}: ${m.text.replace(/\s+/g, ' ').trim()}`).join('\n');
@@ -13458,7 +13464,7 @@ function orcSaveJournal() {
   jLog('did', 'Talked it through with the Oracle.\n\n' + lines, { tags: ['oracle'] }); markDirty(); renderResearch();
   toast('Saved the conversation to today’s journal.');
 }
-function orcNew() { Object.assign(ORC, { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false }); orcGreet(); }
+function orcNew() { Object.assign(ORC, { log: [], mem: [], rot: {}, mode: '', claim: '', rounds: 0, last: '', unsure: 0, topics: {}, echoed: {}, checkin: false, logged: false, await: '', acts: [], greeted: false, certainty: 0, said: 0, asked: '', recent: [], you: [], topic: '', recapped: false, longSaid: false, who: '', whoAt: -9, topicAt: -9, askKind: '', askObj: '', offered: {}, rawNow: '', pushed: {} }); orcGreet(); }
 function orcMount(body) {
   body.innerHTML = `<div class="orc">
     <div class="orc-head"><span class="orc-badge" aria-hidden="true">${TRIPOD}</span><div class="orc-t"><b>The Oracle</b><span class="small muted">Questions from your own words and notes. No AI: it reflects, it doesn’t think.</span></div><button class="small" id="orcSave" title="Save this conversation to today’s journal">Save to journal</button><button class="small ghost" id="orcNew">New</button></div>
@@ -13699,7 +13705,7 @@ function socTalkTerm(claim) {
 }
 function socTalkOpen(claim) {
   if (!$('#socDlg').open) openSocrates({ fresh: true, about: claim || '' });
-  Object.assign(SX, { step: '', claim: '', term: '', def: '', against: null, ex: '', answer: '', revised: '', test: '', testA: '', log: [] });
+  Object.assign(SX, { step: '', claim: '', term: '', def: '', against: null, ex: '', answer: '', revised: '', test: '', testA: '', log: [], pushed: {}, open: '', mark: null, conceded: false, testQ: '' });
   $('#socDone').hidden = true; $('#socForm').hidden = false;
   socTalkView(true); WK.id = '';
   claim = (claim || '').trim();
@@ -13708,16 +13714,23 @@ function socTalkOpen(claim) {
 }
 function socTalkStart(claim) {
   SX.claim = claim.replace(/^["“]|["”]$/g, ''); SX.term = socTalkTerm(SX.claim); SX.step = 'define';
-  socSays(`<p>You say: <b>“${esc(SX.claim)}”</b> ${esc(socV('open'))}</p><p>${esc(socV('define', { t: SX.term }))}</p>`);
+  SX.mark = sx3Marked(SX.claim);
+  const reg = SX.mark ? ` <span class="soc-reg">${esc(sx3MarkLine(SX.mark))}</span>` : '';
+  socSays(`<p>You say: <b>“${esc(SX.claim)}”</b> ${esc(socV('open'))}${reg}</p><p>${esc(socV('define', { t: SX.term }))}</p>`);
 }
 // a passage from your own project that pushes against the claim: close in words, with a turn of contrast in it
 function socTalkAgainst() {
   const hits = zxFind(SX.claim + ' ' + SX.term, { kinds: ['para', 'note'], n: 12, min: 1 }).filter(h => !rmNorm(h.it.tx).includes(rmNorm(SX.claim).slice(0, 60)));
   const turn = /\b(but|however|although|though|yet|except|only|instead|despite|unless|contrary|whereas|not|never|fewer|less|rather|hardly|doubt\w*)\b/i;
   const qs = new Set(zxToks(SX.claim + ' ' + SX.term)), sents = t => (t.match(/[^.!?]+[.!?]+["”’)]*|[^.!?]+$/g) || [t]).map(x => x.trim()).filter(x => !/\?["”’)]*$/.test(x) && x.split(/\s+/).length >= 5);
-  const ok = hits.filter(x => x.hit >= Math.min(2, qs.size) && sents(x.it.tx).length);
-  const h = ok.find(x => sents(x.it.tx).some(y => turn.test(y))) || ok[0]; if (!h) return null;
-  const sent = sents(h.it.tx).sort((a, b) => zxToks(b).filter(w => qs.has(w)).length + (turn.test(b) ? 1 : 0) - zxToks(a).filter(w => qs.has(w)).length - (turn.test(a) ? 1 : 0))[0];
+  // 3.0: a sentence that only says the claim again is agreement, not a test; it can't be the passage held against it
+  const cq = new Set(zxToks(SX.claim)), echo = y => { const t = zxToks(y); if (!t.length || !cq.size) return false; const k = t.filter(w => cq.has(w)).length; return k / Math.min(t.length, cq.size) >= 0.6; };
+  const usable = x => sents(x.it.tx).filter(y => !echo(y)), strong = /\b(but|however|although|though|yet|except|instead|despite|unless|contrary|whereas|rather than|on the other hand|nevertheless|still)\b/i;
+  const score = y => zxToks(y).filter(w => qs.has(w)).length + (strong.test(y) ? 3 : turn.test(y) ? 1 : 0);
+  // a sentence with a real turn in it may share only one word with the claim; anything else needs two
+  const ok = hits.filter(x => usable(x).length && (x.hit >= Math.min(2, qs.size) || usable(x).some(y => strong.test(y))));
+  const h = ok.slice().sort((a, b) => Math.max(...usable(b).map(score)) - Math.max(...usable(a).map(score)))[0]; if (!h) return null;
+  const sent = usable(h).sort((a, b) => score(b) - score(a))[0];
   return { it: h.it, ex: sent.length > 240 ? sent.slice(0, 237).replace(/\s+\S*$/, '') + '…' : sent };
 }
 function socTalkAnswer(text) {
@@ -13726,7 +13739,9 @@ function socTalkAnswer(text) {
   SX.log.push({ who: 'you', text }); socTalkRender();
   if (SX.step === 'ask') return socTalkStart(text);
   if (SX.step === 'define') {
-    SX.def = text; SX.step = 'counter';
+    const weak = sx3WeakDef(text, SX.term);
+    if (weak && !SX.pushed.define) { SX.pushed.define = true; return socSays(`<p>${esc(weak)}</p>`); }
+    SX.def = SX.def ? SX.def + ' ' + text : text; SX.step = 'counter';
     const a = socTalkAgainst();
     if (a) {
       SX.against = a.it; SX.ex = a.ex;
@@ -13737,31 +13752,78 @@ function socTalkAnswer(text) {
     return socSays(`<p>${esc(socV('none', { t: SX.term }))}</p>`);
   }
   if (SX.step === 'counter') {
-    SX.answer = text; SX.step = 'revise';
+    const how = sx3Reply(text);
+    if (how === 'dismiss' && !SX.pushed.counter && SX.ex) { SX.pushed.counter = true; SX.answer = text; return socSays(`<p>${esc(sx3Dismiss(text))}</p>`); }
+    SX.answer = SX.answer && SX.pushed.counter ? SX.answer + ' / ' + text : text; SX.step = 'revise';
+    if (how === 'concede') { SX.conceded = true; return socSays(`<p>${esc(vary('{Then the claim must bend.|Good: you gave ground where the evidence asked you to.|Then we have learned something.}'))} ${esc(socV('revise'))}</p>`); }
     const holds = /^(it\s+)?(survives|holds|stands|still (holds|stands)|is fine|no change|unchanged|same|yes)\b/i.test(text);
     return socSays(`<p>${esc(socV(holds ? 'same' : 'revise'))}</p>`);
   }
   if (SX.step === 'revise') {
-    SX.revised = /^(same|unchanged|no change|as before)\b/i.test(text) ? SX.claim : text; SX.step = 'test';
+    const same = /^(same|unchanged|no change|as before)\b/i.test(text) || rmNorm(text) === rmNorm(SX.claim) || sx3Unsure(text);
+    if (same && SX.conceded && !SX.pushed.revise) { SX.pushed.revise = true; return socSays(`<p>${esc(vary('{You granted that it did not survive, and yet you say it just as before.|A moment ago you gave ground. Now you take it all back?}'))} ${esc(vary('{Which is it?|Try again: what must change?}'))}</p>`); }
+    SX.revised = same ? SX.claim : text; SX.step = 'test';
+    const hedge = sx3Hedge(SX.claim, SX.revised);
+    if (hedge) { const r = SX.revised.trim().replace(/[.!]+$/, ''); SX.testQ = `If ${r.charAt(0).toLowerCase() + r.slice(1)}, what accounts for the rest?`; SX.test = vary(`{You say “${hedge}” now.|“${hedge}”: a careful word.}`) + ' ' + vary(`{Then what accounts for the rest, and does your draft say so?|Then what accounts for the part “${hedge}” leaves out?}`); return socSays(`<p>${esc(socV('test', { q: SX.test }))}</p>`); }
     const G = socData().filter(g => ['evidence', 'implications', 'alternatives', 'assumptions'].includes(g.id)), g = G[Math.floor(Math.random() * G.length)];
     const k0 = socKindNow; socKindNow = 'claim'; SOCX = socContext(SX.revised);
     SX.test = socText(socPick(g, SX.revised, 'claim'), SX.revised); socKindNow = k0;
     return socSays(`<p>${esc(socV('test', { q: SX.test }))}</p>`);
   }
-  if (SX.step === 'test') { SX.testA = text; SX.step = 'done'; return socTalkDone(); }
+  if (SX.step === 'test') { SX.testA = text; SX.open = sx3Unsure(text) ? (SX.testQ || SX.test) : ''; SX.step = 'done'; return socTalkDone(); }
 }
 function socTalkDone() {
   $('#socForm').hidden = true;
   const changed = rmNorm(SX.revised) !== rmNorm(SX.claim);
-  socSays(`<p>${esc(socV('close'))}</p>`);
+  socSays(`<p>${SX.open ? esc(vary('{Then that is where to look next. Not knowing is where inquiry starts.|Good: an honest “I don’t know” is worth more than a confident guess. Keep the question.}')) : esc(socV('close'))}</p>`);
   const d = $('#socDone'); d.hidden = false;
-  d.innerHTML = `<dl class="soc-sum"><dt>Before</dt><dd>${esc(SX.claim)}</dd><dt>What you mean by “${esc(SX.term)}”</dt><dd>${esc(SX.def)}</dd>${SX.ex ? `<dt>Tested against</dt><dd>“${esc(SX.ex)}”</dd>` : ''}<dt>${changed ? 'After' : 'After (unchanged)'}</dt><dd><b>${esc(SX.revised)}</b></dd></dl>
-    <div class="soc-acts"><button class="primary" id="sxSave">Save to the journal</button><button id="sxCopy">Copy the claim</button><button class="ghost" id="sxAgain">Examine another</button></div>`;
+  d.innerHTML = `<dl class="soc-sum"><dt>Before</dt><dd>${esc(SX.claim)}</dd><dt>What you mean by “${esc(SX.term)}”</dt><dd>${esc(SX.def)}</dd>${SX.ex ? `<dt>Tested against</dt><dd>“${esc(SX.ex)}”</dd>` : ''}<dt>${changed ? 'After' : 'After (unchanged)'}</dt><dd><b>${esc(SX.revised)}</b></dd>${SX.open ? `<dt>Still open</dt><dd>${esc(SX.open)}</dd>` : ''}</dl>
+    <div class="soc-acts"><button class="primary" id="sxSave">Save to the journal</button>${SX.open ? '<button id="sxQ">Add it as a research question</button>' : ''}<button id="sxCopy">Copy the claim</button><button class="ghost" id="sxAgain">Examine another</button></div>`;
   $('#sxSave').focus();
+  if (SX.open) $('#sxQ').addEventListener('click', e => { const it = plNewItem('', null, { type: 'question', title: SX.open.slice(0, 300), status: 'open' }); markDirty(); renderResearch(); e.target.disabled = true; e.target.textContent = 'Added'; toast('Added to your research questions.'); if (it) SX.qId = it.id; });
 }
+/* Socrates listens (3.0): a definition that only repeats the word, a counter-passage waved away, ground given and
+   then taken back, a claim hedged, and "I don't know" taken as the start of an inquiry rather than the end of one. */
+function sx3WeakDef(text, term) {
+  const t = text.trim().replace(/[.!]+$/, ''), w = t.split(/\s+/).filter(Boolean), stems = new Set(String(term).toLowerCase().split(/\s+/).map(wstem).filter(x => x.length > 2));
+  if (/^(you know|it'?s obvious|obvious(ly)?|everyone knows|it means what it says|what it says|the usual|the normal meaning|i don'?t know|dunno|idk|no idea|not sure)\b/i.test(t)) return vary('{That is what everyone says, and so it tells us nothing.|If it were obvious, we would not disagree about it.} {Tell me what would count as “' + term + '”, and what would not.|Give me an example of it, and one of something that is not quite it.}');
+  const own = w.map(x => wstem(x.replace(/[^\p{L}'’-]/gu, '')));
+  const inner = own.filter(x => x && !stems.has(x) && !ZX_STOP.has(x) && !ORC_STOP.has(x) && !/^(mean|means|meant|is|are|the|a|an|of|to|it|that)$/.test(x));
+  if (stems.size && own.some(x => stems.has(x)) && inner.length < 3) return vary('{You have used the word to define itself.|That is the word again, in a new coat.} {Say it without “' + term + '”: what would I see, if I were there?|What would count as “' + term + '”, and what would not?}');
+  if (w.length < 4) return vary('{That is short, and short definitions hide a great deal.|A few words can mean many things.} {What would count as “' + term + '”, and what would not?|Give me one example, and one near miss.}');
+  return '';
+}
+function sx3Reply(text) {
+  const t = text.toLowerCase();
+  if (/\b(you'?re right|fair( point| enough)?|good point|true|i concede|granted|it doesn'?t|it does not|no,? it doesn'?t|not really|it needs? (to change|changing|work)|i was wrong|overstated|too strong)\b/.test(t) && !/\b(not true|isn'?t true|not fair)\b/.test(t)) return 'concede';
+  if (/\b(doesn'?t matter|does not matter|irrelevant|not relevant|beside the point|don'?t care|ignore it|whatever|wrong|exaggerat\w*|biased|unreliable|lying|lies|can'?t be trusted|propaganda|not important|no bearing)\b/.test(t)) return 'dismiss';
+  return '';
+}
+function sx3Dismiss(text) {
+  if (/\b(exaggerat\w*|biased|unreliable|lying|lies|can'?t be trusted|propaganda)\b/i.test(text)) {
+    const X = ((text.match(/\b[A-ZÀ-Ý][\p{L}'’-]{2,}\b/gu) || []).filter(w => !ORC_LEAD.test(w))[0]) || 'this witness';
+    return vary(`{You doubt ${X}. Do you doubt ${X} everywhere, or only here?|Then ${X} is not to be trusted. Everywhere, or only where ${X} disagrees with you?}`) + ' ' + vary(`{If you rely on ${X} elsewhere in your draft, what makes this place different?|What would a fair reader make of trusting a source when it helps and not when it hurts?}`);
+  }
+  return vary('{You set it aside quickly.|That was quick.} {Why does it not count: because it is wrong, or because it is about something else?|If it does not matter, say why, so a reader who thinks it does will follow you.}');
+}
+function sx3Hedge(before, after) {
+  const H = /\b(mostly|largely|mainly|chiefly|partly|in part|often|usually|generally|primarily|to some extent|in large part|more than|less than|at least in part|probably|likely)\b/i, m = H.exec(after);
+  return m && !H.test(before) ? m[1].toLowerCase() : '';
+}
+const sx3Unsure = t => /^\s*(i\s+)?(don'?t know|do not know|dunno|no idea|not sure|unsure|idk|i'?m not sure|hard to say|can'?t say|\?+|hmm+|no clue)\b/i.test(t) || t.trim().length < 3;
+// the claim as you marked it in the draft, if you did: its status, and whether anything cites it
+function sx3Marked(claim) {
+  const q = new Set(zxToks(claim)); if (q.size < 3) return null;
+  let best = null;
+  rmAll('cl').forEach(p => { const t = zxToks(p.text || ''); if (!t.length) return; const k = t.filter(w => q.has(w)).length / Math.min(t.length, q.size); if (k >= 0.6 && (!best || k > best.k)) best = { p, k }; });
+  if (!best) return null;
+  const c = clById(best.p.pid) || { status: 'open' }, d = rmDoc(best.p.docId);
+  return { p: best.p, st: c.status, cites: (best.p.cites || []).length, doc: d ? d.title || 'Untitled' : '' };
+}
+function sx3MarkLine(m) { const st = (CL_ST[m.st] || CL_ST.open).short.toLowerCase(); return `You marked this as a claim in “${m.doc}”: ${st}, ${m.cites ? `with ${m.cites} ${m.cites === 1 ? 'citation' : 'citations'}` : 'with nothing citing it yet'}.`; }
 function socTalkSave() {
   const where = SX.against ? (SX.against.k === 'note' ? `note “${SX.against.title}”` : `“${SX.against.d.title || 'Untitled'}”`) : '';
-  const e = jLog('idea', `Examined a claim with Socrates.\n\nBefore: ${SX.claim}\nWhat I mean by “${SX.term}”: ${SX.def}${SX.ex ? `\nTested against (${where}): “${SX.ex}”\nMy answer: ${SX.answer}` : `\nAgainst it: ${SX.answer}`}\nAfter: ${SX.revised}${SX.test ? `\n\n${SX.test}\n${SX.testA}` : ''}`, { tags: ['socrates'] });
+  const e = jLog('idea', `Examined a claim with Socrates.\n\nBefore: ${SX.claim}${SX.mark ? `\n(${sx3MarkLine(SX.mark)})` : ''}\nWhat I mean by “${SX.term}”: ${SX.def}${SX.ex ? `\nTested against (${where}): “${SX.ex}”\nMy answer: ${SX.answer}` : `\nAgainst it: ${SX.answer}`}\nAfter: ${SX.revised}${SX.test ? `\n\n${SX.test}\n${SX.testA}` : ''}${SX.open ? '\nStill open.' : ''}`, { tags: ['socrates'] });
   if (SX.against && SX.against.k === 'note') e.links.push({ k: 'note', id: SX.against.n.id });
   markDirty(); renderResearch(); toast('Saved to today’s journal, before and after.');
   $('#sxSave').disabled = true; $('#sxSave').textContent = 'Saved';
@@ -20545,7 +20607,7 @@ function orc2Manner() { try { const m = orcManner()[0]; return m === 'g' ? 'gent
 // what you said that's worth coming back to: a problem, a plan or a feeling, with its topic
 function orc2Note(text) {
   const t = String(text || ''), low = t.toLowerCase(); if (t.length < 18) return;
-  const topic = orcTopic(t); if (!topic) return;
+  const topic = orcStrong(t); if (!topic) return; // 3.0: a subject, not just the longest word ("problem")
   let kind = '';
   if (/\b(can'?t|cannot|couldn'?t|stuck|problem|missing|closed|blocked|lost|no access|doesn'?t (?:say|work|fit)|contradict)/.test(low)) kind = 'problem';
   else if (/\b(will|going to|plan to|need to|have to|should|tomorrow|next week|later)\b/.test(low)) kind = 'plan';
@@ -20564,9 +20626,113 @@ function orc2Callback(curTopic) {
     worry: `{You said you were uneasy about ${t}. Has saying it out loud helped?|Earlier, ${t} worried you. Does it still?}` }[x.kind]);
 }
 // "it", "that", "this one": the topic just before, so the reply can name it
+/* ---------- following the thread (3.0) ----------
+   What the Oracle just asked decides what a short answer means; a person named a turn ago is who "he" is; what you
+   say about a chapter's length gets the real count; a source's author named after a claim points to where the claim
+   sits in the draft without a citation; and a pause goes back to something you said you might do. Still no AI: these
+   are patterns, your words and your project. */
+// whom "he" or "she" means next turn: an author of one of your sources, or someone your project writes about as a person
+function orc3Who(text, topic) {
+  for (const s of P.sources) { const f = socAuthor(s); if (f && f.length > 2 && /^[A-ZÀ-Ý]/.test(f) && new RegExp(`\\b${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text)) return f; }
+  if (topic && /^[A-ZÀ-Ý][\p{L}'’-]+$/u.test(topic) && !ORC_LEAD.test(topic)) { try { if (socNameKind(topic) === 'person') return topic; } catch (e) {} }
+  return '';
+}
+// what kind of question the Oracle's last reply was, so "yes" and "no" can be answered against it
+const ORC3_KINDS = [['author', /in a position to know|rely on there|critics push hardest|is wrong about this|close to the events/i], ['reason', /the real reason|first one you found/i],
+  ['cut', /lose if that goes|piece lose/i], ['sure', /make you sure|tip it one way|into a yes or a no/i], ['example', /think of an exception|a counterexample|think of a case|name one/i]];
+function orc3AskKind(asked) { const k = ORC3_KINDS.find(x => x[1].test(asked || '')); return k ? k[0] : ''; }
+const ORC3_FOLLOW = {
+  author: { yes: ['Then lean on {a} where it counts: which sentence of yours does it hold up?', 'Then say in the draft what {a} was placed to see. Readers trust a witness they can place.'],
+    no: ['Then who was? If a better witness exists, is it in your sources yet?', 'Then {a} is somewhere to start, not proof. What would you need to be sure?'] },
+  reason: { yes: ['Then lead with it, and let the reader see the working.', 'Good. Then the rest of the paragraph is there to prove it. Does it?'],
+    no: ['Then what’s the real one? Say it plainly, even if it’s less tidy.', 'Then the first reason was cover. What’s underneath it?'] },
+  cut: { yes: ['Then name what it gives, in one sentence. That’s what a shorter version has to keep.', 'Then keep that and cut around it. Which paragraph carries it?'],
+    no: ['Then try the chapter without it, and see who misses it.'] },
+  sure: { yes: ['Then you’re surer than you sounded. Say it again without the hedge.'],
+    no: ['Then the doubt is real. Better as an open question than as a claim the draft can’t carry.'] },
+  example: { yes: ['Then name it, and let’s see whether the claim survives it.', 'Go on, then: what is it?'], no: ['Then the claim may be as strong as it sounds. Or you haven’t looked yet: where would an exception turn up, if there is one?'] },
+  bias: { yes: ['Then quote it in the draft, and say what it means for the rest of {a}’s account.', 'Then the reader should see it too. Where in the draft does {a} need a caution?'],
+    no: ['Then it’s a hunch about {a} for now: worth checking, but not a reason to set the account aside.'] },
+};
+const orc3Sub = (t, a) => t.replace(/\{a\}/g, a || 'the author');
+// "yes", "no", "ok" answered against what was asked; buttons when there's something to keep. Null leaves it to the old way.
+function orc3Short(m) {
+  const k = ORC.prevKind, a = ORC.prevObj, F = ORC3_FOLLOW[k];
+  if (F && (m[1] || m[2] || m[5])) {
+    const yes = !!(m[1] || m[5]), L = yes ? F.yes : F.no, line = esc(orc3Sub(orcOne('f3' + k + yes, L), a));
+    let extra = '';
+    if (k === 'cut' && !yes && a) extra = ` ${orcBtn('Add a next step: cut ' + esc(a), () => orcSave('next step', 'Cut ' + a))}`;
+    if (k === 'sure' && !yes && ORC.prevClaim) extra = ` ${orcBtn('Keep it as an open question', () => orcSave('question', orc3AsQuestion(ORC.prevClaim)))}`;
+    if (k === 'bias' && !yes && a) extra = ` ${orcBtn('Note it to check', () => orcSave('note', `Check: is ${a} shading the account? ${ORC.prevClaim || ''}`.trim()))}`;
+    return { html: `<p>${line}${extra}</p>`, kind: '' };
+  }
+  // a yes or no to a question that wasn't yes-or-no
+  const q = ((ORC.asked || '').match(/[^.?!]*\?/g) || []).pop() || '';
+  if ((m[1] || m[2]) && /^\s*(?:\w+[,:]\s+)?(what|which|where|who|whom|how|why|when)\b/i.test(q) && !/\bor\b/i.test(q)) return { html: `<p>${esc(vary(m[1] ? '{Yes to what, though?|Yes, what?}' : '{No to what, though?|No, what?}'))} ${esc(vary('{I asked|The question was}'))}: ${esc(q.trim())}</p>`, kind: '' };
+  if (m[4]) { const p = orc3Pending(); if (p) return p; }
+  return null;
+}
+// something you said you could or should do, not yet taken up: offered back as a next step
+function orc3Pending() {
+  const re = /\bI\s+(?:guess\s+|think\s+|suppose\s+|probably\s+|really\s+)?(could|might|should|need to|have to|ought to|will|want to|’ll|'ll)\s+(?:probably\s+|just\s+|maybe\s+)?([a-z][^.?!]{5,110})/i;
+  for (let i = ORC.you.length - 1; i >= 0 && i >= ORC.you.length - 6; i--) {
+    const x = ORC.you[i], m = re.exec(x.t || ''); if (!m || ORC.offered['p:' + x.n]) continue;
+    ORC.offered['p:' + x.n] = 1;
+    const act = m[2].trim().replace(/[,;:]+$/, ''), you = act.replace(/\bmy\b/gi, 'your').replace(/\bmyself\b/gi, 'yourself'), modal = m[1].replace(/^[’']/, 'wi').replace(/^’ll|^'ll/, 'will');
+    const step = act.charAt(0).toUpperCase() + act.slice(1);
+    return { html: `<p>${esc(vary('{You said|A minute ago you said}'))} you ${esc(modal === 'will' ? 'would' : modal)} ${esc(you)}. ${esc(vary('{Shall I put that down as a next step?|Want it on the list, so it doesn’t get lost?}'))} ${orcBtn('Add it as a next step', () => orcSave('next step', step))}</p>`, kind: '' };
+  }
+  return null;
+}
+function orc3CutObj(t) { const m = /\bcut\s+(?:the\s+|my\s+)?(.{3,60}?)(?:\s+(?:section|part|chapter|bit|passage))?[.!?]*$/i.exec(t || ''); return m ? 'the ' + m[1].trim() + (/(section|part|chapter|bit|passage)\b/i.test(t) ? ' ' + (/(section|part|chapter|bit|passage)\b/i.exec(t)[1]) : '') : ''; }
+function orc3AsQuestion(t) { t = String(t).trim().replace(/[.!]+$/, ''); return /\?$/.test(t) ? t : `Is it true that ${t.charAt(0).toLowerCase() + t.slice(1)}?`; }
+// statements the Oracle answers in its own way before the general script: a writer's motives, and a chapter's length
+const ORC3_MOTIVE = /\b(wants?\s+to|wanted\s+to|is\s+trying\s+to|tries\s+to|tried\s+to)\s+(make|look|seem|cover|protect|excuse|justify|blame|take credit|claim credit|settle)\b|\b(biased|exaggerat\w*|self-serving|spin(s|ning)?|lying|lies|lied|inflat\w*|downplay\w*|whitewash\w*|an agenda|axe to grind|ax to grind|propaganda|apologia|look(s)? good|look(s)? better)\b/i;
+const ORC3_LEN = /\b(chapter|section|draft|piece|essay|article|it|this)\b[^.?!]{0,40}\b(too long|too short|overlong|bloated|thin|long enough|short enough|running long|too many words|over length|word count|length)\b/i;
+function orc3Say(text) {
+  // "He wants to make himself look good": a witness with a stake
+  if (ORC3_MOTIVE.test(text) && !orcNegBefore(text, ORC3_MOTIVE.exec(text).index)) {
+    const caps = (text.match(/\b[A-ZÀ-Ý][\p{L}'’-]{2,}\b/gu) || []).filter(w => !ORC_LEAD.test(w));
+    const X = caps.find(w => P.sources.some(s => socAuthor(s) === w)) || caps.find(w => { try { return socNameKind(w) === 'person'; } catch (e) { return false; } }) || (ORC.said - ORC.whoAt <= 1 ? ORC.who : '');
+    if (X) { ORC.who = X; ORC.whoAt = ORC.said;
+      return { html: `<p>${esc(vary('{So you read|Then you read}'))} ${esc(X)} as having a stake in how it’s told. ${esc(orcOne('mot', [`Is that in what ${X} writes, or in what you know about ${X}?`, `Where do you see it: is there a passage you could quote?`, `If ${X} is shading it, which way does the real story lean, and does your draft lean that way too?`]))}</p>`, kind: 'bias', obj: X }; }
+  }
+  // a chapter's length: the real count, not a guess
+  const num = /\b(\d[\d,.]*)\s*(k|thousand)?\s*words?\b/i.exec(text);
+  if (ORC3_LEN.test(text) || (ORC.prevKind === 'length' && num)) {
+    const n = (/\bchapter\s+(\d+|[a-z]+)\b/i.exec(text) || [])[1], ord = n && !/^\d+$/.test(n) ? ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'].indexOf(n.toLowerCase()) + 1 : 0;
+    const want = n ? String(/^\d+$/.test(n) ? n : ord || '') : '';
+    const docs = binderOrder(), named = want ? docs.find(x => new RegExp(`^chapter\\s+${want}\\b`, 'i').test(x.title || '')) : null, d = named || (ORC.prevKind === 'length' && ORC.prevObjId && rmDoc(ORC.prevObjId)) || curDoc(), missing = want && !named ? `I can’t find a document called chapter ${esc(n)}. ` : '';
+    if (d) {
+      const w = docWords(d), all = docs.map(x => [x, docWords(x)]).filter(x => x[1] > 0), longest = all.slice().sort((a, b) => b[1] - a[1])[0], mid = all.length >= 3 ? all.map(x => x[1]).sort((a, b) => a - b)[Math.floor(all.length / 2)] : 0;
+      const again = ORC.prevKind === 'length' && ORC.prevObjId === d.id;
+      let p = again ? '' : `<b>${esc(d.title || 'This document')}</b> is ${w.toLocaleString()} ${w === 1 ? 'word' : 'words'} now${d.target ? `, against a target of ${d.target.toLocaleString()}` : ''}.`;
+      if (num) { const said = Math.round(parseFloat(num[1].replace(/,/g, '')) * (num[2] ? 1000 : 1)); if (said > 0 && Math.abs(said - w) / Math.max(said, w) > 0.25) p += again ? `By my count it’s ${w.toLocaleString()}, so the draft here may not be all of it.` : ` You said about ${said.toLocaleString()}, so the draft here may not be all of it.`; else if (again) p += 'That matches my count.'; }
+      if (all.length >= 2 && longest && !again) p += longest[0] === d ? ' It’s the longest in the project.' : ` The longest is ${esc(longest[0].title || 'Untitled')}, at ${longest[1].toLocaleString()}${mid ? `; the middle of the pack is ${mid.toLocaleString()}` : ''}.`;
+      if (missing) p = missing + 'The one open, ' + p.replace(/^<b>/, '<b>').replace(/ is /, ', is ');
+      return { html: `${p ? `<p>${p.trim()}</p>` : ''}<p>${esc(orcOne('len', ['If it had to lose a fifth, what would go first?', 'What’s the one section a reader would miss least?', 'Is it long because there’s a lot to say, or because it hasn’t decided what it’s saying?']))}</p>`, kind: 'length', obj: d.title || '', objId: d.id };
+    }
+  }
+  return null;
+}
+// an author named just after you made a claim: where that claim sits in the draft with no citation
+function orc3Ground(text) {
+  const A = orc3Who(text, ''); if (!A || !P.sources.some(s => socAuthor(s) === A)) return '';
+  const claim = ORC.you.slice(0, -1).reverse().find(x => ORC.said - x.at <= 3 && x.w >= 6 && !/\?$/.test(x.t) && !x.feel); if (!claim) return '';
+  const qs = new Set(zxToks(claim.t)); if (qs.size < 3) return '';
+  const h = zxFind(claim.t, { kinds: ['para'], n: 6, min: Math.min(3, qs.size) }).find(x => !x.it.cited && !ORC.offered['g:' + x.it.d.id + ':' + x.it.at]); if (!h) return '';
+  ORC.offered['g:' + h.it.d.id + ':' + h.it.at] = 1;
+  const sent = (h.it.tx.match(/[^.!?]+[.!?]+/g) || [h.it.tx]).map(s => s.trim()).sort((a, b) => zxToks(b).filter(w => qs.has(w)).length - zxToks(a).filter(w => qs.has(w)).length)[0];
+  const ex = sent.length > 160 ? sent.slice(0, 157).replace(/\s+\S*$/, '') + '…' : sent;
+  return `<p class="orc-proj">${esc(vary('{Your draft says|In the draft you write}'))} “${esc(ex)}” ${esc(vary('{with no citation yet|and nothing cites it yet}'))}. If ${esc(A)} is your ground for it, that’s where ${esc(A)} belongs. ${orcBtn('Go to it', () => jumpTo(h.it.d.id, h.it.at))}</p>`;
+}
 function orc2Resolve(text) {
-  const t = String(text || '').trim(); if (!ORC.topic || t.length > 90) return t;
-  if (/^(it|that|this|this one|that one)\b/i.test(t) && !/^(it|that|this)\s+(is|was)\s+(fine|ok|okay|good|great|true|right|wrong)\b/i.test(t)) return t.replace(/^(it|that|this one|that one|this)\b/i, ORC.topic);
+  const t = String(text || '').trim(); if (t.length > 90) return t;
+  // 3.0: "he", "she": the person you named in the last turn or two (an author, or someone your project writes about)
+  if (ORC.who && ORC.said - ORC.whoAt <= 1 && /^(he|she)\b(?!'d|’d)/i.test(t)) return t.replace(/^(he|she)(['’](s|ll))?\b/i, (m, w, c, x) => ORC.who + (x === 's' ? ' is' : x === 'll' ? ' will' : ''));
+  // "it", "that": only the topic of the turn just before, never one from further back (it was turning "It's about 9,000 words" into nonsense)
+  if (!ORC.topic || ORC.said !== ORC.topicAt) return t;
+  if (/^(it|that|this|this one|that one)\b/i.test(t) && !/^(it|that|this)(['’]s|\s+(is|was))\s+(fine|ok|okay|good|great|true|right|wrong|a mess|hard|easy)\b/i.test(t)) return t.replace(/^(it|that|this one|that one|this)(['’]s)?\b/i, (m, w, c) => ORC.topic + (c ? ' is' : ''));
   return t;
 }
 // a short beat before the reply: longer for a longer answer, none when you asked not to have motion
@@ -20593,7 +20759,7 @@ function orc2Shape(html) {
     orcSay = function (html) { queued.push(first ? orc2Shape(html) : html); first = false; };
     try { turn0.call(this, raw); } finally { orcSay = say0; }
     // a plain reply (one paragraph, no buttons) can give way to a thread from earlier: its stock question is replaced, or the thread follows a statement
-    if (queued.length === 1 && /^<p>[^<]*<\/p>$/.test(queued[0]) && !ORC.mode && !ORC.await) { const cb = orc2Callback(ORC.topic); if (cb) queued[0] = /\?<\/p>$/.test(queued[0]) ? `<p>${esc(cb)}</p>` : queued[0] + `<p>${esc(cb)}</p>`; }
+    if (queued.length === 1 && /^<p>[^<]*<\/p>$/.test(queued[0]) && !ORC.mode && !ORC.await && !ORC.o3turn) { /* 3.0: never over a reply that answers what you just said */ const cb = orc2Callback(ORC.topic); if (cb) queued[0] = /\?<\/p>$/.test(queued[0]) ? `<p>${esc(cb)}</p>` : queued[0] + `<p>${esc(cb)}</p>`; }
     const d = orc2Delay(queued.join(''));
     if (!d) { queued.forEach(h => say0(h)); return; }
     orc2Typing(true); setTimeout(() => { orc2Typing(false); queued.forEach(h => say0(h)); }, d);
