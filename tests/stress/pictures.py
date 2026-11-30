@@ -79,12 +79,14 @@ async def main():
             rep.check('saves', not r['dirty'] and r['mb'] > total / 1e6 * 0.9, [r, cons[-5:]])
             await pg.wait_for_timeout(3000)
             warned = await pg.evaluate("picsWarned")
+            no_room = await pg.evaluate("keptWarned")
             if r['via'] == 'package':
                 n3 = await pg.evaluate("(async () => { const pk = await packageOpen(new Uint8Array(await window.__pk.arrayBuffer())); return Object.values(pk.o.assets).filter(a => a.data && a.data.length > 1e5).length; })()")
                 rep.check('the saved package holds every picture', n3 == N, n3)
             # the working copy in this browser, pictures and all, once it's written (a big book's pictures take a while)
-            try: await pg.wait_for_function(f"(async () => {{ const i = JSON.parse((await idb.get(ASSET_KEY)) || '{{}}'); return Object.keys(i).length === {N} && !!(await idb.get(STORE_KEY)); }})()", timeout=300000, polling=1000)
+            try: await pg.wait_for_function(f"(async () => {{ if (keptWarned) return true; const i = JSON.parse((await idb.get(ASSET_KEY)) || '{{}}'); return Object.keys(i).length === {N} && !!(await idb.get(STORE_KEY)); }})()", timeout=300000, polling=1000)
             except Exception: pass
+            no_room = await pg.evaluate("keptWarned")
             w.cancel()
             # a new tab (opened before this one closes, as Firefox needs a window to open one from)
             pg2 = await ctx.new_page(); await pg.close(); pg = pg2
@@ -92,7 +94,8 @@ async def main():
             pg.on('pageerror', lambda e: errs.append(str(e)[:200])); pg.on('crash', lambda: crashed.append(1))
             await pg.goto(srv.url); await pg.wait_for_function('() => typeof appReady !== "undefined" && appReady', timeout=300000)
             n2 = await pg.evaluate("Object.keys(P.assets || {}).length")
-            rep.check('the browser’s working copy comes back with every picture', n2 == N, n2)
+            # or, where the browser gives the site too little room for them (WebKit's and Firefox's test profiles), Anabasis said so
+            rep.check('the browser’s working copy comes back with every picture, or Anabasis said there was no room for it', n2 == N or no_room, {'pictures': n2, 'said no room': no_room})
             await pg.evaluate("() => { window.ask = async () => true; }")
             w = asyncio.ensure_future(watch())
             t0 = time.time()

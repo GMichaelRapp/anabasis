@@ -25,10 +25,14 @@ async def main():
             await pg.wait_for_timeout(1200)  # the working copy is written after a pause
         toast = "() => (document.querySelector('#toast.show') || {}).textContent || ''"
         # 1. nearly full: four-fifths used
-        await pg.evaluate("""() => { navigator.storage.estimate = async () => ({ usage: 860e6, quota: 1000e6 }); storageAt = 0; storageWarned = false; }""")
+        has = await pg.evaluate("""() => { if (!navigator.storage) return false;
+          const est = async () => ({ usage: 860e6, quota: 1000e6 });
+          try { Object.defineProperty(Object.getPrototypeOf(navigator.storage), 'estimate', { value: est, configurable: true, writable: true }); } catch (e) { navigator.storage.estimate = est; }
+          storageAt = 0; storageWarned = false; return true; }""")
         await type_line('s1')
-        t = await pg.evaluate(toast)
-        rep.check('a warning comes when the space is four-fifths used', 'nearly full' in t, t)
+        t = await pg.evaluate(toast); warned = await pg.evaluate("storageWarned")
+        if has: rep.check('a warning comes when the space is four-fifths used', warned and 'nearly full' in t, {'warned': warned, 'toast': t, 'status': await pg.evaluate("storageStatus()")})
+        else: rep.metric('four-fifths warning', 'not checked: this browser gives pages no storage estimate')
         await pg.wait_for_timeout(3500)
         # 2. full: every write to the database refused, as a full disk refuses it
         await pg.evaluate("""() => { window.__idbSet = idb.set; idb.set = async () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
@@ -43,7 +47,7 @@ async def main():
         lost = [m for m in typed if m not in r]
         rep.check('the project file saved now holds every word typed, full or not', not lost, lost)
         # 3. space again
-        await pg.evaluate("() => { idb.set = window.__idbSet; Storage.prototype.setItem = window.__lsSet; navigator.storage.estimate = async () => ({ usage: 10e6, quota: 1000e6 }); }")
+        await pg.evaluate("() => { idb.set = window.__idbSet; Storage.prototype.setItem = window.__lsSet; if (navigator.storage) Object.defineProperty(Object.getPrototypeOf(navigator.storage), 'estimate', { value: async () => ({ usage: 10e6, quota: 1000e6 }), configurable: true, writable: true }); }")
         await type_line('s6')
         ok = await pg.evaluate("autosaveOk")
         rep.check('with room again, the working copy is kept again', ok, ok)
