@@ -3108,12 +3108,21 @@ function focusTrack() {
   if (wv.tw && sel.isCollapsed) {
     const r = sel.getRangeAt(0).cloneRange(); let rect = r.getBoundingClientRect();
     if (!rect.height && blk && blk.nodeType === 1) rect = blk.getBoundingClientRect();
-    const sc = $('#scroller'), sr = sc.getBoundingClientRect();
-    const target = sr.top + sr.height * 0.42;
+    const sc = $('#scroller'), sr = sc.getBoundingClientRect(), vv = window.visualViewport;
+    const seen = vv ? Math.max(80, Math.min(sr.bottom, vv.offsetTop + vv.height) - sr.top) : sr.height; // above the on-screen keyboard, when it's up
+    const target = sr.top + seen * 0.42;
     if (rect.height && Math.abs(rect.top - target) > 24) { const d = rect.top - target; if (Math.abs(d) > sr.height * 0.6 || matchMedia('(prefers-reduced-motion: reduce)').matches) sc.scrollTop += d; else sc.scrollBy({ top: d, behavior: 'smooth' }); }
   }
 }
 document.addEventListener('selectionchange', debounce(focusTrack, 30));
+/* 3.0: the on-screen keyboard on a phone or tablet covers the bottom of the page without making it shorter (Safari),
+   so how much it covers goes in --kb: messages and bars sit above it, and the page can scroll its last lines into view. */
+function kbTrack() {
+  const vv = window.visualViewport; if (!vv) return;
+  const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)), up = kb > 80;
+  document.documentElement.style.setProperty('--kb', (up ? kb : 0) + 'px'); document.body.classList.toggle('kb-up', up);
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', kbTrack); visualViewport.addEventListener('scroll', kbTrack); }
 
 /* ---------- settings ---------- */
 function openSettings() {
@@ -3577,11 +3586,17 @@ $('#bdArea').addEventListener('pointerdown', e => {
   if (area.classList.contains('timeline')) { bd = { id: card.dataset.id, card, sx: e.clientX, sy: e.clientY, started: false, pid: e.pointerId, noDrag: true, multi: e.shiftKey || e.metaKey || e.ctrlKey }; return; }
   bd = { id: card.dataset.id, card, sx: e.clientX, sy: e.clientY, started: false, from: card.closest('.bd-col')?.dataset.key, pid: e.pointerId,
     canvas: area.classList.contains('canvas'), x0: parseFloat(card.style.left) || 0, y0: parseFloat(card.style.top) || 0, multi: e.shiftKey || e.metaKey || e.ctrlKey };
+  if (e.pointerType === 'touch') { // a finger: hold still for a moment to pick the card up; move first, and it's a scroll
+    const b = bd; b.touch = true; b.hold = setTimeout(() => { if (bd !== b) return; b.armed = true; card.classList.add('armed'); try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} }, 320);
+  }
 });
+$('#bdArea').addEventListener('touchmove', e => { if (bd && bd.armed) e.preventDefault(); }, { passive: false }); // once a card is held, the finger moves it, not the board
+$('#bdArea').addEventListener('contextmenu', e => { if (bd && bd.touch) e.preventDefault(); });
 document.addEventListener('pointermove', e => {
   if (!bd || e.pointerId !== bd.pid) return;
   const dx = e.clientX - bd.sx, dy = e.clientY - bd.sy;
   if (!bd.started) {
+    if (bd.touch && !bd.armed) { if (Math.hypot(dx, dy) > 8) { clearTimeout(bd.hold); bd = null; } return; }
     if (bd.noDrag || Math.hypot(dx, dy) < 6) return;
     bd.started = true; document.body.classList.add('bd-dragging');
     try { bd.card.setPointerCapture(bd.pid); } catch (x) {}
@@ -3619,7 +3634,7 @@ document.addEventListener('pointermove', e => {
 }, { passive: false });
 document.addEventListener('pointerup', e => {
   if (!bd || e.pointerId !== bd.pid) return;
-  const d = bd; bd = null; document.body.classList.remove('bd-dragging');
+  const d = bd; bd = null; document.body.classList.remove('bd-dragging'); clearTimeout(d.hold); d.card.classList.remove('armed');
   $$('.bd-col.drop').forEach(c => c.classList.remove('drop')); $$('.drop-line').forEach(x => x.remove());
   if (d.ghost) d.ghost.remove();
   const n = P.notes.find(x => x.id === d.id); if (!n) return;
@@ -3634,7 +3649,7 @@ document.addEventListener('pointerup', e => {
   ids.forEach(id => dropNote(P.notes.find(x => x.id === id), d.from, d.to, d.before));
   renderBoard(); renderNoteList(); markDirty();
 });
-document.addEventListener('pointercancel', () => { if (bd) { bd.ghost && bd.ghost.remove(); bd = null; document.body.classList.remove('bd-dragging'); renderBoard(); } });
+document.addEventListener('pointercancel', () => { if (bd) { clearTimeout(bd.hold); bd.card.classList.remove('armed'); bd.ghost && bd.ghost.remove(); bd = null; document.body.classList.remove('bd-dragging'); renderBoard(); } });
 function dropNote(n, from, to, beforeId) {
   if (!n) return;
   const g = BG();
@@ -6731,7 +6746,7 @@ function renderPlan() {
       <button class="pl-caret ghost" tabindex="-1" title="${has ? (it.collapsed ? 'Expand' : 'Collapse') : ''}">${has ? (it.collapsed ? '▸' : '▾') : '·'}</button>
       <span class="pl-type" title="${T.label}">${T.icon}</span>
       <input class="pl-title" value="${esc(it.title)}" placeholder="${T.label}…">
-      <span class="pl-meta">${plBadges(it)}</span><span class="pl-grip" title="Drag to move">⠿</span>
+      <span class="pl-meta">${plBadges(it)}</span><span class="pl-tacts" role="group" aria-label="Move this item"><button class="ghost" tabindex="-1" data-plt="out" aria-label="Out a level">⇤</button><button class="ghost" tabindex="-1" data-plt="in" aria-label="In a level">⇥</button><button class="ghost" tabindex="-1" data-plt="up" aria-label="Move up">↑</button><button class="ghost" tabindex="-1" data-plt="down" aria-label="Move down">↓</button><button class="ghost" tabindex="-1" data-plt="info" aria-label="Details">ⓘ</button></span><span class="pl-grip" title="Drag to move">⠿</span>
     </div>${it.synopsis ? `<div class="pl-syn" style="--d:${d}">${esc(it.synopsis.length > 220 ? it.synopsis.slice(0, 220) + '…' : it.synopsis)}</div>` : ''}`;
   }).join('') + '<div class="pl-end" data-end="1"></div>'
     : `<div class="empty pl-empty"><b>Plan before you draft.</b><br>Click <b>+ Item</b> or pick a template. In the outline, Enter adds a line, Tab indents, Shift+Tab outdents, Alt+↑/↓ moves an item, and ⌘/Ctrl+. folds it.<br>Mark items as claims, evidence, counterpoints or research questions, and <b>Check</b> finds the gaps in your argument.</div>`;
@@ -6772,8 +6787,10 @@ function plFocus(id, caretEnd = true) {
 function plSelect(id) {
   plSel = id; $$('#plArea .sel').forEach(r => r.classList.toggle('sel', r.dataset.id === id));
   $$('#plArea [data-id="' + id + '"]').forEach(r => r.classList.add('sel'));
-  openPlanItem(id);
+  // where the details panel would cover the outline (a phone, a tablet upright), it opens from the item's ⓘ instead, or follows along once open
+  if (!plPanelCovers() || panelState?.kind === 'plan') openPlanItem(id);
 }
+const plPanelCovers = () => matchMedia('(max-width:1100px)').matches;
 $('#plCrumbs').addEventListener('click', e => { const a = e.target.closest('[data-h]'); if (!a) return; e.preventDefault(); P.plan.hoist = a.dataset.h; renderPlan(); markDirty(); });
 $('#plArea').addEventListener('focusin', e => { const row = e.target.closest('.pl-row'); if (row && plSel !== row.dataset.id) plSelect(row.dataset.id); });
 $('#plArea').addEventListener('input', e => {
@@ -6801,16 +6818,8 @@ $('#plArea').addEventListener('keydown', e => {
     else n = plNewItem(it.parent, it.id, ['evidence', 'idea', 'claim', 'question'].includes(it.type) ? { type: it.type } : {});
     renderPlan(); markDirty(); plSelect(n.id); plFocus(n.id); return;
   }
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    if (!e.shiftKey) { const prev = sib[i - 1]; if (!prev) return; it.parent = prev.id; prev.collapsed = false; it.order = 1e6; plRenumber(prev.id); plRenumber(sib[0].parent); }
-    else { if (!it.parent || it.parent === plRoot()) return; plOutdent(it); }
-    renderPlan(); markDirty(); plFocus(it.id); return;
-  }
-  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-    e.preventDefault(); const j = e.key === 'ArrowUp' ? i - 1 : i + 1; if (j < 0 || j >= sib.length) return;
-    [sib[i], sib[j]] = [sib[j], sib[i]]; sib.forEach((x, k) => x.order = k); renderPlan(); markDirty(); plFocus(it.id); return;
-  }
+  if (e.key === 'Tab') { e.preventDefault(); plShift(it, e.shiftKey ? 'out' : 'in'); return; }
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); plShift(it, e.key === 'ArrowUp' ? 'up' : 'down'); return; }
   if (mod && e.key === '.') { e.preventDefault(); if (plKids(it.id).length) { it.collapsed = !it.collapsed; renderPlan(); markDirty(); plFocus(it.id); } return; }
   if (e.key === 'Backspace' && !e.target.value && !plKids(it.id).length) {
     e.preventDefault(); const rows = $$('#plArea .pl-row'), ri = rows.indexOf(row), prevId = rows[ri - 1]?.dataset.id;
@@ -6821,6 +6830,16 @@ $('#plArea').addEventListener('keydown', e => {
     if (nx) { e.preventDefault(); $('.pl-title', nx).focus(); }
   }
 });
+// in or out a level, up or down among its siblings: Tab, Shift+Tab and Alt+↑/↓, or the buttons on a touch screen
+function plShift(it, how, refocus = true) {
+  const sib = plKids(it.parent), i = sib.indexOf(it);
+  if (how === 'in') { const prev = sib[i - 1]; if (!prev) return; it.parent = prev.id; prev.collapsed = false; it.order = 1e6; plRenumber(prev.id); plRenumber(sib[0].parent); }
+  else if (how === 'out') { if (!it.parent || it.parent === plRoot()) return; plOutdent(it); }
+  else { const j = how === 'up' ? i - 1 : i + 1; if (j < 0 || j >= sib.length) return; [sib[i], sib[j]] = [sib[j], sib[i]]; sib.forEach((x, k) => x.order = k); }
+  renderPlan(); markDirty(); plSelect(it.id); if (refocus) plFocus(it.id);
+}
+$('#plArea').addEventListener('pointerdown', e => { if (e.target.closest('[data-plt]')) e.preventDefault(); }); // keep the keyboard up
+$('#plArea').addEventListener('click', e => { const b = e.target.closest('[data-plt]'); if (!b) return; const it = plItem(b.closest('.pl-row').dataset.id); if (it && b.dataset.plt === 'info') { openPlanItem(it.id); return; } if (it) plShift(it, b.dataset.plt, document.activeElement && document.activeElement.classList.contains('pl-title')); });
 $('#plAdd').addEventListener('click', () => {
   const sel = plItem(plSel), root = plRoot();
   const n = sel && (sel.parent === root || plDescendants(root).includes(sel)) ? plNewItem(sel.parent, sel.id) : plNewItem(root);
@@ -20798,7 +20817,7 @@ function renderGraph() {
   const g = graphData({ sources: $('#grSrc').checked, tags: $('#grTags').checked });
   const linked = g.nodes.filter(x => x.deg > 0).sort((a, b) => b.deg - a.deg), alone = g.nodes.filter(x => x.deg === 0 && x.kind !== 'source');
   const shown = linked.slice(0, GRAPH_MAX), keep = new Set(shown.map(x => x.id)), es = g.edges.filter(e => keep.has(e.a) && keep.has(e.b));
-  const W = 900, H = 600; graphLayout(shown, es, W, H);
+  const narrow = innerWidth < 640, W = narrow ? 420 : 900, H = narrow ? 620 : 600; graphLayout(shown, es, W, H); $('#grSvg').setAttribute('viewBox', `0 0 ${W} ${H}`); // on a phone, a tall drawing, so names stay readable
   const by = new Map(shown.map(x => [x.id, x])), label = new Set(shown.slice(0, 24).map(x => x.id));
   $('#grSvg').innerHTML = !shown.length ? `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="gr-empty">No connections yet. Link notes with [[a note’s title]], or tie them to a source.</text>` :
     es.map(e => { const a = by.get(e.a), b = by.get(e.b); return `<line class="gr-e gr-${e.why}" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`; }).join('') +
