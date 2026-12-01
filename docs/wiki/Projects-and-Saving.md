@@ -74,6 +74,8 @@ Each document keeps a record of its edits so copies can merge. Over a long proje
 
 While you work, Anabasis keeps a copy of the whole project when you start and every half hour after: the last 12, and the first of each day for a week. They stay in this browser, locked if the project is. Find them under **Project checkpoints → Automatic backups** (Export menu), where you can restore or download one. Turn them off there if you don’t want them.
 
+![Project checkpoints, with the automatic backups and the backup folder below them](images/backups.png)
+
 ### A backup folder
 
 In Chrome and Edge, **Project checkpoints → Backup folder** sends a dated copy of the project to a folder you pick each time you choose **Save**: a USB drive, an external disk, or a folder another cloud service syncs. The last 10 are kept there. After the browser restarts it may ask permission again the first time.

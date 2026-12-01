@@ -1,4 +1,4 @@
-Anabasis 2.12 gives you more say over the desk you work at: how it looks, what fills the screen, what's on your list for each part of the work, and what you can put on the page besides prose.
+Anabasis gives you a say in the desk you work at: how it looks, what fills the screen, what’s on your list for each part of the work, and what you can put on the page besides prose.
 
 ## Themes
 
@@ -10,7 +10,7 @@ Open **Settings → Themes…** (or press ⌘/Ctrl+K and type “themes”). The
 - **High contrast**: black on white, with the strongest focus ring.
 - **Your own**: choose the background, the page, the text and the accent (links and buttons), starting from light or dark.
 
-![The Themes window: five themes, the custom theme's colors and its contrast checks](images/your-desk-themes.png)
+![The Themes window: five themes, the custom theme’s colors and its contrast checks](images/your-desk-themes.png)
 
 Anabasis checks your own colors the way it will use them: text on the page, quieter text on panels, links, button labels. If a color would be hard to read, Anabasis shows it darkened or lightened until it reads clearly, and says so. **Use the adjusted colors** keeps the adjusted versions.
 
@@ -26,7 +26,7 @@ The **Workspace** button in the document bar (two panes) gives one part of Anaba
 - **Beside it, smaller**: any of those, or nothing.
 - How wide the smaller part is, which side it goes on, and whether to go full screen.
 
-Some layouts that work well: notes large with sources beside them, while sorting what you've read; sources large with the writing small, while checking citations; the research desk with the Oracle, while thinking a claim through.
+Some layouts that work well: notes large with sources beside them, while sorting what you’ve read; sources large with the writing small, while checking citations; the research desk with the Oracle, while thinking a claim through.
 
 **Swap** trades the large and the small parts. **Exit** (or Esc) puts every pane back where it lives.
 
@@ -34,9 +34,9 @@ Some layouts that work well: notes large with sources beside them, while sorting
 
 Press **Tasks** (the checklist button in the document bar). A list opens for the whole document, a chapter or an article. If your cursor is in a section, a button offers **+ List for “…”** that section, under its heading.
 
-- Each task can have a due date. Tasks due today or overdue show on **Project home** (the Tasks card) and in **⌘K → Tasks due**, and you're reminded once a day when you open the document.
-- A heading with a list shows a small count at its right edge. Click it to open that section's list.
-- A section's list follows its heading: move the section to another document, and the list moves too. Delete the heading, and its tasks join the document's own list rather than vanish.
+- Each task can have a due date. Tasks due today or overdue show on **Project home** (the Tasks card) and in **⌘K → Tasks due**, and you’re reminded once a day when you open the document.
+- A heading with a list shows a small count at its right edge. Click it to open that section’s list.
+- A section’s list follows its heading: move the section to another document, and the list moves too. Delete the heading, and its tasks join the document’s own list rather than vanish.
 - **Clear finished** tidies a list.
 
 ## Drafting colors
@@ -49,7 +49,7 @@ Each color has its own underline style (solid, dashed, dotted, wavy, double), so
 
 **Insert → Code snippet** keeps code exactly as you type it, for documentation: a fixed-width face, no formatting, and never run. Give it a language label if you like. Click a snippet to edit, copy or delete it.
 
-In exports, Markdown gets a fenced block (with enough backticks that the code can't close it early), web pages and PDFs a `<pre><code>` block, and Word a fixed-width font on a light gray band.
+In exports, Markdown gets a fenced block (with enough backticks that the code can’t close it early), web pages and PDFs a `<pre><code>` block, and Word a fixed-width font on a light gray band.
 
 ## Sketches with Excalidraw
 
@@ -60,7 +60,7 @@ In exports, Markdown gets a fenced block (with enough backticks that the code ca
 The figure is a picture, so Word, PDF, the web page and every other export carry it. Excalidraw runs entirely on your computer, in a sealed frame:
 
 - it comes with Anabasis (fonts included) and never goes online;
-- the frame has no access to your project, the page or this browser's storage, only to the drawing it's given;
+- the frame has no access to your project, the page or this browser’s storage, only to the drawing it’s given;
 - links and embedded web pages are taken out of a drawing before it opens.
 
 ## Notecards you wrote by hand

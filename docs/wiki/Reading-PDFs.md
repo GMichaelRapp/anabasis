@@ -1,4 +1,4 @@
-Anabasis has a reader built in, for PDFs and ePubs, so you can read an article, a scanned book or an ebook beside your draft and turn passages into notes without retyping them or losing the page number. **Take notes** goes a step further: it sets the draft aside and puts the PDF or book and a note pad side by side, for a reading session.
+Anabasis has a reader built in, for PDFs and ePubs, so you can read an article, a scanned book or an e-book beside your draft and turn passages into notes without retyping them or losing the page number. **Take notes** goes a step further: it sets the draft aside and puts the PDF or book and a note pad side by side, for a reading session.
 
 The reader uses PDF.js, Mozilla’s PDF engine, inside the page, and reads ePubs itself. Nothing is uploaded anywhere.
 
@@ -29,7 +29,7 @@ A scanned PDF with no text layer can be read, but you can’t select or search i
 
 ## ePubs
 
-An ePub is the usual ebook file. Anabasis opens **DRM-free** ePubs: books from Project Gutenberg and Standard Ebooks, and from publishers that sell without DRM. A book locked to a store’s app can’t be opened; the reader says so.
+An ePub is the usual e-book file. Anabasis opens **DRM-free** ePubs: books from Project Gutenberg and Standard Ebooks, and from publishers that sell without DRM. A book locked to a store’s app can’t be opened; the reader says so.
 
 Each chapter of the book is a sheet in the reader, and **− +** make the type larger or smaller. The book’s own styles are set aside for a plain, readable page, keeping its italics, headings, lists, tables and pictures. Nothing in the book runs: scripts, forms and anything from the web are left out, and its links to other places in the book take you there.
 

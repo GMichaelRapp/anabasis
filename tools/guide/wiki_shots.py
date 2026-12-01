@@ -414,6 +414,16 @@ async def main(only):
             await close_all()
             await pg.set_viewport_size({'width': W, 'height': H})
 
+        # 3.0: the manuscript map and backups
+        if want('manuscript-map'):
+            await pg.evaluate("openPlanView('map')"); await pg.wait_for_timeout(700)
+            await shot('manuscript-map')
+            await close_all()
+        if want('backups'):
+            await pg.evaluate("(async () => { if (!(await bkList()).length) await bkTake('auto'); openCheckpoints(); })()"); await pg.wait_for_timeout(900)
+            await shot('backups', '#cpDlg .dlg')
+            await close_all()
+
         await b.close()
         if errs: sys.exit('page errors: ' + '; '.join(errs))
     try:  # interface screenshots need far fewer than 16 million colors

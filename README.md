@@ -23,7 +23,18 @@
 
 Anabasis is for people who write from sources: historians, analysts, journalists, students and anyone working on a book, a white paper, a long article or a newsletter. It keeps your drafts, research notes and bibliography in one project. It formats citations as you write, and it checks the draft the way a careful editor would.
 
-The whole app is a single HTML file of about 27 MB. Download it, open it in your browser, and it works offline. There’s no account, no server and no tracking.
+The whole app is a single HTML file of about 30 MB. Download it, open it in your browser, and it works offline. There’s no account, no server and no tracking.
+
+## New in 3.0
+
+- **One `.anabasis` file per project**, with every picture and a plain Markdown copy of each chapter inside, readable without Anabasis.
+- **Copies that merge.** Work on two devices, or send a co-author a copy, then **Export → Merge another copy of this project…**. Both sets of edits are kept, down to the word.
+- **Sync folders.** Keep the file in Google Drive, iCloud Drive or OneDrive with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself.
+- **A stronger lock**, opened by your password, a recovery key you keep, or a passkey (Touch ID, Face ID, Windows Hello).
+- **Backups by themselves**, the **manuscript map**, **Projects** (every project in this browser, searched together), **script tools**, and **updates you control**.
+- **Long books, quickly**: a million words opens in about two seconds and typing never stalls, in Chrome, Firefox and Safari’s engine.
+
+Anabasis 2.12 stays at [its old address](https://zerohistory.net/anabasis/app/). 3.0 opens 2.12’s `.json` projects, but 2.12 can’t open `.anabasis` files. The [changelog](CHANGELOG.md) has the full list.
 
 ## What it does
 
@@ -106,7 +117,7 @@ The whole app is a single HTML file of about 27 MB. Download it, open it in your
 - Notes, sources, the research desk or another document beside the writing, or in a window of their own on a second screen.
 - **Install it as an app** from the hosted copy (Settings → This browser → Install Anabasis, in Chrome or Edge, or Add to Dock in Safari): its own window and icon, and it works offline.
 - Text size, typeface and line spacing for the screen, separate from what you export; what’s new after each update; **⌘/Ctrl E** for what you opened last; and Send feedback in Help.
-- Optional password lock (AES-256-GCM), covering the PDFs and photos the project keeps in the browser and hiding the project when you step away; and optional backup to a private GitHub repository, which also lets you pick up a project on another device.
+- **Backups and locking**: copies of the whole project kept by themselves, in this browser and, in Chrome and Edge, in a folder you choose. An optional lock (AES-256-GCM under a key of the project’s own, opened by your password, a recovery key or a passkey) covers the PDFs and photos kept in the browser and hides the project when you step away. Optional backup to a private GitHub repository, too.
 - **The Quartermaster**: an honest account of how a document was written, if you turn it on, saved as a report with a replay to show your process to a teacher or editor. No keystrokes, nothing outside Anabasis, and a plain statement that it shows a process rather than proving authorship.
 - **Built to be hard to attack**: only its own scripts can run (pinned by hash, with Trusted Types in Chrome and Edge), files from other people are cleaned twice on the way in, pictures lose their GPS and camera details, saved web pages lock themselves down, **Work offline** turns off everything that goes online, and every release is signed. See [SECURITY.md](SECURITY.md) for the details and how to check a download.
 
@@ -130,7 +141,11 @@ For more depth on any feature, see the **[wiki](https://github.com/gmichaelrapp/
 
 You can also use the [hosted copy](https://anabasis.zerohistory.net/app/). It is the same file and still keeps everything in your browser.
 
-Anabasis is published by [Zero History](https://zerohistory.net/). The older addresses, zerohistory.net/anabasis/app and gmichaelrapp.github.io/anabasis, keep working. A browser keeps a separate working copy for each address, so to move, save your project at the old address and open the file at the new one.
+Anabasis is published by [Zero History](https://zerohistory.net/). A browser keeps a separate working copy for each address, so to move a project from one address to another, save it at the old one and open the file at the new one.
+
+### Coming from 2.12
+
+Anabasis 2.12 stays at its old address, [zerohistory.net/anabasis/app](https://zerohistory.net/anabasis/app/), unchanged. To bring a project up to 3.0, choose **Save** in 2.12, then **Open** that `.json` file in 3.0 and **Save project as…** to make it a `.anabasis` file. The move is one way: 2.12 can’t open `.anabasis` files.
 
 ### On an iPhone or iPad
 
@@ -148,9 +163,9 @@ On phones and tablets the layout adapts: the sidebar becomes a drawer, toolbar b
 
 ## Your data
 
-Your project lives in two places: the `.anabasis` file you save, and a working copy in your browser so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: to look up a source, check links or retractions, or back up to GitHub. Reading scanned pages, searching your sources and your library all happen on your computer. [More about privacy](docs/privacy.md).
+Your project lives in two places: the `.anabasis` file you save, and a working copy in your browser so nothing is lost if the tab closes. Anabasis connects to the internet only when you ask it to: to look up a source, check links or retractions, check for an update, or back up to GitHub. **Work offline** in Settings turns even that off. Reading scanned pages, searching your sources and your library all happen on your computer. [More about privacy](docs/privacy.md).
 
-The project file is plain JSON, documented in [docs/file-format.md](docs/file-format.md), so your work is never locked in.
+A `.anabasis` file is a zip holding a SQLite database, every picture, and each chapter as Markdown. It’s documented in [docs/file-format.md](docs/file-format.md), and it can be read with nothing but Python’s standard library, so your work is never locked in.
 
 ## Building from source
 
@@ -166,6 +181,8 @@ To run the tests (Playwright and Chromium):
 pip install playwright && python -m playwright install chromium
 python tests/run_tests.py
 ```
+
+The stress tests (two devices, every old release, crashes, offline, storage, a million-word book, big pictures and a long session) run in Chromium, Firefox and WebKit. See [tests/stress/README.md](tests/stress/README.md).
 
 Other tools:
 

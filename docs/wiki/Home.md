@@ -1,5 +1,7 @@
 Anabasis is a word processor for research writing that runs as a single web page. It keeps your drafts, notes, sources and research records together in one project file, and it works offline. There’s no account and no server. This wiki covers each part of it in more depth than the in-app Help has room for.
 
+**New in 3.0:** one `.anabasis` file per project, [copies that merge](Projects-and-Saving#working-on-more-than-one-device) (from another device, a co-author, or a synced folder), backups by themselves, a stronger lock with a recovery key and passkeys, [the manuscript map](Planning-and-Structure), and long books that open in seconds. Coming from 2.12? See [Getting started](Getting-Started#coming-from-anabasis-212).
+
 ![A thesis chapter open in Anabasis, with the sidebar, the page, footnotes and the research tab](images/home-editor.png)
 
 ## Start here
@@ -41,6 +43,6 @@ Anabasis is a word processor for research writing that runs as a single web page
 - **[File format](https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md)** documents the project file, for anyone who wants to read it with other tools.
 - **[Releases](https://github.com/gmichaelrapp/anabasis/releases)** has every version, with checksums.
 
-Some parts of Anabasis are covered so far only in Help: the editor and toolbar, threads and claims, planning, co-writing and suggestions, drafts and checkpoints, and keyboard shortcuts (press **?** when you’re not typing).
+Some parts of Anabasis are covered so far only in Help: the editor and toolbar, threads and claims, the plan’s outline and index cards, co-writing and suggestions, drafts and checkpoints, script tools, and keyboard shortcuts (press **?** when you’re not typing).
 
 These pages are kept in the main repository under `docs/wiki/` and published here automatically, so a correction can come as an ordinary pull request.

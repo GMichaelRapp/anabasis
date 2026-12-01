@@ -91,7 +91,7 @@ Select a passage in the draft and choose **Mark → Consult the Oracle…**. It 
 - **Check in**: say “check in” or “good morning” and it starts the day where you left off: what you logged last time and what you meant to do first, then what’s coming up in the next few days, open editing marks, review keys due, next steps, open questions, TKs and flags, how far you are from your target, and a question from Socrates that’s still open. When there’s a lot, it offers **What should I work on first?** The first visit each day does this for you.
 - **Wrap up**: say “wrap up”, “done for today” or “that’s it for now” (or press **Wrap up**) and it asks three things: what you got done, what’s left, and the first thing to do next time. The first two go in today’s journal entry, the third becomes a next step, and the next check-in reminds you. Say **skip** to pass a question. Then it signs off with one of the maxims of Delphi, in Greek and English.
 
-## More like a conversation (2.12)
+## More like a conversation
 
 The Oracle is still a script, with no AI. But it now does a few things a person listening does:
 

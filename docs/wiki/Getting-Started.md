@@ -9,6 +9,16 @@ Anabasis is one HTML file. You can use it in either of two ways, and they behave
 
 A browser keeps a separate working copy for each address it opens Anabasis from. A downloaded file, the hosted copy and a home-screen app each have their own. To move work between them, save your project file in one and open it in the other.
 
+### Coming from Anabasis 2.12
+
+Anabasis 2.12 stays at its old address, [zerohistory.net/anabasis/app](https://zerohistory.net/anabasis/app/), unchanged, and its projects stay in your browser there. To bring one up to 3.0:
+
+1. Open it in 2.12 and choose **Save**. That gives you a `.json` file.
+2. Open Anabasis 3.0, choose **Open**, and pick that file.
+3. Choose **Save project as…** to save it as a `.anabasis` file. From then on it can merge with other copies and sync through a folder.
+
+The move is one way: 2.12 can’t open `.anabasis` files. Keep the `.json` file if you might want to go back.
+
 ### Which browser
 
 Current desktop **Chrome**, **Edge**, **Brave** or another Chromium browser works best. These can save straight back to the same project file, remember recent files, and autosave to the file a few seconds after you stop typing.
