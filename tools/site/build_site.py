@@ -72,7 +72,8 @@ const TAG = 'anabasis-' + SCOPE.replace(/[^A-Za-z0-9]+/g, '_'), CACHE = TAG + '-
 const FILES = __FILES__;
 const held = () => caches.has(HOLD).then(y => y ? caches.open(HOLD).then(c => c.match('./hold')) : null).then(r => r ? r.text() : '').then(n => /^anabasis-[\\w.-]{1,120}$/.test(n) ? caches.has(n).then(y => y ? n : '') : '').catch(() => '');
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // straight from the site, never the browser's own cache (3.0.1): a new release's files, not an older copy of them
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(held().then(h => caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith(TAG + '-') && k !== CACHE && k !== HOLD && k !== h) || /^anabasis-(alpha-)?\\d/.test(k)).map(k => caches.delete(k))))).then(() => self.clients.claim()));

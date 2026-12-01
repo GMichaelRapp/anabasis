@@ -8,6 +8,7 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ### Changed
 - **The hosted app opens at once, even on a weak signal.** It opens from the copy kept in your browser instead of waiting on the network first, which on a poor connection could take as long as the connection took to fail. A new release still arrives by itself: Anabasis looks for one in the background when it opens and every hour after, and when it has one, says **A new version of Anabasis is ready**, with **Reload**. Stay on this version works as before, and stays quiet.
+- **A newer release, once found, stays mentioned.** When you’re staying on a version (or using a downloaded copy with update checks on), the notice that a newer release is out comes back after a reload, until you close it; it used to show only on the page that checked, then not for a week.
 - A message that only informs, such as **Copies merged** or a file that can’t be opened, has **OK** alone, with no Cancel that does nothing.
 - The sample project and the tour say that Save writes a `.anabasis` file (they still said `.json`).
 

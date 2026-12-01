@@ -12732,18 +12732,29 @@ async function updCheck(manual) {
     let j = await r.json();
     if (IS_ALPHA) j = (Array.isArray(j) ? j : []).filter(x => !x.draft && String(x.tag_name || '').startsWith('v' + APP_VERSION.split('.')[0] + '.')).sort((a, b) => vcmp(b.tag_name, a.tag_name))[0] || {}; // the newest build of this major version, test builds included
     const tag = String(j.tag_name || '').replace(/^v/, '');
-    PREFS.updAt = Date.now(); savePrefs();
-    if (tag && vcmp(tag, APP_VERSION) > 0) { $('#updMsg').textContent = HOLD_ON ? `Anabasis ${tag} is out. You’re staying on ${APP_VERSION}. Save your project file, then choose Update now.` : `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`; $('#updBar [data-ub=get]').textContent = HOLD_ON ? 'Update now' : 'Get it'; $('#updBar').classList.remove('hidden'); return tag; }
+    PREFS.updAt = Date.now(); PREFS.updTag = VER_RE.test(tag) ? tag : ''; savePrefs();
+    if (tag && vcmp(tag, APP_VERSION) > 0) { updShow(tag); return tag; }
     if (manual) toast(`You have the newest version (${APP_VERSION}).`);
     return '';
   } catch (e) { if (manual) toast(PREFS.offline ? e.message : 'Couldn’t reach GitHub to check. Try again later.'); return null; }
 }
+const VER_RE = /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/;
+function updShow(tag) {
+  $('#updMsg').textContent = HOLD_ON ? `Anabasis ${tag} is out. You’re staying on ${APP_VERSION}. Save your project file, then choose Update now.` : `Anabasis ${tag} is out. You have ${APP_VERSION}. Save your project file first, then download the new version and open your project file in it.`;
+  $('#updBar [data-ub=get]').textContent = HOLD_ON ? 'Update now' : 'Get it'; $('#updBar').classList.remove('hidden');
+}
 $('#updBar').addEventListener('click', e => {
   const a = e.target.closest('[data-ub]'); if (!a) return;
   if (a.dataset.ub === 'get') { if (HOLD_ON) { updateNow(); return; } window.open('https://github.com/gmichaelrapp/anabasis/releases/latest', '_blank', 'noopener'); }
+  else { PREFS.updSkip = PREFS.updTag || ''; savePrefs(); } // closed: not shown again for this release
   $('#updBar').classList.add('hidden');
 });
-function updMaybe() { if ((!IS_HOSTED || HOLD_ON) && (PREFS.updCheck || HOLD_ON) && !PREFS.offline && Date.now() - (PREFS.updAt || 0) > 7 * DAY) updCheck(false); }
+// 3.0.1: a newer release found in the last week is still mentioned after a reload, until you close the notice
+function updMaybe() {
+  if (!((!IS_HOSTED || HOLD_ON) && (PREFS.updCheck || HOLD_ON) && !PREFS.offline)) return;
+  if (Date.now() - (PREFS.updAt || 0) > 7 * DAY) { updCheck(false); return; }
+  const t = String(PREFS.updTag || ''); if (VER_RE.test(t) && vcmp(t, APP_VERSION) > 0 && PREFS.updSkip !== t) updShow(t);
+}
 /* ---------- updates you control (3.0): stay on a version, update in one click ----------
    The hosted copy's service worker keeps each version's files in a cache named for the folder it's served from
    (tools/site/build_site.py). Staying on a version writes that cache's name into <tag>-hold; the worker then serves

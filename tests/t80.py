@@ -10,15 +10,24 @@ from env import ROOT
 from playwright.async_api import async_playwright
 
 PORT = 8796
+REAL = __import__('re').search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src/app.js').read_text()).group(1)
 
 
 def site(root, folder, version, mark):
     """the hosted app built into root/folder as build_site.py does, with a marker to tell builds apart"""
-    out = root / folder
-    r = subprocess.run([sys.executable, '-c', f'import sys, pathlib; sys.path.insert(0, {str(ROOT / "tools/site")!r}); import build_site; build_site.main(pathlib.Path({str(out)!r}), version={version!r})'], capture_output=True, text=True)
+    out = root / ('_new_' + folder.replace('/', '_'))  # built aside, then swapped in whole, as a deploy does
+    shutil.rmtree(out, ignore_errors=True)
+    # a new release at /app/ is built as that version too (build.py --version), as a real one is, so the worker and the
+    # page agree on what version they are; the rest use the app as built
+    app = ROOT / 'dist' / 'anabasis.html'
+    if folder == 'app' and version != REAL:
+        app = root / f'_app_{version}.html'
+        if not app.exists(): subprocess.run([sys.executable, str(ROOT / 'build.py'), '--version', version, '--out', str(app)], check=True, capture_output=True)
+    r = subprocess.run([sys.executable, '-c', f'import sys, pathlib; sys.path.insert(0, {str(ROOT / "tools/site")!r}); import build_site; build_site.main(pathlib.Path({str(out)!r}), app=pathlib.Path({str(app)!r}), version={version!r})'], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     for n in ('index.html', 'anabasis.html'):
         f = out / n; h = f.read_text(encoding='utf-8'); f.write_text(h.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta name="t-build" content="{mark}">', 1), encoding='utf-8')
+    dest = root / folder; shutil.rmtree(dest, ignore_errors=True); dest.parent.mkdir(parents=True, exist_ok=True); out.rename(dest)
 
 
 async def main():
