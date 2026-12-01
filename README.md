@@ -13,11 +13,11 @@
 <p align="center">
   <a href="https://github.com/gmichaelrapp/anabasis/releases/latest"><b>Download</b></a> ·
   <a href="https://anabasis.zerohistory.net/app/"><b>Try it in your browser</b></a> ·
-  <a href="https://anabasis.zerohistory.net/">Website</a> ·
+  <a href="https://anabasis.zerohistory.net/"><b>Website</b></a> ·
   <a href="docs/quick-start.md"><b>Quick start</b></a> ·
-  <a href="docs/privacy.md">Privacy</a> ·
-  <a href="CHANGELOG.md">What’s new</a>
-  <a href="https://github.com/GMichaelRapp/anabasis/wiki">Wiki</a>
+  <a href="docs/privacy.md"><b>Privacy</b></a> ·
+  <a href="CHANGELOG.md"><b>What’s New?</b></a>
+  <a href="https://github.com/GMichaelRapp/anabasis/wiki"><b>Wiki</b></a>
 </p>
 
 ![The editor with a cited draft, its notes and bibliography](docs/screenshots/editor-light.png)
