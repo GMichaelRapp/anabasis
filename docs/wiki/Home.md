@@ -33,7 +33,7 @@ Anabasis is a word processor for research writing that runs as a single web page
 
 - **[Checking the draft](Checking-the-Draft)**: close to your notes, Proofread, house style, corroboration, acronyms, estimative language, accessibility, and flags left to resolve.
 - **[Revising and copyediting](Revising-and-Copyediting)**: the revision lens, every chapter on the Research desk with a revision checklist, and the copyeditor’s editing marks to accept or reject.
-- **[Exporting](Exporting)**: Word, PDF, web page, e-book, Substack, Markdown, Pandoc and LaTeX, a page for reviewers and importing their review, a book for print, submission packages, contents and lists, paragraph and line numbers, plus the abstract and keywords, and pseudonyms.
+- **[Exporting](Exporting)**: Word, PDF, web page, e-book, Substack, Markdown, Pandoc and LaTeX, a page for reviewers and importing their review, a book for print, submission packages, script tools, contents and lists, paragraph and line numbers, plus the abstract and keywords, and pseudonyms.
 
 ## Where else to look
 
@@ -43,6 +43,6 @@ Anabasis is a word processor for research writing that runs as a single web page
 - **[File format](https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md)** documents the project file, for anyone who wants to read it with other tools.
 - **[Releases](https://github.com/gmichaelrapp/anabasis/releases)** has every version, with checksums.
 
-Some parts of Anabasis are covered so far only in Help: the editor and toolbar, threads and claims, the plan’s outline and index cards, co-writing and suggestions, drafts and checkpoints, script tools, and keyboard shortcuts (press **?** when you’re not typing).
+Some parts of Anabasis are covered so far only in Help: the editor and toolbar, threads and claims, the plan’s outline and index cards, co-writing and suggestions, drafts and checkpoints, and keyboard shortcuts (press **?** when you’re not typing).
 
 These pages are kept in the main repository under `docs/wiki/` and published here automatically, so a correction can come as an ordinary pull request.

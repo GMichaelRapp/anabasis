@@ -129,6 +129,12 @@ Choose the kind (journal article, magazine piece or op-ed, book proposal, query 
 
 Choose the font, size and leading, and print to PDF from the browser’s dialog. The settings are kept with the project.
 
+## Scripts
+
+A screenplay gets **Scenes** in the document bar: every scene with its length (in pages and seconds on screen) and who’s in it. Click a scene to go to it, and tick **Number the scenes** to number them on the page and in every export, on both sides as scripts do. Below the list are the copies a production needs, each made as a new document: a **clean copy** for the cast (no notes, flags, marks or suggestions), **sides** for one character with the cue lines before each of their lines, and a **shot list** with a row for each shot and action, to fill in.
+
+A video or podcast script gets a **Rundown** instead: a table of every cue with its start time at the script’s pace (Page setup → Script mode sets the words a minute), for the host, the editor or the control room.
+
 ## Contents, lists and numbering
 
 **Insert → Lists** has a **Contents**, a **List of figures**, a **List of tables** and a **List of equations**. Put one where the cursor is and it fills itself in as you write: headings by level, or each figure, table or numbered equation with its caption. A click goes to the entry. In web pages and e-books they become links, PDFs add the page numbers, and Word gets a Contents field that fills in when the file opens.
