@@ -16,7 +16,7 @@
   <a href="https://anabasis.zerohistory.net/"><b>Website</b></a> ·
   <a href="docs/quick-start.md"><b>Quick start</b></a> ·
   <a href="docs/privacy.md"><b>Privacy</b></a> ·
-  <a href="CHANGELOG.md"><b>What’s New?</b></a>
+  <a href="CHANGELOG.md"><b>What’s New?</b></a> ·
   <a href="https://github.com/GMichaelRapp/anabasis/wiki"><b>Wiki</b></a>
 </p>
 
