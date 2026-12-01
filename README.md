@@ -17,6 +17,7 @@
   <a href="docs/quick-start.md"><b>Quick start</b></a> ·
   <a href="docs/privacy.md">Privacy</a> ·
   <a href="CHANGELOG.md">What’s new</a>
+  <a href="https://github.com/GMichaelRapp/anabasis/wiki">Wiki</a>
 </p>
 
 ![The editor with a cited draft, its notes and bibliography](docs/screenshots/editor-light.png)
