@@ -1,12 +1,12 @@
 # The Anabasis project file
 
-A project is one UTF-8 JSON file. Anabasis writes it with two-space indentation, so it diffs well in Git. This page describes **format 2**, written by Anabasis 1.0 and later.
+From 3.0, Anabasis saves a project as a `.anabasis` file: a zip holding the project in a SQLite database, its pictures, and a Markdown copy of each chapter ([the package](#the-anabasis-package-30), below). Inside, the project itself is still **format 2**, the JSON that Anabasis 1.0 to 2.12 saved as a single `.json` file, written with two-space indentation so it diffs well in Git. This page describes both.
 
 The format is open on purpose. Your work should never depend on this app to be readable.
 
 ## Compatibility promise
 
-Format 2 is frozen for Anabasis 2.x. Every 2.x release opens every file written by 1.0 or later, and keeps anything in a file it doesn’t understand rather than dropping it. New features add optional fields (listed below with the version that added them); they never change the meaning of an existing one. If a future release ever needs a format 3, it will still open format 2 files, and a 2.x copy opening a format 3 file will say so before it changes anything.
+Anabasis 3.0 opens every project written by 1.0 or later, `.json` and `.anabasis` alike, and every later release will too. It keeps anything in a file it doesn’t understand rather than dropping it. New features add optional fields (listed below with the version that added them); they never change the meaning of an existing one. If a future release ever needs a format 3, it will still open format 2 projects, and an older copy opening a newer file will say so before it changes anything. Anabasis 2.x can’t open a `.anabasis` file; 3.0 opens 2.x’s `.json` files.
 
 ## Top level
 

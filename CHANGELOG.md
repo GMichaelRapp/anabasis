@@ -4,6 +4,9 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+- The sample project and the tour say that Save writes a `.anabasis` file (they still said `.json`).
+
 ## [3.0.0] — 2026-11-30
 
 Anabasis 3.0: one `.anabasis` file for each project, copies that merge by themselves (by hand, or through a sync folder), a stronger lock, automatic backups, its own address at anabasis.zerohistory.net, and long books that stay quick, tested in Chromium, Firefox and WebKit against the stress tests in the 3.0 design. Everything below is new since the second test build; the two test builds' own notes follow. Anabasis 2.12 stays at zerohistory.net/anabasis/app/. 3.0 opens 2.12's `.json` projects; 2.12 can't open `.anabasis` files.

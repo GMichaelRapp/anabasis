@@ -307,7 +307,7 @@ function sampleProject() {
   const c = (id, loc) => citeHTML([{ id, locator: loc, label: 'page' }]);
   const d = newDoc('Welcome — try me', '');
   d.html = `<h1>Welcome to Anabasis</h1>
-<p>Anabasis keeps your documents, notes and sources together in one project. <b>Your work stays on this computer.</b> There’s no account and no server: the browser keeps a working copy as you type, and <b>Save</b> writes the whole project to one .json file wherever you choose. Anabasis goes online only when you look up a source by DOI, ISBN or web address, or back up to GitHub.</p>
+<p>Anabasis keeps your documents, notes and sources together in one project. <b>Your work stays on this computer.</b> There’s no account and no server: the browser keeps a working copy as you type, and <b>Save</b> writes the whole project to one .anabasis file wherever you choose. Anabasis goes online only when you look up a source by DOI, ISBN or web address, or back up to GitHub.</p>
 <h2>Citations</h2>
 <p>This sample document shows how citations work. Click a highlighted marker to edit it, or use <b>Cite</b> in the toolbar to add one. The first citation of Tuchman prints in full, and the second becomes a short note.${c(s1.id, '3')}</p>
 <p>Proxy strategies let a state act while keeping its distance from the outcome.${c(s2.id, '41–42')} Notes and the bibliography below rebuild as you write.${fnHTML('This is a text footnote, a discursive aside rather than a citation. It is numbered with the citation notes.')}</p>
@@ -12781,7 +12781,7 @@ const TOUR = [
   { sel: '#btnInsert', t: 'Insert', x: 'Figures, charts from a table, maps that work offline, timelines, tables, equations and cross-references that renumber themselves. Each figure stays editable.' },
   { sel: '#btnSuggest', t: 'Work with editors and co-authors', x: 'Suggest mode records edits as changes to accept or reject, and Word files keep them both ways. Export → Send a copy lets someone work on their own copy; Take changes back brings their edits in as suggestions.' },
   { sel: '#btnExport', t: 'Export and share', x: 'Grouped by what you’re doing: share and print (Word, PDF, ePub, Substack), review and submit (reviewer PDF, manuscript format, send a copy), other formats (Markdown, LaTeX), and the project file (checkpoints, GitHub backup).' },
-  { sel: '#btnSave', t: 'Save the project file', x: 'Save writes the whole project to one .json file. Keep it in a synced or backed-up folder. Help (the ? button) has the full guide, tips for getting started, this tour, and a way to send feedback.' },
+  { sel: '#btnSave', t: 'Save the project file', x: 'Save writes the whole project to one .anabasis file. Keep it in a synced or backed-up folder. Help (the ? button) has the full guide, tips for getting started, this tour, and a way to send feedback.' },
 ];
 let tourAt = -1;
 function tourVisible(sel) { const el = sel && $(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(el).visibility !== 'hidden' ? el : null; }

@@ -194,7 +194,8 @@ section{padding:96px 0 0}
 .n26 figcaption b{font-style:normal;font-weight:700;color:var(--ink)}
 .also26{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
 .also30{margin:28px 0 0}.also30 code{font-size:.92em}
-.also30 + .since + .head{margin-top:64px}
+.also30 + .since + .head,.n30 + .since + .head{margin-top:64px}
+.n30{margin-top:56px}
 .also26 li{padding:22px 24px 24px 0;border-bottom:1px solid var(--line)}
 .also26 li:nth-child(3n+2),.also26 li:nth-child(3n+3){padding-left:24px;border-left:1px solid var(--line)}
 .also26 h3{font-size:21px}
@@ -344,12 +345,26 @@ section{padding:96px 0 0}
         <li><h3>Copies that merge</h3><p>Edit on the laptop and the desktop, or send a copy to a co-author, then <b>Merge another copy</b>. Both sets of edits are kept; a sentence you both rewrote is kept twice, outlined, for you to choose.</p></li>
         <li><h3>Sync folders</h3><p>Keep the file in Drive, iCloud or OneDrive with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself.</p></li>
         <li><h3>A stronger lock</h3><p>A key of the project’s own, opened by your password, a recovery key you print, or a passkey: Touch ID, Face ID, Windows Hello. Locked copies merge too.</p></li>
-        <li><h3>Backups by themselves</h3><p>A copy of the whole project every half hour of work, kept in this browser, and a dated copy to a folder you choose each time you save.</p></li>
+        <li><h3>Backups by themselves</h3><p>A copy of the whole project every half hour of work, kept in this browser, and in Chrome and Edge a dated copy to a folder you choose each time you save.</p></li>
         <li><h3>The manuscript map</h3><p>Every chapter as a column of section cards. Drag a section to another chapter, or a chapter to another place in the book.</p></li>
         <li><h3>Long books, quickly</h3><p>A million words, 5,000 sources and 10,000 notes open in about two seconds, and typing never stalls. Tested in Chrome, Firefox and Safari’s engine.</p></li>
         <li><h3>Updates you control</h3><p>Stay on the version you have until you choose; earlier versions are kept; and <a href="check/">Check your copy</a> tells you whether a file is exactly as released.</p></li>
         <li><h3>Scripts, research and more</h3><p>Screenplay tools, a rundown for video, the research station, Known and unknown, Explain it plainly, an annotated bibliography, slope charts, timeline eras, and a Socrates and an Oracle that follow the thread.</p></li>
       </ul>
+      <div class="n26 n30">
+        <figure class="lead">
+          <div class="frame"><img src="img/map30-detail.png" loading="lazy" width="1100" height="688" alt="The manuscript map: a chapter as a column of section cards, each with its opening lines and its counts of words, citations, flags and claims, beside a second chapter"></div>
+          <figcaption><b>The manuscript map</b>Plan, then View: Manuscript map.<span>See the whole book as sections, with what each one holds. Drag a section to another chapter and everything in it goes along, its notes, citations and margin comments too. A safety draft is saved first.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="frame"><img src="img/lock30-detail.png" loading="lazy" width="1100" height="688" alt="Lock settings for a locked project: a recovery key made today, a passkey, and how long before the project hides itself"></div>
+          <figcaption><b>A lock with a way back.</b> Your password opens the project’s own key, and so can a recovery key you keep somewhere safe, or a passkey at anabasis.zerohistory.net.</figcaption>
+        </figure>
+        <figure>
+          <div class="frame"><img src="img/backups30-detail.png" loading="lazy" width="1100" height="688" alt="Project checkpoints, with an automatic backup listed below them and a place to choose a backup folder"></div>
+          <figcaption><b>Backups you don’t have to remember.</b> A copy when you start and every half hour after, kept in this browser. Restore one, or download it as a file.</figcaption>
+        </figure>
+      </div>
       <p class="since">The full list is in <a href="https://github.com/gmichaelrapp/anabasis/blob/main/CHANGELOG.md">the changelog</a>. Below, what 2.12 added.</p>
       <div class="head">
         <h2>From 2.12: a desk arranged the way you work</h2>
@@ -590,7 +605,7 @@ section{padding:96px 0 0}
 <g class="p-scale"><path d="M40 595h79.3M40 590v10M79.6 591v8M119.3 590v10"/><text x="40" y="617">200 km, about 36 parasangs</text></g>
 </svg>
         </div>
-        <figcaption>The march of the Ten Thousand, 401 to 400 BCE, after the usual modern reconstruction. Several sites, Mount Theches among them, are still debated. A parasang is about 5.5 kilometres, roughly an hour’s march.</figcaption>
+        <figcaption>The march of the Ten Thousand, 401 to 400 BCE, after the usual modern reconstruction. Several sites, Mount Theches among them, are still debated. A parasang is about 5.5 kilometers, roughly an hour’s march.</figcaption>
       </figure>
       <ol class="stages">
         <li style="--k:var(--k-sources)">
@@ -675,7 +690,7 @@ section{padding:96px 0 0}
         </div>
         <div>
           <h3>Readable for the long haul</h3>
-          <p>The project file is plain, documented JSON, and version 2 of the format won’t break for as long as Anabasis is on 2.x. Everything exports to Markdown, Word, BibTeX and CSL-JSON. <a href="https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md">The file format</a></p>
+          <p>A <code>.anabasis</code> file is a documented zip: the project in SQLite, every picture as it was added, and each chapter as plain Markdown you can read without Anabasis. Every project back to 1.0 still opens. Everything exports to Markdown, Word, BibTeX and CSL-JSON. <a href="https://github.com/gmichaelrapp/anabasis/blob/main/docs/file-format.md">The file format</a></p>
         </div>
         <div>
           <h3>Open source</h3>
