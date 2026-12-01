@@ -68,6 +68,10 @@ async def main():
         r = await pg.evaluate("async () => ({ rec: (await recentList()).map(r => r.pid), ix: await idb.get('pix:pOther'), cards: $$('#prjBody .prj-card').length })")
         check('Remove takes a project off the list and deletes its index', 'pOther' not in r['rec'] and r['ix'] is None and r['cards'] == 2, r)
         check('it’s in the command palette', await pg.evaluate("COMMANDS.some(c => /^Projects:/.test(c[0]))"))
+        # 3.0.1: what's searched reads as the page does: no footnote numbers or citations run into the words around them
+        r = await pg.evaluate("""(async () => { P.docs[0].html = '<h2>Living off the land</h2><p>The column carried it.<span class="fn" data-fn="f1">A note.</span> Then it ate.</p><h2>Who decided</h2><p>The generals.</p>'; openDoc(P.docs[0].id, true);
+          await prjIndex(true); const ix = await idb.get(PIX(P.id)); return ix.docs.find(d => d.id === P.docs[0].id).x; })()""")
+        check('a project’s searched text leaves out footnotes and keeps headings apart from the text', 'carried it. Then it ate.' in r and 'land The column' in r and 'A note' not in r, r)
         await b.close()
     check('no page errors', not errs, errs[:3])
     print('ALL OK' if ok else 'SOME FAILED')

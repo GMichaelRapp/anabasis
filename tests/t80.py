@@ -1,7 +1,8 @@
 """3.0 updates you control, through the hosted copy's service worker on a real local web address: each folder keeps its
 own caches (the current app and an earlier version side by side), Stay on this version keeps the version you have
-when a new one is published, Update now brings the new one, an earlier version warns before opening newer work, and
-the website lists earlier versions safely."""
+when a new one is published, Update now brings the new one, the app opens from its own copy on a slow connection and
+says when a new release is ready (3.0.1), an earlier version warns before opening newer work, and the website lists
+earlier versions safely."""
 import asyncio, functools, http.server, json, shutil, subprocess, sys, tempfile, threading
 from pathlib import Path
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -9,15 +10,24 @@ from env import ROOT
 from playwright.async_api import async_playwright
 
 PORT = 8796
+REAL = __import__('re').search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src/app.js').read_text()).group(1)
 
 
 def site(root, folder, version, mark):
     """the hosted app built into root/folder as build_site.py does, with a marker to tell builds apart"""
-    out = root / folder
-    r = subprocess.run([sys.executable, '-c', f'import sys, pathlib; sys.path.insert(0, {str(ROOT / "tools/site")!r}); import build_site; build_site.main(pathlib.Path({str(out)!r}), version={version!r})'], capture_output=True, text=True)
+    out = root / ('_new_' + folder.replace('/', '_'))  # built aside, then swapped in whole, as a deploy does
+    shutil.rmtree(out, ignore_errors=True)
+    # a new release at /app/ is built as that version too (build.py --version), as a real one is, so the worker and the
+    # page agree on what version they are; the rest use the app as built
+    app = ROOT / 'dist' / 'anabasis.html'
+    if folder == 'app' and version != REAL:
+        app = root / f'_app_{version}.html'
+        if not app.exists(): subprocess.run([sys.executable, str(ROOT / 'build.py'), '--version', version, '--out', str(app)], check=True, capture_output=True)
+    r = subprocess.run([sys.executable, '-c', f'import sys, pathlib; sys.path.insert(0, {str(ROOT / "tools/site")!r}); import build_site; build_site.main(pathlib.Path({str(out)!r}), app=pathlib.Path({str(app)!r}), version={version!r})'], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     for n in ('index.html', 'anabasis.html'):
         f = out / n; h = f.read_text(encoding='utf-8'); f.write_text(h.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta name="t-build" content="{mark}">', 1), encoding='utf-8')
+    dest = root / folder; shutil.rmtree(dest, ignore_errors=True); dest.parent.mkdir(parents=True, exist_ok=True); out.rename(dest)
 
 
 async def main():
@@ -29,7 +39,12 @@ async def main():
     root = Path(tempfile.mkdtemp())
     V = __import__('re').search(r"const APP_VERSION = '([^']+)'", (ROOT / 'src/app.js').read_text()).group(1)
     site(root, 'app', V, 'A'); site(root, 'v/old', '2.99.0', 'OLD')
-    h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+    SLOW = {'s': 0}
+    class Slow(http.server.SimpleHTTPRequestHandler):
+        def do_GET(self):  # a weak signal: the site answers, eventually
+            if SLOW['s'] and self.path.startswith('/app/'): __import__('time').sleep(SLOW['s'])
+            return super().do_GET()
+    h = functools.partial(Slow, directory=str(root))
     http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
     http.server.SimpleHTTPRequestHandler.extensions_map['.webmanifest'] = 'application/manifest+json'
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -69,6 +84,7 @@ async def main():
         site(root, 'app', '3.9.0', 'B')
         await pg.reload(); await pg.wait_for_timeout(2500); await pg.reload(); await pg.wait_for_timeout(1500)
         check('while staying, reloading keeps the version you have, though a newer one is up', await build() == 'A', await build())
+        check('…and doesn’t offer to reload into the newer one', not await pg.evaluate("/new version of Anabasis is ready/.test($('#toast').textContent)"))
         keys = await pg.evaluate("caches.keys()")
         check('…its files are kept even after the new version’s worker takes over', f'anabasis-_app_-{V}' in keys and 'anabasis-_app_-3.9.0' in keys, keys)
         await pg.wait_for_timeout(4500)
@@ -78,6 +94,26 @@ async def main():
         check('Update now brings the new version', await build() == 'B', await build())
         keys = await pg.evaluate("caches.keys()")
         check('…and lets go of the old one', f'anabasis-_app_-{V}' not in keys and 'anabasis-_app_-hold' not in keys, keys)
+
+        # 3.0.1: on a weak signal the app opens from the copy kept here, at once
+        SLOW['s'] = 8
+        t0 = __import__('time').monotonic(); await pg.reload(); await pg.wait_for_function("() => typeof P !== 'undefined' && !!document.querySelector('#editor')", timeout=20000)
+        dt = __import__('time').monotonic() - t0; SLOW['s'] = 0
+        check('on a slow connection the installed app opens from its own copy, without waiting for the network', dt < 4 and await build() == 'B', round(dt, 1))
+        # a new release: it opens as the new version next time, and the page says it's ready
+        await pg.wait_for_timeout(1500)
+        site(root, 'app', '3.10.0', 'C')
+        await pg.reload()
+        check('a new release doesn’t hold up opening: this time it’s still the version kept here', await build() == 'B', await build())
+        try: await pg.wait_for_function("() => $('#toast').classList.contains('show') && /new version of Anabasis is ready/.test($('#toast').textContent)", timeout=30000, polling=100)
+        except Exception: pass
+        t = await pg.evaluate("$('#toast').classList.contains('show') ? $('#toast').textContent : ''")
+        check('once the new release is fetched, Anabasis says it’s ready, with Reload', 'new version of Anabasis is ready' in t and 'Reload' in t, t)
+        if t:
+            async with pg.expect_navigation(timeout=30000): await pg.click('#toast .toast-act')
+            await pg.wait_for_function("() => !!document.querySelector('meta[name=t-build]')", timeout=20000)
+        await pg.wait_for_timeout(500)
+        check('Reload opens the new version', await build() == 'C', await build())
 
         # an earlier version opening work the newer one saved
         await pg.evaluate("async () => { P.title = 'Saved by the newer one'; const r = JSON.parse(sessionRecord()); r.by = '9.9.9'; await idb.set(STORE_KEY, JSON.stringify(r)); lsSet(STORE_KEY, 'idb'); }")
