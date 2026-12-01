@@ -128,7 +128,11 @@ async def main():
           return { st, html: P.docs[0].html, note: P.notes.some(n => n.id === 'n-theirs'), safety: (P.docs[0].snapshots || []).some(s => s.kind === 'safety') };
         })""", theirs)
         await pg.wait_for_timeout(300)
+        r = await pg.evaluate("() => ({ open: $('#askDlg').open, t: $('#askTitle').textContent, cancel: !$('#askCancel').classList.contains('hidden') })")
+        check('the merge says what came in, with OK alone (there’s nothing to cancel)', r == {'open': True, 't': 'Copies merged', 'cancel': False}, r)
         if await pg.locator('#askDlg[open], dialog[open]').count(): await pg.keyboard.press('Enter')
+        await pg.wait_for_timeout(200)
+        check('…and the next question has its Cancel back', await pg.evaluate("!$('#askCancel').classList.contains('hidden')"))
         check('Merge another copy brings in their edit and keeps yours', 'Carduchians' in st['html'] and 'The fifth paragraph' in st['html'], st.get('st'))
         check('their new note comes in too, and a safety copy is kept first', st['note'] and st['safety'], st)
         refused = await pg.evaluate("""(async () => { const keep = P.id; P.id = 'p-not-this'; let msg = ''; const orig = window.ask; window.ask = async (t, m) => { msg = m; return true; }; await mergeCopy(new File([PK0], 'Old.anabasis')); window.ask = orig; P.id = keep; return msg; })()""")

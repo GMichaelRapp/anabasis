@@ -91,7 +91,10 @@ async def main():
             print(f'  working copy before closing: {waited} after {time.time() - t_w:.1f} s, {before}')
             no_room = await pg.evaluate("keptWarned")
             w.cancel()
-            # a new tab (opened before this one closes, as Firefox needs a window to open one from)
+            # close the way a person does: close the tab, then quit the browser, so it finishes writing what it holds.
+            # (Closing at once, as a test machine can, sometimes lost Firefox's whole copy of the site: a test
+            # artifact, since the copy was already written; see the line above. A real loss would still fail.)
+            await pg.wait_for_timeout(1500); await pg.close(); await asyncio.sleep(1.5)
             # start the browser again on the same profile, as opening Anabasis another day does
             await ctx.close()
             ctx = await getattr(pw, A.browser).launch_persistent_context(prof, viewport={'width': 1440, 'height': 900}, **({'args': ['--enable-precise-memory-info']} if A.browser == 'chromium' else {}))

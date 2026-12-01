@@ -14,7 +14,7 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.0.1';
 const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labeled reports, alpha updates
 const TEST_NAME = APP_VERSION.replace(/^(\d+\.\d+)\.\d+-([a-z]+)\.(\d+)$/, '$1 $2 $3'); // 3.1.0-alpha.2 → 3.1 alpha 2
 /* iPhone and iPad Safari grey out files whose extension it doesn't know (.anabasis among them) when a file picker
@@ -2956,6 +2956,11 @@ function ask(title, msg, okLabel = 'OK', inputValue = null) {
     d.showModal(); setTimeout(() => (inputValue !== null ? inp : $('#askOk')).focus(), 30);
   });
 }
+/* 3.0.1: a message that only informs (nothing to decide) has OK alone, no Cancel */
+function tell(title, msg, okLabel = 'OK') {
+  $('#askCancel').classList.add('hidden');
+  return ask(title, msg, okLabel).finally(() => $('#askCancel').classList.remove('hidden'));
+}
 function infoDialog(title, html) { $('#infoTitle').textContent = title; $('#infoBody').innerHTML = html; $('#infoDlg').showModal(); $('#infoOk').focus(); }
 $('#infoOk').addEventListener('click', () => $('#infoDlg').close());
 let toastT;
@@ -4320,7 +4325,7 @@ $('#fileDocx').addEventListener('change', e => { const f = e.target.files[0]; e.
    ================================================================ */
 let draftsOn = false, dfLeft = '', dfRight = 'current', dfRows = [], dfTook = false, dfPos = -1;
 function docPlain(html) {
-  const t = document.createElement('div'); t.innerHTML = html;
+  const t = inertBox(html);
   $$('.cite,.fn,.flag', t).forEach(m => m.remove());
   return [...t.children].map(c => c.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n');
 }
@@ -7280,7 +7285,8 @@ function cmStats(nodes) {
   const box = document.createElement('div'); nodes.forEach(n => box.append(n.cloneNode(true)));
   const txt = box.textContent || '', claims = new Set($$('span.rm[data-k="cl"]', box).map(x => x.dataset.rm));
   const first = [...box.children].find(x => !CM_HEAD.test(x.nodeName) && (x.textContent || '').trim());
-  return { words: wc(txt), cites: $$('.cite,.fn', box).length, flags: $$('.flag', box).length + (txt.match(/\bTK\b/g) || []).length, claims: claims.size,
+  // words counted as the document list counts them (3.0.1)
+  return { words: wordsInNow(box), cites: $$('.cite,.fn', box).length, flags: $$('.flag', box).length + (txt.match(/\bTK\b/g) || []).length, claims: claims.size,
     subs: $$('h3', box).map(h => h.textContent.trim()).filter(Boolean).slice(0, 8), lead: first ? first.textContent.trim().replace(/\s+/g, ' ').slice(0, 160) : '' };
 }
 function renderManuscriptMap() {
@@ -7820,7 +7826,7 @@ async function prjIndex(force = false) {
     const cut = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); const x = t.slice(0, Math.max(0, room)); room -= x.length; return x; };
     const ix = { pid: P.id, title: P.title || 'Untitled project', kind: (P.goal || {}).kind || '', at: nowISO(),
       words: P.docs.reduce((n, d) => n + cpW(d), 0), counts: [P.docs.length, P.notes.length, P.sources.length],
-      docs: binderOrder().map(d => ({ id: d.id, t: cut(d.title || 'Untitled'), x: cut(htmlToText(String(d.html || '').replace(/<\/(p|h[1-6]|li|blockquote|div|tr|td|th|figcaption)>/gi, ' $&'))) })),
+      docs: binderOrder().map(d => ({ id: d.id, t: cut(d.title || 'Untitled'), x: cut(docPlain(d.id === curDocId ? editor.innerHTML : d.html || '').replace(/\n\n/g, ' ')) })),
       notes: P.notes.map(n => ({ id: n.id, t: cut(n.title || firstLine(n.body) || 'Untitled note'), x: cut(n.body) })),
       sources: P.sources.map(x => { const l = sourceLabel(x); return { id: x.id, t: cut([l.who, l.yr, l.title].filter(Boolean).join(' · ')) }; }) };
     await idb.set(PIX(P.id), ix);
@@ -12372,6 +12378,8 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
+  '3.0.1': ['The hosted app opens at once, even on a weak signal, from the copy kept in your browser. A new release still arrives by itself: Anabasis says when it’s ready, with Reload.',
+    'Projects search shows clean text around a match, the manuscript map counts words as the document list does, and a message that only informs has OK alone.'],
   '3.0.0': ['Anabasis 3.0 lives at anabasis.zerohistory.net. Your 2.12 projects open here: choose Save in 2.12, then Open the file here. 2.12 stays at its old address, and can’t open 3.0’s files.',
     'One .anabasis file for each project: the whole project, every picture, and a plain Markdown copy of every chapter you can read without Anabasis.',
     'Merge another copy of this project (Export menu): bring in the edits from another device or a co-author. Both sets are kept, down to the word; a sentence you both rewrote is kept twice, outlined, for you to choose.',
@@ -20144,7 +20152,19 @@ COMMANDS.push(['The Oracle: what should I work on next?', () => { openOracle(); 
 function setupInstall() {
   // only the hosted copy built by tools/site/build_site.py carries this marker (and ships sw.js beside it)
   if (!document.querySelector('meta[name=anabasis-installable]') || !('serviceWorker' in navigator) || !window.isSecureContext || location.protocol === 'file:') return;
-  navigator.serviceWorker.register('sw.js').then(() => {
+  // 3.0.1: the app opens from the copy kept in this browser. When the worker serving it has a newer release (it
+  // fetched one in the background), say it's ready, unless you're staying on this version.
+  let told = false;
+  const which = () => { try { navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ anabasis: 'version' }); } catch (e) {} };
+  navigator.serviceWorker.addEventListener('message', e => {
+    const d = e.data; if (!d || d.anabasis !== 'version' || told || d.held || typeof d.version !== 'string' || d.version === APP_VERSION) return;
+    told = true; toast('A new version of Anabasis is ready.', { label: 'Reload', fn: () => location.reload() });
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', which); which();
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    // look for a new release now and every hour, in the background (opening no longer waits on the network)
+    const look = () => { if (navigator.onLine !== false) reg.update().catch(() => {}); };
+    setTimeout(look, 3000); setInterval(look, 36e5);
     if (!$('link[rel=manifest]')) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.append(l); }
     document.documentElement.classList.add('installable');
   }).catch(() => {});
@@ -21339,7 +21359,7 @@ async function loadProjectFile(f, handle = null) {
   const u8 = new Uint8Array(await f.arrayBuffer());
   if (!isZip(u8)) return loadProjectText(new TextDecoder().decode(u8), handle, f.name);
   let pk;
-  try { pk = await packageOpen(u8); } catch (e) { await ask('This project can’t be opened', `“${f.name}”: ${e.message}`, 'OK'); return; }
+  try { pk = await packageOpen(u8); } catch (e) { await tell('This project can’t be opened', `“${f.name}”: ${e.message}`); return; }
   UNSEALED = null; const r = pk.bare ? await loadProjectText(pk.bare, handle, f.name, pk.assets) : await loadProjectText(pk.text, handle, f.name);
   const un = pk.sealed && UNSEALED; UNSEALED = null; if (un) { pk.crdt = un.crdt; pk.o = un.o; }
   if (pk.crdt && pk.o && P.id === pk.o.id) { try { crAdopt(P.id, pk.crdt); } catch (e) { console.warn('merge record not read', e); } }
@@ -21602,7 +21622,7 @@ async function openMergeCopy() {
   if (f) return mergeCopy(f);
 }
 async function mergeCopy(f) {
-  const fail = msg => ask('This copy can’t be merged', msg, 'OK');
+  const fail = msg => tell('This copy can’t be merged', msg);
   const u8 = new Uint8Array(await f.arrayBuffer());
   if (!isZip(u8)) return fail('Only .anabasis files saved by Anabasis 3.0 can be merged this way. For a 2.x copy, use Take changes back.');
   let pk; try { pk = await packageOpen(u8); } catch (e) { return fail(e.message); }
@@ -21610,7 +21630,7 @@ async function mergeCopy(f) {
   const why = mergeRefusal(pk, f.name); if (why) return fail(why);
   const st = mergeFromPackage(pk);
   markDirty(); openDoc(curDocId, true); renderAll(); mergeLock(pk); // the lock after the merged text is on the page, so nothing stale is stored over it
-  await ask('Copies merged', mergeSummary(st).join(' '), 'OK');
+  await tell('Copies merged', mergeSummary(st).join(' '));
   return st;
 }
 let UNSEALED = null; // the merge record from a locked package, as it's opened

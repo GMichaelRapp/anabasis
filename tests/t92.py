@@ -130,6 +130,9 @@ async def main():
         check('…on, Ctrl+K B and K mark a block, Ctrl+K 5 sets a marker, Ctrl+Q 5 goes to it, Ctrl+K / opens the search', blk == 'first' and mk == 20 and pal2, (blk, mk, pal2))
         r = await pg.evaluate("() => settingsExport().areas.writing.wsKeys")
         check('…and the choice travels with your writing settings', r is True, r)
+        # 3.0.1: a chapter's words on the map are counted as the document list counts them
+        r = await pg.evaluate("() => P.docs.map(d => ({ list: docWords(d), map: cmSections(cmBox(d)).reduce((n, x) => n + cmStats(x.nodes).words, 0) }))")
+        check('the map counts a chapter’s words as the document list does', all(x['list'] == x['map'] for x in r), r)
         await b.close()
     check('no page errors', not errs, errs)
     print('ALL PASS' if ok else 'SOME FAILED')

@@ -56,7 +56,10 @@ def main(out=SITE, app=None, version=None, alpha=False):
     print(f'site/ for Anabasis {version}: {", ".join(sorted(p.name for p in out.iterdir()))}')
 
 
-# Network first, so a new release arrives as soon as you're online; the cached copy opens the app when you're not.
+# 3.0.1: the copy kept here first, so the app opens at once even on a weak signal (network first waited on the
+# network, for as long as a poor connection took to fail). A new release still arrives on its own: the browser checks
+# sw.js each time the app opens, and a new worker fetches the new release's files and takes over; the page then
+# offers to reload, and the app opens as the new version from then on.
 # Only this site's own files are cached: citation lookups and GitHub backups go to the network and are never stored.
 #
 # 3.0: updates you control. Caches are named for the folder the app is served from (its scope), so a copy at
@@ -74,6 +77,11 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(held().then(h => caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith(TAG + '-') && k !== CACHE && k !== HOLD && k !== h) || /^anabasis-(alpha-)?\\d/.test(k)).map(k => caches.delete(k))))).then(() => self.clients.claim()));
 });
+// the page asks which version the worker serves (3.0.1), so it can say when a new release is ready to open
+self.addEventListener('message', e => {
+  if (!e.data || e.data.anabasis !== 'version' || !e.source) return;
+  e.waitUntil(held().then(h => e.source.postMessage({ anabasis: 'version', version: '__VERSION__', held: !!h })));
+});
 // after you stop staying on a version, the page asks the worker to clear what it no longer needs
 self.addEventListener('message', e => {
   if (!e.data || e.data.anabasis !== 'tidy') return;
@@ -90,7 +98,8 @@ self.addEventListener('fetch', e => {
       return res;
     });
     if (h) return cached(h).then(hit => hit || net()); // staying on a version: its files first, the network only for anything it lacks
-    return net().catch(() => cached(CACHE).then(hit => hit || caches.match(req, { ignoreSearch: true })).then(hit => hit || Response.error()));
+    // this version's own copy first; the network only for anything it lacks, and any older copy if that fails
+    return cached(CACHE).then(hit => hit || net().catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || Response.error())));
   }));
 });
 """
