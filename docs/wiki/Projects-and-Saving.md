@@ -45,6 +45,10 @@ Choose **Open** in the top bar and pick a `.anabasis` file (or a `.json` from An
 
 A project file is data, but a file someone sends you could be crafted to smuggle in code. Anabasis cleans every document, draft and note when it opens a file: scripts, event handlers, `javascript:` links, frames, forms and remote images are removed before anything reaches the page. A file from a collaborator is safe to open.
 
+### Every project in this browser
+
+**Projects** (on Project home, or in the command search) shows every project you’ve opened in this browser, with its kind and how many documents, notes and sources it has. Type in its search box to search all of them at once, their documents, notes and sources, with the results grouped by project; a result opens that project at the match. Each project’s index is kept in this browser and nowhere else, and a locked project is never indexed or searched.
+
 ## Working on more than one device
 
 ### Sync folders
