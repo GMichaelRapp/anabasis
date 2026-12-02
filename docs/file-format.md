@@ -133,6 +133,21 @@ Package versions: **1** (3.0 test builds alpha.1 and alpha.2) keeps pictures as 
 
 Opening a package treats every part as untrusted: only the names above are read, sizes are capped before anything is unpacked, checksums must match, and the database may hold only the tables Anabasis makes. `tests/projfile.py` reads a package with nothing but Python's `zipfile` and `sqlite3`.
 
+## GitHub backups (3.1)
+
+A GitHub backup is a commit to a repository you choose. Each project has a folder, `<folder>/<Title>-<last six characters of its id>/` (`Locked-project-…` for a project locked before its first backup):
+
+| Path | What it is |
+|---|---|
+| `project.json` | The project as in a `.json` file, except that `assets` name their pictures (`ref`) rather than holding them, and `"assetsIn": "gh"` says so. A locked project's is sealed, as below. |
+| `pictures/<sha256>.<png\|jpg\|gif\|webp>` | Each picture once, as the picture itself, named by the SHA-256 of its bytes, which Anabasis checks when it reads it back. |
+| `pictures/<hmac>.bin` | In a locked project: the picture sealed with the project key (12-byte IV, then AES-256-GCM, with the file name as associated data), named by HMAC-SHA-256 under a key derived from the project key (HKDF, info `Anabasis picture names`), cut to 40 hex characters. |
+| `merge/<document id>.yjs` | The document's merge record (a Yjs update), as in the package's `crdt` table. `.bin` in a locked project, sealed like a picture with `merge/<name>` as associated data. |
+| `chapters/NN Title.md` | A readable Markdown copy of each document, for reading on GitHub. Never read back. None in a locked project. |
+| `README.md` | The title and a linked list of chapters, or, in a locked project, a note that it's locked. |
+
+The repository's `<folder>/README.md` says what the folder holds. Backups made by Anabasis 3.0 are a single `<folder>/<Title>-<id>.json` file holding everything; 3.1 reads them as before.
+
 ## Locked files
 
 A locked project is saved as an envelope around the encrypted JSON (since 3.0):

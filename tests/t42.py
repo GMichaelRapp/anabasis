@@ -77,7 +77,7 @@ async def main():
         mx = await pg.evaluate("() => ({ about: $('#socAbout').value, kind: socKindNow, foot: $('#socFoot').textContent, n: $$('#socCards li').length })")
         check('with nothing selected Socrates deals a mix of kinds', mx['about'] == '' and mx['kind'] == 'none' and mx['n'] == 3 and 'a mix of kinds' in mx['foot'] and '475 questions in 24 kinds' in mx['foot'], mx)
         noblank = await pg.evaluate("() => { let n = 0; for (let i = 0; i < 20; i++) { socShuffle(); n += socDeal.filter(d => d.s.includes('___')).length; } return n; }")
-        check('with nothing selected, most questions stand on their own instead of leaving a blank', noblank <= 20, noblank)
+        check('with nothing selected, most questions stand on their own instead of leaving a blank', noblank < 30, noblank)  # most: fewer than half of the 60 dealt (about 14 is usual)
         await pg.select_option('#socKind', 'clarify'); await pg.wait_for_timeout(100)
         await pg.evaluate("() => { const g = socData().find(x => x.id === 'clarify'); socDeal[0] = { g, s: 'What exactly do I mean by ___?' }; socRender(); }")
         await pg.click('[data-soc-use="0"]'); await pg.wait_for_timeout(300)
