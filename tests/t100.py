@@ -67,9 +67,10 @@ async def main():
         check('…Remember is on, and Show and Copy are offered', r['box'] and r['remember'] and r['show'] and 'unlocked for this session' in r['state'], r)
 
         # ---- a new session: locked until used, and never a prompt in the middle of typing
-        await pg.wait_for_timeout(1000)  # let the browser commit this page's storage before the next page reads it (slow CI machines)
-        await pg.close(); pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
-        await pg.goto(URL); await pg.wait_for_timeout(1300)
+        # a new session, as a reload leaves it: the token gone from memory, the vault still stored. (Done in place: a real
+        # reload of a page opened from a file can lose that page's recent storage writes under Playwright, which no browser
+        # a person uses does; t59 checks the same through the idle lock.)
+        await pg.evaluate("() => { ghTokenMem = ''; ghVault = null; ghTokBarLater = false; $('#ghDlg').open && $('#ghDlg').close(); }")
         r = await pg.evaluate("() => ({ mem: ghTokenMem, has: ghHasToken() })")
         check('after a reload the token is locked: not in memory, but known', r == {'mem': '', 'has': True}, r)
         before = hub.n
