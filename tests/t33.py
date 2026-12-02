@@ -112,8 +112,9 @@ async def main():
         await B.click('#ghBar [data-gb=no]'); await B.wait_for_timeout(100)
         check('“Not now” puts the notice away until there’s another backup', await B.evaluate("async () => { await ghCheckNewer(true); return $('#ghBar').classList.contains('hidden'); }"))
         await B.evaluate("() => openGitHub()"); await B.click('#ghNow'); await B.wait_for_timeout(400); await B.click('#askOk'); await B.wait_for_timeout(700)
-        r = await B.evaluate("() => ghSeen()[P.id]")
-        check('“Back up anyway” puts this copy on top and both stay in the history', len(hub.files[path]) == n0 + 1 and '"Mine"' in hub.files[path][0]['text'] and r == hub.files[path][0]['sha'], r)
+        r = await B.evaluate("() => ghSeen()[P.id]"); ghcfg_path = await B.evaluate("() => ghCfg().paths[P.id]")
+        newp = path[:-5] + '/project.json'  # 3.1: the project moves from its 3.0 file to a folder of its own
+        check('“Back up anyway” puts this copy on top, in the project’s folder (3.1); the 3.0 backups stay in the history', len(hub.files[path]) == n0 and len(hub.files.get(newp, [])) == 1 and '"Mine"' in hub.files[newp][0]['text'] and r == hub.files[newp][0]['sha'] and ghcfg_path == newp, (r, list(hub.files)))
         await B.evaluate("() => $('#ghDlg').open && $('#ghDlg').close()")
 
         # ---- an older browser (no record of what it has seen) goes by the clock
