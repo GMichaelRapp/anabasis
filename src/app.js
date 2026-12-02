@@ -14,7 +14,7 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '3.0.1';
+const APP_VERSION = '3.1.0';
 const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labeled reports, alpha updates
 const TEST_NAME = APP_VERSION.replace(/^(\d+\.\d+)\.\d+-([a-z]+)\.(\d+)$/, '$1 $2 $3'); // 3.1.0-alpha.2 → 3.1 alpha 2
 /* iPhone and iPad Safari grey out files whose extension it doesn't know (.anabasis among them) when a file picker
@@ -12751,6 +12751,10 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
+  '3.1.0': ['GitHub backup is now a way to pass drafts back and forth, between your devices or with a co-author. Get latest merges the newest backup’s changes into yours, word by word, and Back up now does that first when GitHub is ahead.',
+    'Your GitHub token can have its own password: tick Remember and it’s stored encrypted, never as plain text. Anabasis asks once a session, never while you’re writing, and again before showing or copying it.',
+    'Each picture goes to GitHub once, so backups send only what changed; and each chapter gets a readable copy GitHub shows, with its own history. A locked project stays locked, pictures and all.',
+    'The wiki has a new page, GitHub backups and co-writing, with the steps for writing with someone through a free GitHub organization.'],
   '3.0.1': ['The hosted app opens at once, even on a weak signal, from the copy kept in your browser. A new release still arrives by itself: Anabasis says when it’s ready, with Reload.',
     'Projects search shows clean text around a match, the manuscript map counts words as the document list does, and a message that only informs has OK alone.'],
   '3.0.0': ['Anabasis 3.0 lives at anabasis.zerohistory.net. Your 2.12 projects open here: choose Save in 2.12, then Open the file here. 2.12 stays at its old address, and can’t open 3.0’s files.',
