@@ -10,6 +10,7 @@ T0 = datetime(2026, 12, 1, 9, 0, 0, tzinfo=timezone.utc)
 
 class Repo:
     def __init__(self, full='me/backups', private=True):
+        self.before_patch = None  # a test's hook: runs just before a branch update is answered
         self.full, self.private = full, private
         self.blobs, self.trees, self.commits = {}, {}, {}
         self.head = None
@@ -94,6 +95,7 @@ class Repo:
             if b['tree'] not in self.trees: return await j({'message': 'tree not found'}, 422)
             return await j({'sha': self._commit(b['tree'], b['parents'], b['message'])}, 201)
         if path == '/git/refs/heads/main' and m == 'PATCH':
+            if self.before_patch: hook, self.before_patch = self.before_patch, None; hook()
             b = json.loads(body); new = b['sha']
             if new not in self.commits: return await j({'message': 'Object does not exist'}, 422)
             if self.head and not b.get('force') and not self._ancestor(self.head, new): return await j({'message': 'Update is not a fast forward'}, 422)
@@ -103,7 +105,7 @@ class Repo:
             while sha and len(out) < int(q.get('per_page', 30)):
                 c = self.commits[sha]; par = c['parents'][0] if c['parents'] else None
                 now = self.trees[c['tree']].get(p); before = self.trees[self.commits[par]['tree']].get(p) if par else None
-                if now != before and (now or before): out.append({'sha': sha, 'commit': {'message': c['message'], 'author': {'date': c['date']}}})
+                if now != before and (now or before): out.append({'sha': sha, 'commit': {'message': c['message'], 'author': {'date': c['date'], 'name': c.get('who', 'Dana Whitfield')}}})
                 sha = par
             return await j(out)
         if path.startswith('/contents/'):
@@ -120,6 +122,6 @@ class Repo:
             for k, v in f.items():
                 if k.startswith(pre):
                     name = k[len(pre):].split('/')[0]; is_dir = '/' in k[len(pre):]
-                    items[name] = {'type': 'dir' if is_dir else 'file', 'name': name, 'path': pre + name, 'size': 0 if is_dir else len(self.blobs[v])}
+                    items[name] = {'type': 'dir' if is_dir else 'file', 'name': name, 'path': pre + name, 'size': 0 if is_dir else len(self.blobs[v]), 'sha': None if is_dir else v}
             return await (j(list(items.values())) if items else j({'message': 'Not Found'}, 404))
         return await j({'message': 'Not Found'}, 404)
