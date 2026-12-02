@@ -676,7 +676,8 @@ The first public release.
 - Everything in an opened file is sanitized with DOMPurify, and a content security policy limits network access to citation lookups and GitHub.
 - First-run tour and sample project.
 
-[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.1.0
 [3.0.1]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.0.1
 [3.0.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.0.0
 [2.12.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v2.12.0
