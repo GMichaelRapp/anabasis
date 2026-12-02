@@ -11816,7 +11816,9 @@ async function ghBackup(manual = true, again = false) {
     try { ref = await gh(`${R}/git/ref/heads/${encodeURIComponent(branch)}`); } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
     if (ref) { // another device or a co-author backed this project up since this browser last did: bring it in, or don't bury it
       const head = await ghNewest();
-      if (ghIsNewer(head)) {
+      // no record of what this browser last saw (settings cleared, or a new browser): merging is safe, and costs nothing if it's ours
+      const unsure = manual && head && !ghSeen()[P.id] && !ghIsLegacy(head.path);
+      if (ghIsNewer(head) || unsure) {
         if (!manual) { ghBarShow(head); ghStatus(`Not backed up: GitHub has a newer backup from ${ghWhen(head.at)}.`, true); return; }
         let st = null;
         if (!ghIsLegacy(head.path)) { ghStatus('A newer backup is on GitHub: bringing its changes in first…'); st = await ghPull(ref.object.sha, head.sha); if (!st) { ghStatus('Not backed up: the newer backup wasn’t merged.', true); return; } }
@@ -11877,8 +11879,8 @@ async function ghBackup(manual = true, again = false) {
     sha = commit.sha; sent.forEach(([at, h]) => ghCrSent.set(at, h));
     c.paths[P.id] = path; c.last = { at: nowISO(), pid: P.id }; if (sha) { ghSeen()[P.id] = sha; qmAnchor(sha); } savePrefs(); ghBarHide();
     ghStatus(`Backed up ${relTime(nowISO())} to ${c.repo} → ${path}`);
-    if (merged) await tell('Merged, then backed up', 'GitHub had a newer backup, made on another device or by a co-author. Its changes are in your copy now, and the two are backed up together. ' + mergeSummary(merged).join(' '));
-    else if (manual) toast('Backed up to GitHub.'); else $('#saveState') && ($('#saveState').title = 'Last GitHub backup: ' + new Date().toLocaleTimeString());
+    if (merged && (merged.docs || merged.newDocs || merged.notes || merged.sources || merged.review || merged.rescued)) await tell('Merged, then backed up', 'GitHub had a newer backup, made on another device or by a co-author. Its changes are in your copy now, and the two are backed up together. ' + mergeSummary(merged).join(' '));
+    else if (manual) toast(merged ? 'Backed up to GitHub, with the newer backup’s changes.' : 'Backed up to GitHub.'); else $('#saveState') && ($('#saveState').title = 'Last GitHub backup: ' + new Date().toLocaleTimeString());
   } catch (e) { ghStatus(e.message, true); if (manual) toast(e.message); else toast('GitHub backup failed: ' + e.message); throw e; }
   finally { ghBusy = false; }
 }

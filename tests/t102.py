@@ -95,15 +95,25 @@ async def main():
         check('…and a safety copy of the document is in its drafts', r['drafts'] >= 1, r)
 
         # ---- a new session: the record is picked up from GitHub, so merging still works
-        await A.close(); A = (await device(actx))[1]
+        # a new session, as a reload leaves it: no merge record in memory. (Done in place: a real reload of a page opened from
+        # a file can lose that page's recent storage writes under Playwright, which no browser a person uses does.)
+        await A.evaluate("() => { CRD = new Map(); CRD_PID = null; ghCrPid = null; ghCrSent.clear(); window.__told = []; }")
         await A.wait_for_timeout(300)
-        check('a reloaded browser has no merge record of its own', await A.evaluate("() => CRD_PID !== P.id || CRD.size === 0"))
+        check('a reloaded browser has no merge record of its own', await A.evaluate("() => P.id === 'p_letters0001' && (CRD_PID !== P.id || CRD.size === 0)"))
         await para(B, 'd_two', 0, 'Second chapter, revised again by B.')
         await backup(B)
         await para(A, 'd_one', 0, 'Alpha paragraph, last word from A.')
         await backup(A)
         r = await A.evaluate("() => ({ two: P.docs.find(d => d.id === 'd_two').html, told: window.__told.map(t => t[1]).join(' ') })")
         check('after a reload, A’s next backup still merges B’s work word by word (the record came from GitHub)', 'revised again by B' in r['two'] and 'couldn’t merge' not in r['told'], r)
+
+        # ---- a browser with no record of what it last saw (settings cleared) still merges rather than burying a newer backup
+        await para(B, 'd_two', 0, 'Second chapter, B before the record went.')
+        await backup(B)
+        await A.evaluate("() => { delete ghSeen()[P.id]; ghCfg().last = null; savePrefs(); }")
+        await para(A, 'd_one', 1, 'Bravo, A without a record.')
+        await backup(A)
+        check('with no record of the last backup seen, Back up now merges first anyway', 'before the record went' in (await text(A, 'd_two'))[0] and 'before the record went' in repo.read(PJ).decode())
 
         # ---- the notice, for automatic backups: Merge it in
         await para(B, 'd_two', 0, 'Second chapter, B once more.')
