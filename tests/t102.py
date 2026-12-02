@@ -59,7 +59,7 @@ async def main():
         n = repo.count('POST', r'/git/blobs$')
         await para(A, 'd_two', 0, 'Second chapter, revised.')
         await backup(A)
-        check('…and only the records that changed are sent again', repo.count('POST', r'/git/blobs$') - n == 2, repo.count('POST', r'/git/blobs$') - n)
+        check('…and only the records that changed are sent again', [p for p in repo.changed[-1] if '/merge/' in p] == [f'{DIR}/merge/d_two.yjs'], repo.changed[-1])
 
         # ---- B, a co-author's browser, opens it from GitHub and works on a paragraph
         bctx, B = await device()

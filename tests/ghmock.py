@@ -16,6 +16,8 @@ class Repo:
         self.head = None
         self.log = []
         self.n = 0
+        self.posted = []      # every blob sent, as bytes
+        self.changed = []     # the paths each new tree added or changed, one list per tree
 
     # ---- helpers a test can use directly
     def _blob(self, data):
@@ -81,9 +83,9 @@ class Repo:
         if path == '/git/blobs' and m == 'POST':
             if not self.head: return await j({'message': 'Git Repository is empty.'}, 409)
             b = json.loads(body); data = base64.b64decode(b['content']) if b.get('encoding') == 'base64' else b['content'].encode()
-            return await j({'sha': self._blob(data)}, 201)
+            self.posted.append(data); return await j({'sha': self._blob(data)}, 201)
         if path == '/git/trees' and m == 'POST':
-            b = json.loads(body); f = dict(self.trees.get(b.get('base_tree'), {}))
+            b = json.loads(body); f = dict(self.trees.get(b.get('base_tree'), {})); self.changed.append(sorted(e['path'] for e in b['tree'] if e.get('sha')))
             for e in b['tree']:
                 if e.get('sha') is None: f.pop(e['path'], None)
                 else:

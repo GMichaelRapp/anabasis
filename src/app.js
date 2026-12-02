@@ -11631,7 +11631,7 @@ function ghPath() { // where this project's project.json goes
   const c = ghCfg(), had = c.paths[P.id];
   if (had && !ghIsLegacy(had)) return had;
   if (had) return had.replace(/\.json$/i, '') + '/project.json'; // a 3.0 backup's name, as a folder
-  return `${ghFolder()}/${fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}/project.json`;
+  return `${ghFolder()}/${LOCK ? 'Locked-project' : fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}/project.json`; // a locked project's title stays out of the name
 }
 const ghLegacyPath = () => { const had = ghCfg().paths[P.id]; return had && ghIsLegacy(had) ? had : ghPath().replace(/\/project\.json$/i, '.json'); };
 const ghDirOf = p => p.replace(/\/project\.json$/i, '');
@@ -11838,7 +11838,7 @@ async function ghBackup(manual = true, again = false) {
     let states = new Map(); try { states = crSyncAll(JSON.parse(projectBareJSON())); } catch (e) { console.warn('merge record not backed up', e); }
     const text = await ghProjectText(refs), b64 = bytesToB64(new TextEncoder().encode(text));
     const words = P.docs.reduce((n, d) => n + docWords(d), 0);
-    const list = async sub => { try { const l = await gh(`${R}/contents/${ghEnc(dir + '/' + sub)}?ref=${encodeURIComponent(branch)}`); return new Map((Array.isArray(l) ? l : []).map(f => [f.name, f.sha])); } catch (e) { if (e.status === 404) return new Map(); throw e; } };
+    const list = async sub => { try { const l = await gh(`${R}/contents/${ghEnc(sub ? dir + '/' + sub : dir)}?ref=${encodeURIComponent(branch)}`); return new Map((Array.isArray(l) ? l : []).map(f => [f.name, f.sha])); } catch (e) { if (e.status === 404) return new Map(); throw e; } };
     // the pictures GitHub doesn't have yet (listed once a backup; a folder of more than 1,000 sends some again, which costs time, not space)
     const have = await list('pictures');
     const todo = [...pics.values()].filter(n => !have.has(n.name)), tree = []; let done = 0;
@@ -11865,7 +11865,23 @@ async function ghBackup(manual = true, again = false) {
       }
     });
     for (const name of recs.keys()) if (!keep.has(name) && /^[\w-]{1,64}\.(yjs|bin)$/.test(name)) tree.push({ path: `${dir}/merge/${name}`, mode: '100644', type: 'blob', sha: null });
-    const qmNote = qmBackupNote(), message = `Back up “${LOCK ? 'locked project' : P.title}”: ${words.toLocaleString()} words, ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}, ${P.notes.length} notes` + (todo.length ? `, ${todo.length} new picture${todo.length === 1 ? '' : 's'}` : '') + (merged ? ', merged with the newer backup' : '') + (qmNote ? '\n\n' + qmNote : '');
+    // a readable copy of each chapter, as Markdown, so GitHub shows the book and each backup's changes chapter by chapter (3.1);
+    // a locked project has none, and any left from before it was locked leave the folder
+    const enc = new TextEncoder(), chapters = new Map(), chHave = await list('chapters'), wordsWas = (c.words = c.words && typeof c.words === 'object' ? c.words : {})[P.id] || {}, wordsNow = {}, notes = [];
+    const putText = async (at, text, had) => { const u8 = enc.encode(text); if (had === await gitSha(u8)) return false; const bl = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: bytesToB64(u8), encoding: 'base64' } }); tree.push({ path: at, mode: '100644', type: 'blob', sha: bl.sha }); return true; };
+    if (!lock) { const proj = readableSig(); P.docs.forEach((d, i) => { try { chapters.set(`${String(i + 1).padStart(2, '0')} ${fileSafe(d.title || 'Untitled').slice(0, 60)}.md`, { md: readableMd(d, proj), d }); } catch (e) {} }); }
+    await ghPool([...chapters], 3, async ([name, ch]) => {
+      const w = docWords(ch.d); wordsNow[ch.d.id] = w;
+      if (!(await putText(`${dir}/chapters/${name}`, ch.md, chHave.get(name)))) return;
+      const was = wordsWas[ch.d.id], dw = w - (was || 0);
+      notes.push([name, `${ch.d.title || 'Untitled'}: ${was == null ? `new, ${w.toLocaleString()} words` : dw > 0 ? `+${dw.toLocaleString()} words` : dw < 0 ? `−${(-dw).toLocaleString()} words` : 'edited'}`]);
+    });
+    for (const name of chHave.keys()) if (!chapters.has(name) && /\.md$/i.test(name)) { tree.push({ path: `${dir}/chapters/${name}`, mode: '100644', type: 'blob', sha: null }); if (!lock) notes.push([name, `Removed or renamed: ${name.replace(/^\d+ |\.md$/g, '')}`]); }
+    const root = await list('');
+    await putText(`${dir}/README.md`, lock ? 'This project is locked. Its text, pictures and merge record are encrypted; open it in Anabasis (Back up to GitHub → Open a project) with its password.\n'
+      : `# ${P.title || 'Untitled'}\n\nBacked up by [Anabasis](https://anabasis.zerohistory.net): ${words.toLocaleString()} words in ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}. Each chapter below is a readable copy; the project itself is \`project.json\`. A chapter’s History on GitHub shows what changed in it at each backup.\n\n` +
+        [...chapters].map(([name, ch]) => `- [${(ch.d.title || 'Untitled').replace(/[[\]]/g, '')}](chapters/${encodeURIComponent(name)}) (${docWords(ch.d).toLocaleString()} words)`).join('\n') + '\n', root.get('README.md'));
+    const qmNote = qmBackupNote(), message = `Back up “${LOCK ? 'locked project' : P.title}”: ${words.toLocaleString()} words, ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}, ${P.notes.length} notes` + (todo.length ? `, ${todo.length} new picture${todo.length === 1 ? '' : 's'}` : '') + (merged ? ', merged with the newer backup' : '') + (notes.length ? '\n\n' + notes.sort((a, b) => a[0].localeCompare(b[0])).slice(0, 30).map(n => n[1]).join('\n') + (notes.length > 30 ? `\n…and ${notes.length - 30} more` : '') : '') + (qmNote ? '\n\n' + qmNote : '');
     const head = await gh(`${R}/git/commits/${ref.object.sha}`);
     const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } });
     tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
@@ -11876,7 +11892,7 @@ async function ghBackup(manual = true, again = false) {
       if (e.status === 422 && !again) { ghBusy = false; return await ghBackup(manual, true); }
       throw e.status === 422 ? new Error('Someone else backed up at the same moment. Try again in a minute.') : e;
     }
-    sha = commit.sha; sent.forEach(([at, h]) => ghCrSent.set(at, h));
+    sha = commit.sha; sent.forEach(([at, h]) => ghCrSent.set(at, h)); if (!lock) c.words[P.id] = wordsNow; else delete c.words[P.id];
     c.paths[P.id] = path; c.last = { at: nowISO(), pid: P.id }; if (sha) { ghSeen()[P.id] = sha; qmAnchor(sha); } savePrefs(); ghBarHide();
     ghStatus(`Backed up ${relTime(nowISO())} to ${c.repo} → ${path}`);
     if (merged && (merged.docs || merged.newDocs || merged.notes || merged.sources || merged.review || merged.rescued)) await tell('Merged, then backed up', 'GitHub had a newer backup, made on another device or by a co-author. Its changes are in your copy now, and the two are backed up together. ' + mergeSummary(merged).join(' '));
