@@ -35,7 +35,7 @@ async def main():
                    label: d(K(-1))?.getAttribute('aria-label'), wd: c.querySelectorAll('.cal-wd').length, detail: c.querySelector('.cal-day')?.innerText || '' }; }""")
         check('Project home has a calendar of this month, a cell per day under seven weekday heads', r and r['wd'] == 7 and 'today' in r['today'], r)
         if r and r['y']:
-            check('…each day shaded by the words written: the darkest when the daily goal is met', 'lv4' in r['y'] and re.search(r'lv[12]', r['y2'] or ''), [r['y'], r['y2']])
+            check('…each day shaded by the words written: the darkest when the daily goal is met', 'lv4' in r['y'] and (r['y2'] is None or re.search(r'lv[12]', r['y2'])), [r['y'], r['y2']])  # the day before yesterday is last month on the 1st and 2nd
             check('…and the day says so to a screen reader', '600 words' in (r['label'] or ''), r['label'])
         check('…with a mark for what’s due and for journal entries', r['jr'] and r['due'] in (True, 'other month'), r)
         check('…and today’s details open beneath it: words, journal entries, notes made', 'journal' in r['detail'].lower() or 'Journal' in r['detail'], r['detail'][:200])

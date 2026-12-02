@@ -10160,14 +10160,14 @@ function pwWeak(p) {
   if (/^(.)\1+$/.test(t) || '0123456789012345678901234567890abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz'.includes(t.toLowerCase())) return 'A run of repeated or sequential characters is easy to guess. Try a phrase of unrelated words.';
   return '';
 }
-function askPassword(title, msg, { confirm = false, allowFresh = false, stay = false, wraps = [] } = {}) {
+function askPassword(title, msg, { confirm = false, allowFresh = false, stay = false, wraps = [], ok = '', warn = '', err = '', forgot = '' } = {}) {
   return new Promise(res => {
     const d = $('#pwDlg');
-    $('#pwTitle').textContent = title; $('#pwMsg').textContent = msg; $('#pwErr').textContent = '';
+    $('#pwTitle').textContent = title; $('#pwMsg').textContent = msg; $('#pwErr').textContent = err;
     $('#pw1').value = ''; $('#pw2').value = ''; $('#pw2Row').classList.toggle('hidden', !confirm);
-    $('#pwFresh').classList.toggle('hidden', !allowFresh);
-    $('#pwWarn').classList.toggle('hidden', !confirm);
-    $('#pwOk').textContent = confirm ? 'Lock project' : 'Unlock';
+    $('#pwFresh').classList.toggle('hidden', !(allowFresh || forgot)); $('#pwFresh').textContent = forgot || 'Forgot it? Start without this copy';
+    $('#pwWarn').classList.toggle('hidden', !confirm || !!warn); $('#pwWarnAlt').textContent = warn; $('#pwWarnAlt').classList.toggle('hidden', !confirm || !warn);
+    $('#pwOk').textContent = ok || (confirm ? 'Lock project' : 'Unlock');
     $('#pwCancel').classList.toggle('hidden', allowFresh || stay);
     $('#pwRec').classList.toggle('hidden', confirm || !wraps.some(w => w.type === 'recovery'));
     $('#pwPk').classList.toggle('hidden', confirm || !passkeyHere() || !passkeysFor(wraps).length);
@@ -10293,6 +10293,7 @@ async function lockMatches(how, pass) { // the same project key? (compared here;
 async function idleLockNow(why) {
   LOCK_OUT_OK = false; // hidden and shown again: ask again before anything leaves unsealed
   if (!LOCK || idleLocked) return; idleLocked = true;
+  if (ghVaultRec()) { ghTokenMem = ''; ghVault = null; } // a protected GitHub token is locked again too (a session-only one would be lost)
   try { if (curDocId) syncEditor(); await persistLocal(); } catch (e) {}
   $$('dialog[open]').forEach(d => { if (d.id !== 'pwDlg') d.close(); });
   document.body.classList.add('idle-locked'); const title = document.title; document.title = 'Anabasis (locked)';
@@ -11480,26 +11481,139 @@ document.addEventListener('keydown', e => {
 /* ================================================================
    GitHub backup (Git Data API, so large projects work)
    ================================================================ */
-let ghTokenMem = '';
-const GH_TOKEN_KEY = 'anabasis.ghToken';
+/* The token (3.1): kept in memory for the session. "Remember" stores it in this browser encrypted with a password of
+   its own (Argon2id, as for a locked project, then AES-GCM), so a copied browser profile or a lost laptop gives
+   away nothing. Anabasis asks for the password once a session, before the first backup or look at GitHub, and
+   again before showing or copying the token. Forgetting the password loses nothing: forget the token, paste a
+   new one and choose a new password. 3.0 and earlier stored a remembered token as plain text, or sealed with a
+   locked project's key: those are read once, kept in memory and offered the password, then removed. */
+let ghTokenMem = '', ghVault = null; // ghVault: the AES-GCM key that seals the remembered token, in memory once unlocked
+const GH_TOKEN_KEY = 'anabasis.ghToken'; // 3.0 and earlier (plain text, or '.sealed.<project>'): read, never written
+const GH_VAULT_KEY = 'anabasis.ghToken.v2';
+const GH_AAD = new TextEncoder().encode('Anabasis GitHub token v2');
 function ghCfg() { PREFS.gh = PREFS.gh || { repo: '', branch: 'main', folder: 'anabasis', auto: false, paths: {}, remember: false }; PREFS.gh.paths = PREFS.gh.paths || {}; return PREFS.gh; }
-function ghToken() { return ghTokenMem || (ghCfg().remember ? (localStorage.getItem(GH_TOKEN_KEY) || '') : ''); }
-/* A token remembered while a locked project is open is kept encrypted with that project's key (the same AES-GCM
-   key as the project, so it opens only once the project is unlocked); otherwise it is kept as plain text. */
-const ghSealKey = () => GH_TOKEN_KEY + '.sealed.' + (P && P.id);
-async function ghStoreToken(tok = ghToken()) {
-  const c = ghCfg();
-  try {
-    if (!c.remember || !tok) { localStorage.removeItem(GH_TOKEN_KEY); if (P) localStorage.removeItem(ghSealKey()); return; }
-    if (LOCK && P) {
-      const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, LOCK.key, new TextEncoder().encode(tok)));
-      localStorage.setItem(ghSealKey(), JSON.stringify({ iv: bytesToB64(iv), data: bytesToB64(ct) })); localStorage.removeItem(GH_TOKEN_KEY);
-    } else { localStorage.setItem(GH_TOKEN_KEY, tok); if (P) localStorage.removeItem(ghSealKey()); }
-  } catch (e) { console.warn('GitHub token', e); }
+function ghToken() { return ghTokenMem; }
+function ghVaultRec() {
+  try { const x = JSON.parse(lsGet(GH_VAULT_KEY) || 'null'); return x && x.v === 2 && x.kdf === 'argon2id' && typeof x.salt === 'string' && typeof x.iv === 'string' && typeof x.data === 'string' && a2Of(x) ? x : null; } catch (e) { return null; }
 }
+const ghHasToken = () => !!(ghTokenMem || ghVaultRec());
+const ghHint = t => { const m = /^(github_pat_|gh[pousr]_)/.exec(t || ''); return (m ? m[1] : '') + '…' + String(t || '').slice(-4); };
+async function ghSeal(tok, key) {
+  const iv = rnd(12), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: GH_AAD }, key, new TextEncoder().encode(tok));
+  return { iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(ct)), hint: ghHint(tok) };
+}
+function ghDropLegacy() {
+  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k === GH_TOKEN_KEY || (k && k.startsWith(GH_TOKEN_KEY + '.sealed.'))) localStorage.removeItem(k); } } catch (e) {}
+}
+async function ghVaultCreate(tok, pass) {
+  const salt = rnd(16), key = await aesKey(await argon2(pass, salt));
+  const rec = Object.assign({ v: 2, kdf: 'argon2id', m: A2.m, t: A2.t, p: A2.p, salt: bytesToB64(salt), at: nowISO() }, await ghSeal(tok, key));
+  if (!lsSet(GH_VAULT_KEY, JSON.stringify(rec))) throw new Error('This browser wouldn’t store the token. It’s kept for this session only.');
+  ghVault = key; ghDropLegacy();
+}
+async function ghVaultOpen(pass, rec = ghVaultRec()) { // throws when the password is wrong
+  if (!rec) throw new Error('No remembered token.');
+  const key = await aesKey(await argon2(pass, b64ToBytes(rec.salt), a2Of(rec)));
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(rec.iv), additionalData: GH_AAD }, key, b64ToBytes(rec.data));
+  return { key, tok: new TextDecoder().decode(pt) };
+}
+async function ghVaultReseal(tok) { const rec = ghVaultRec(); if (!rec || !ghVault) return false; lsSet(GH_VAULT_KEY, JSON.stringify(Object.assign(rec, await ghSeal(tok, ghVault), { at: nowISO() }))); return true; }
+function ghVaultDrop() { try { localStorage.removeItem(GH_VAULT_KEY); } catch (e) {} ghVault = null; ghDropLegacy(); }
+function ghForget() { ghTokenMem = ''; ghVaultDrop(); ghTokBarHide(); ghTokUI(); }
+// choose the password that protects the token; false when they'd rather not
+async function ghProtect(tok = ghTokenMem) {
+  const pass = await askPassword('Protect your GitHub token', 'Choose a password for the token. Anabasis asks for it once each session before it backs up, and again before it shows or copies the token.', { confirm: true, ok: 'Protect token',
+    warn: 'If you forget this password, nothing is lost: your work is on GitHub. Forget the token, make a new one on GitHub and choose a new password.' });
+  if (!pass) return false;
+  try { await ghVaultCreate(tok, pass); ghTokBarHide(); return true; } catch (e) { toast(e.message); return false; }
+}
+// unlock the remembered token for this session; asks for its password (true when the token is ready)
+async function ghUnlock(why) {
+  if (ghTokenMem) return true; const rec = ghVaultRec(); if (!rec) return false;
+  let err = '';
+  for (;;) {
+    const pass = await askPassword('Unlock your GitHub token', why || 'Enter the password that protects your GitHub token. Anabasis asks once each session.', { ok: 'Unlock', err, forgot: 'Forgot it? Forget the token' });
+    if (!pass) return false;
+    if (pass === '__fresh') { if (await ask('Forget the token?', 'Anabasis removes the token from this browser. Your backups stay on GitHub. Make a new token on GitHub, paste it in and choose a new password.', 'Forget the token')) { ghForget(); toast('Token forgotten. Paste a new one to back up again.'); } return false; }
+    try { const o = await ghVaultOpen(pass, rec); ghVault = o.key; ghTokenMem = o.tok; ghTokBarHide(); ghTokUI(); return true; }
+    catch (e) { err = 'That password didn’t unlock the token. Try again.'; }
+  }
+}
+// the token for Show and Copy: the password is asked every time, even when the token is unlocked
+async function ghRevealToken() {
+  const rec = ghVaultRec(); if (!rec) return '';
+  let err = '';
+  for (;;) {
+    const pass = await askPassword('Enter the token’s password', 'Anabasis asks before it shows or copies the token, so someone at an unlocked computer can’t take it.', { ok: 'Continue', err });
+    if (!pass) return '';
+    try { const o = await ghVaultOpen(pass, rec); return o.tok; } catch (e) { err = 'That password didn’t match. Try again.'; }
+  }
+}
+// called by the locking code: the token no longer depends on a project's lock, so this only keeps the vault current
+async function ghStoreToken(tok = ghTokenMem) { if (tok && ghCfg().remember && ghVault) await ghVaultReseal(tok).catch(() => {}); }
+// 3.0 and earlier: a remembered token sealed with a locked project's key, read when that project is unlocked
+const ghSealKey = () => GH_TOKEN_KEY + '.sealed.' + (P && P.id);
 async function ghUnsealToken(older) {
-  if (!LOCK || !P) return; let raw = null; try { raw = localStorage.getItem(ghSealKey()); } catch (e) {} if (!raw) return;
-  for (const k of [LOCK.key, older].filter(Boolean)) { try { const x = JSON.parse(raw); ghTokenMem = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(x.iv) }, k, b64ToBytes(x.data))); return; } catch (e) {} }
+  if (ghTokenMem || !LOCK || !P) return; const raw = lsGet(ghSealKey()); if (!raw) return;
+  for (const k of [LOCK.key, older].filter(Boolean)) { try { const x = JSON.parse(raw); ghTokenMem = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(x.iv) }, k, b64ToBytes(x.data))); break; } catch (e) {} }
+  if (ghTokenMem && !ghVaultRec() && ghCfg().remember) ghTokBarShow('protect');
+}
+// the notice for a locked or unprotected token
+let ghTokBarMode = '', ghTokBarLater = false;
+function ghTokBarHide() { const b = $('#ghTokBar'); if (b) b.classList.add('hidden'); ghTokBarMode = ''; }
+function ghTokBarShow(mode) {
+  const b = $('#ghTokBar'); if (!b || (mode === 'locked' && ghTokBarLater)) return; ghTokBarMode = mode;
+  $('#ghTokMsg').textContent = mode === 'locked' ? 'GitHub backups are paused until you unlock your token.' : 'Your GitHub token is stored without a password. Choose one to keep it safe.';
+  $('#ghTokGo').textContent = mode === 'locked' ? 'Unlock' : 'Choose a password';
+  $('#ghTokNo').textContent = mode === 'locked' ? 'Not now' : 'Forget the token';
+  b.classList.remove('hidden');
+}
+$('#ghTokBar').addEventListener('click', async e => {
+  const a = e.target.closest('button'); if (!a) return; const mode = ghTokBarMode;
+  if (a.id === 'ghTokGo') { if (mode === 'locked') { if (await ghUnlock()) { toast('Token unlocked. Backing up…'); ghBackup(false).catch(() => {}); } } else if (await ghProtect()) { ghCfg().remember = true; savePrefs(); toast('The token is protected by its password.'); } }
+  else if (a.id === 'ghTokNo') { if (mode === 'locked') { ghTokBarLater = true; ghTokBarHide(); } else { ghForget(); toast('Token forgotten. It’s still in use until this tab closes.'); } }
+});
+// on start: a 3.0 plain-text token is used for this session and offered a password; it stays on disk until then
+(function ghTokenStart() {
+  const plain = lsGet(GH_TOKEN_KEY);
+  if (!plain) return;
+  if (ghVaultRec() || !ghCfg().remember) { ghDropLegacy(); return; }
+  ghTokenMem = plain; setTimeout(() => ghTokBarShow('protect'), 1500);
+})();
+// the token's row in the GitHub dialog: a field to paste one in, or its last four characters and what can be done
+function ghTokUI() {
+  if (!$('#ghTokHave')) return; const rec = ghVaultRec(), have = !!(ghTokenMem || rec);
+  $('#ghTokNew').classList.toggle('hidden', have); $('#ghTokHave').classList.toggle('hidden', !have);
+  $('#ghRemember').checked = !!(rec || (ghCfg().remember && !have));
+  if (!have) return;
+  $('#ghTokMask').textContent = rec ? rec.hint : ghHint(ghTokenMem);
+  $('#ghTokState').textContent = rec ? (ghTokenMem ? 'Remembered, protected by its password, unlocked for this session.' : 'Remembered, protected by its password. Locked until you use it.') : 'Kept for this session only.';
+  $('#ghTokShow').classList.toggle('hidden', !rec); $('#ghTokCopy').classList.toggle('hidden', !rec);
+}
+let ghShowTimer = 0;
+$('#ghTokShow').addEventListener('click', async () => {
+  const tok = await ghRevealToken(); if (!tok) return; $('#ghDlg').open || $('#ghDlg').showModal();
+  $('#ghTokMask').textContent = tok; clearTimeout(ghShowTimer); ghShowTimer = setTimeout(ghTokUI, 30e3);
+});
+$('#ghTokCopy').addEventListener('click', async () => {
+  const tok = await ghRevealToken(); if (!tok) return; $('#ghDlg').open || $('#ghDlg').showModal();
+  try { await navigator.clipboard.writeText(tok); toast('Token copied. Paste it where it’s needed, then copy something else over it.'); } catch (e) { toast('The browser blocked copying. Use Show instead.'); }
+});
+$('#ghTokReplace').addEventListener('click', () => { $('#ghTokNew').classList.remove('hidden'); $('#ghTokHave').classList.add('hidden'); $('#ghToken').value = ''; $('#ghToken').focus(); });
+$('#ghTokForget').addEventListener('click', async () => {
+  if (!(await ask('Forget the token?', 'Anabasis removes the token from this browser. Your backups stay on GitHub. To stop the token working everywhere, delete it on GitHub too.', 'Forget the token'))) { $('#ghDlg').open || $('#ghDlg').showModal(); return; }
+  ghForget(); $('#ghDlg').open || $('#ghDlg').showModal(); ghStatus('Token forgotten.');
+});
+// a token pasted in: used at once, and sealed when it's to be remembered (a new password if the old one isn't unlocked)
+async function ghSetToken(tok) {
+  ghTokenMem = tok; const c = ghCfg();
+  if (c.remember) {
+    if (!(ghVault && (await ghVaultReseal(tok)))) {
+      const ok = await ghProtect(tok); $('#ghDlg').open || $('#ghDlg').showModal();
+      if (!ok) { ghVaultDrop(); c.remember = false; savePrefs(); }
+    }
+  }
+  ghTokUI();
 }
 function ghPath() { const c = ghCfg(); return c.paths[P.id] || `${(c.folder || 'anabasis').replace(/^\/+|\/+$/g, '')}/${fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}.json`; }
 function ghErr(status, body) {
@@ -11528,7 +11642,12 @@ async function ghTest() {
 let ghBusy = false;
 const ghCleared = new Set(); // repositories cleared for backups this session: private, or public and confirmed
 async function ghBackup(manual = true) {
-  if (ghBusy) return; ghBusy = true; const c = ghCfg(), R = ghRepo(), path = ghPath(), branch = (c.branch || 'main').trim();
+  if (ghBusy) return;
+  if (!ghTokenMem && ghVaultRec()) { // the remembered token is locked: ask when asked to back up, otherwise wait quietly
+    if (!manual) { ghTokBarShow('locked'); return; }
+    if (!(await ghUnlock())) { ghStatus('Not backed up: the token is still locked.', true); return; }
+  }
+  ghBusy = true; const c = ghCfg(), R = ghRepo(), path = ghPath(), branch = (c.branch || 'main').trim();
   try {
     if (manual) ghStatus('Backing up…');
     const full = R.replace(/^\/repos\//, '').toLowerCase();
@@ -11570,7 +11689,7 @@ async function ghBackup(manual = true) {
 }
 let ghLastAuto = 0;
 function ghAfterSave(fromAutosave) {
-  const c = ghCfg(); if (!c.auto || !c.repo || !ghToken() || PREFS.offline) return;
+  const c = ghCfg(); if (!c.auto || !c.repo || !ghHasToken() || PREFS.offline) return;
   const gap = fromAutosave ? 10 * 60e3 : 30e3; if (Date.now() - ghLastAuto < gap) return;
   ghLastAuto = Date.now(); ghBackup(false).catch(() => {});
 }
@@ -11578,22 +11697,40 @@ function ghStatus(msg, bad) { const s = $('#ghStatus'); if (s) { s.textContent =
 function openGitHub() {
   const c = ghCfg();
   $('#ghRepo').value = c.repo || ''; $('#ghBranch').value = c.branch || 'main'; $('#ghFolder').value = c.folder || 'anabasis';
-  $('#ghToken').value = ghToken(); $('#ghRemember').checked = !!c.remember; $('#ghAuto').checked = !!c.auto;
+  $('#ghToken').value = ''; ghTokUI(); $('#ghAuto').checked = !!c.auto;
   $('#ghPath').textContent = ghPath(); ghStatus(c.last && c.last.pid === P.id ? `Last backup of this project: ${relTime(c.last.at)}` : 'Not backed up from this browser yet.');
   $('#ghHist').innerHTML = ''; $('#ghDlg').showModal();
 }
-function ghSaveForm() {
-  const c = ghCfg(); c.repo = $('#ghRepo').value.trim(); c.branch = $('#ghBranch').value.trim() || 'main'; c.folder = $('#ghFolder').value.trim() || 'anabasis'; c.auto = $('#ghAuto').checked; c.remember = $('#ghRemember').checked;
-  ghTokenMem = $('#ghToken').value.trim(); ghStoreToken(ghTokenMem);
+async function ghSaveForm() {
+  const c = ghCfg(); c.repo = $('#ghRepo').value.trim(); c.branch = $('#ghBranch').value.trim() || 'main'; c.folder = $('#ghFolder').value.trim() || 'anabasis'; c.auto = $('#ghAuto').checked;
   savePrefs(); $('#ghPath').textContent = ghPath();
+  const typed = $('#ghToken').value.trim();
+  if (typed && !$('#ghTokNew').classList.contains('hidden')) { $('#ghToken').value = ''; await ghSetToken(typed); }
 }
-['#ghRepo', '#ghBranch', '#ghFolder', '#ghToken'].forEach(s => $(s).addEventListener('change', ghSaveForm));
-['#ghRemember', '#ghAuto'].forEach(s => $(s).addEventListener('change', ghSaveForm));
-$('#ghTest').addEventListener('click', async () => { ghSaveForm(); ghStatus('Checking…'); try { ghStatus(await ghTest()); } catch (e) { ghStatus(e.message, true); } });
-$('#ghNow').addEventListener('click', async () => { ghSaveForm(); try { await ghBackup(true); } catch (e) {} });
+// ready to talk to GitHub from the dialog: the form saved and the token unlocked (false, with a status, when it isn't)
+async function ghReady() {
+  await ghSaveForm();
+  if (ghTokenMem) return true;
+  if (ghVaultRec()) { const ok = await ghUnlock(); $('#ghDlg').open || $('#ghDlg').showModal(); if (!ok) ghStatus('The token is still locked.', true); return ok; }
+  ghStatus('Add a GitHub token first.', true); return false;
+}
+['#ghRepo', '#ghBranch', '#ghFolder', '#ghToken', '#ghAuto'].forEach(s => $(s).addEventListener('change', () => ghSaveForm()));
+$('#ghRemember').addEventListener('change', async e => {
+  const c = ghCfg();
+  if (e.target.checked) {
+    if (ghTokenMem && !ghVaultRec()) { const ok = await ghProtect(); $('#ghDlg').open || $('#ghDlg').showModal(); if (!ok) { e.target.checked = false; return; } }
+    c.remember = true; // with no token yet, the next one pasted in is protected as it's added
+  } else {
+    if (ghVaultRec() && !(await ask('Stop remembering the token?', 'Anabasis removes the protected token from this browser. It’s still used until this tab closes.', 'Stop remembering'))) { e.target.checked = true; $('#ghDlg').open || $('#ghDlg').showModal(); return; }
+    c.remember = false; ghVaultDrop(); $('#ghDlg').open || $('#ghDlg').showModal();
+  }
+  savePrefs(); ghTokUI();
+});
+$('#ghTest').addEventListener('click', async () => { if (!(await ghReady())) return; ghStatus('Checking…'); try { ghStatus(await ghTest()); } catch (e) { ghStatus(e.message, true); } });
+$('#ghNow').addEventListener('click', async () => { await ghSaveForm(); try { await ghBackup(true); } catch (e) {} });
 let ghHistLatest = '';
 $('#ghHistory').addEventListener('click', async () => {
-  ghSaveForm(); ghStatus('Loading history…');
+  if (!(await ghReady())) return; ghStatus('Loading history…');
   try {
     const list = await gh(`${ghRepo()}/commits?path=${encodeURIComponent(ghPath())}&sha=${encodeURIComponent(ghCfg().branch || 'main')}&per_page=30`);
     ghHistLatest = list[0] ? list[0].sha : '';
@@ -11607,7 +11744,7 @@ $('#ghHist').addEventListener('click', async e => {
   try { const path = ghPath(), text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${b.dataset.sha}`, { raw: true }); $('#ghDlg').open && $('#ghDlg').close(); dirtyFile = false; const before = P; await loadProjectText(text, null, path.split('/').pop()); if (P !== before) { ghCfg().paths[P.id] = path; if (ghHistLatest) ghSeen()[P.id] = ghHistLatest; savePrefs(); ghBarHide(); } toast('Opened the backup. Save it to a file to keep it.'); }
   catch (err) { ghStatus(err.message, true); }
 });
-$('#ghClose').addEventListener('click', () => { ghSaveForm(); $('#ghDlg').close(); });
+$('#ghClose').addEventListener('click', async () => { await ghSaveForm(); $('#ghDlg').close(); });
 
 /* ---------- pick up on another device: open any backed-up project, and notice newer backups ---------- */
 function ghSeen() { const c = ghCfg(); c.seen = c.seen && typeof c.seen === 'object' ? c.seen : {}; return c.seen; }
@@ -11638,7 +11775,7 @@ async function ghOpenPath(path, sha, latest) {
   return true;
 }
 async function ghListProjects() {
-  ghSaveForm(); const c = ghCfg(), folder = (c.folder || 'anabasis').replace(/^\/+|\/+$/g, '');
+  if (!(await ghReady())) return; const c = ghCfg(), folder = (c.folder || 'anabasis').replace(/^\/+|\/+$/g, '');
   ghStatus('Looking for backed-up projects…'); $('#ghHist').innerHTML = '';
   try {
     let items = [];
@@ -11661,7 +11798,7 @@ $('#ghHist').addEventListener('click', async e => {
   try { if (await ghOpenPath(b.dataset.ghopen, null, b.dataset.latest)) $('#ghDlg').open && $('#ghDlg').close(); }
   catch (err) { ghStatus(err.message, true); }
 });
-function openFromGitHub() { openGitHub(); if (ghCfg().repo && ghToken()) ghListProjects(); else ghStatus('Enter the repository and token you back up with, then choose Open a project.'); }
+function openFromGitHub() { openGitHub(); if (ghCfg().repo && ghHasToken()) ghListProjects(); else ghStatus('Enter the repository and token you back up with, then choose Open a project.'); }
 
 // the notice that a newer backup exists
 let ghBarHead = null, ghCheckAt = 0;

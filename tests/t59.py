@@ -82,10 +82,10 @@ async def main():
         check('…opens while the project is unlocked', r['back'], r)
         check('…and not without its key', r['without'] is None, r)
         check('taking the lock off decrypts it; locking again encrypts it', r['plain'] and r['again'], r)
-        r = await pg.evaluate("""async () => { ghCfg().remember = true; ghTokenMem = 'github_pat_TESTTOKEN'; await ghStoreToken('github_pat_TESTTOKEN');
-          const plain = localStorage.getItem(GH_TOKEN_KEY), sealed = localStorage.getItem(ghSealKey());
-          ghTokenMem = ''; await ghUnsealToken(); return { plain, sealed: !!sealed && !sealed.includes('TESTTOKEN'), back: ghTokenMem }; }""")
-        check('a remembered token is encrypted with the locked project, and comes back on unlock', r['plain'] is None and r['sealed'] and r['back'] == 'github_pat_TESTTOKEN', r)
+        r = await pg.evaluate("""async () => { ghCfg().remember = true; ghTokenMem = 'github_pat_TESTTOKEN'; await ghVaultCreate('github_pat_TESTTOKEN', 'correct horse battery');
+          const plain = localStorage.getItem(GH_TOKEN_KEY), sealed = localStorage.getItem(ghSealKey()), vault = localStorage.getItem(GH_VAULT_KEY);
+          ghTokenMem = ''; ghVault = null; const back = (await ghVaultOpen('correct horse battery')).tok; ghTokenMem = back; return { plain, sealed, vault: !!vault && !vault.includes('TESTTOKEN'), back }; }""")
+        check('a remembered token is encrypted with its own password (3.1), not with the project, and opens with it', r['plain'] is None and r['sealed'] is None and r['vault'] and r['back'] == 'github_pat_TESTTOKEN', r)
 
         await pg.evaluate("() => { idleLockNow('Locked for the test.'); }"); await pg.wait_for_timeout(300)
         r = await pg.evaluate("({ hid: document.body.classList.contains('idle-locked'), dlg: $('#pwDlg').open, cancel: !$('#pwCancel').classList.contains('hidden'), vis: getComputedStyle($('#editor')).visibility, title: document.title })")
@@ -96,6 +96,7 @@ async def main():
         check('…nor a wrong password', await pg.evaluate("$('#pwDlg').open && document.body.classList.contains('idle-locked')"), await pg.inner_text('#pwMsg'))
         await pg.fill('#pw1', 'correct horse battery'); await pg.click('#pwOk'); await pg.wait_for_timeout(1500)
         check('…the right one brings it back', await pg.evaluate("!$('#pwDlg').open && !document.body.classList.contains('idle-locked') && getComputedStyle($('#editor')).visibility === 'visible'"))
+        check('…and the protected GitHub token was locked again with it, to be asked for when next used (3.1)', await pg.evaluate("ghTokenMem === '' && ghVault === null && ghHasToken()"))
         check('the lock settings offer the time and Lock now', await pg.evaluate("(() => { openLockSettings(); const v = $('#lockIdle').value; $('#lockDlg').close(); return v === '15' && !!$('#lockNow'); })()"))
 
         # ---- Work offline
