@@ -4,6 +4,7 @@
 - [Getting started](Getting-Started)
 - [Projects, saving and privacy](Projects-and-Saving)
   - [More than one device](Projects-and-Saving#working-on-more-than-one-device)
+- [GitHub backups and co-writing](GitHub-Backups-and-Co-Writing)
 - [Your desk: themes, workspaces, tasks and sketches](Your-Desk)
 
 **Writing with sources**
