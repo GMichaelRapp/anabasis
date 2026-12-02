@@ -34,8 +34,11 @@ class Hub:
         if '/git/ref/heads/' in u:
             h = self.head_all(); return await (j({'object': {'sha': h['sha']}}) if h else j({'message': 'Git Repository is empty.'}, 409))
         if '/git/commits/' in u and m == 'GET': return await j({'tree': {'sha': 't'}})
-        if u.endswith('/git/blobs'): self.pending['text'] = base64.b64decode(json.loads(body)['content']).decode(); return await j({'sha': 'b'}, 201)
-        if u.endswith('/git/trees'): self.pending['path'] = json.loads(body)['tree'][0]['path']; return await j({'sha': 't2'}, 201)
+        if u.endswith('/git/blobs'):  # 3.1: several blobs a backup, some binary (merge records); the project's text is the .json one
+            k = 'b%d' % len(self.pending.setdefault('blobs', {})); self.pending['blobs'][k] = base64.b64decode(json.loads(body)['content']); return await j({'sha': k}, 201)
+        if u.endswith('/git/trees'):
+            e = next(e for e in json.loads(body)['tree'] if e['path'].endswith('.json') and e.get('sha'))
+            self.pending['path'] = e['path']; self.pending['text'] = self.pending['blobs'][e['sha']].decode(); self.pending['blobs'] = {}; return await j({'sha': 't2'}, 201)
         if u.endswith('/git/commits') and m == 'POST':
             from datetime import datetime, timezone
             sha = self.add(self.pending['path'], self.pending['text'], datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), json.loads(body)['message']); return await j({'sha': sha}, 201)

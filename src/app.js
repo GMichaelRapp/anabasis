@@ -11687,6 +11687,82 @@ async function ghFillPics(o, dir, ref, lock) {
   await Promise.all([one(), one(), one(), one()]);
   delete o.assetsIn;
 }
+/* 3.1: merging through GitHub. Each backup carries the merge record too (merge/<document>.yjs, sealed in a locked project),
+   so a copy saved on another device, or by a co-author, comes into this one the way Merge another copy does: words merge
+   by themselves, paragraphs both changed are outlined to read over, nothing either wrote is lost. The browser doesn't keep
+   the record between sessions, so the first time a session works with GitHub it takes up the record of the backup it last
+   saw, and its own edits since are recorded on top. */
+let ghCrPid = null; const ghCrSent = new Map(); // a sealed record's path → what was sent this session (its git sha differs every time)
+const ghTip = async () => { try { return (await gh(`${ghRepo()}/git/ref/heads/${encodeURIComponent(ghCfg().branch || 'main')}`)).object.sha; } catch (e) { return ''; } };
+const ghCrName = id => String(id).replace(/[^\w-]/g, '_').slice(0, 64);
+async function gitSha(bytes) { const h = new TextEncoder().encode(`blob ${bytes.length}\0`), b = new Uint8Array(h.length + bytes.length); b.set(h); b.set(bytes, h.length); return hexOf(await crypto.subtle.digest('SHA-1', b)); }
+async function ghPool(items, n, fn) { let i = 0; const go = async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }; await Promise.all(Array.from({ length: Math.min(n, items.length) }, go)); }
+async function ghReadRecords(dir, ref, lock, ids) { // document id → its merge record, from a backup; null when it has none
+  let l; try { l = await gh(`${ghRepo()}/contents/${ghEnc(dir + '/merge')}?ref=${encodeURIComponent(ref)}`); } catch (e) { if (e.status === 404) return null; throw e; }
+  const byName = new Map([...ids].map(id => [ghCrName(id), id])), out = new Map(), want = lock ? 'bin' : 'yjs';
+  const files = (Array.isArray(l) ? l : []).map(f => [f, /^([\w-]{1,64})\.(yjs|bin)$/.exec(String(f.name || ''))]).filter(([f, m]) => m && m[2] === want && byName.has(m[1]));
+  await ghPool(files, 4, async ([f, m]) => {
+    const buf = await gh(`${ghRepo()}/contents/${ghEnc(dir + '/merge/' + f.name)}?ref=${encodeURIComponent(ref)}`, { bin: true });
+    if (buf.byteLength > 200e6) throw new Error('A merge record in this backup is far larger than Anabasis makes them.');
+    let bytes = new Uint8Array(buf);
+    if (lock) bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: new TextEncoder().encode('merge/' + f.name) }, lock.key, bytes.slice(12)));
+    let fine = false; try { const Y = yReady(), y = new Y.Doc(); Y.applyUpdate(y, bytes); fine = typeof y.getMap('meta').get('origin') === 'string'; y.destroy(); } catch (e) {}
+    if (!fine) throw new Error('A merge record in this backup is damaged, so nothing was merged. Open the backup instead (History).');
+    out.set(byName.get(m[1]), bytes);
+  });
+  return out.size ? out : null;
+}
+async function ghCrEnsure() { // this session's merge record follows on from GitHub's
+  if (ghCrPid === P.id) return;
+  const seen = ghSeen()[P.id], path = ghCfg().paths[P.id];
+  if (seen && path && !ghIsLegacy(path)) {
+    try { const recs = await ghReadRecords(ghDirOf(path), seen, LOCK, P.docs.map(d => d.id)); if (recs) { crAdopt(P.id, recs); ghCrSent.clear(); } }
+    catch (e) { console.warn('merge record from GitHub', e); }
+  }
+  ghCrPid = P.id;
+}
+/* bring the backup at commit `at` into the open project. Returns the merge's summary; { none: true } when that backup can't
+   be merged (made before 3.1, so it has no merge record); null when a locked backup's password was not given. */
+async function ghPull(at, seen = at) { // at: the branch's newest commit (later fixes included); seen: the backup's own commit
+  at = at || seen;
+  const path = ghPath(), dir = ghDirOf(path);
+  await ghCrEnsure();
+  const text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${encodeURIComponent(at)}`, { raw: true });
+  let o = null, lock = LOCK, theirLock = null; try { o = JSON.parse(text); } catch (e) {}
+  if (!o) throw new Error('The newest backup can’t be read, so nothing was merged.');
+  if (isLocked(o)) {
+    let r = null;
+    if (LOCK) { try { r = await openWithRaw(o, LOCK.raw); } catch (e) {} }
+    if (!r) r = await unlockLoop(o, 'Unlock the backup to merge', 'The newest backup is locked. Enter its password, recovery key or passkey to bring its changes in.', false);
+    if (!r || !r.text) return null;
+    try { o = JSON.parse(r.text); } catch (e) { throw new Error('The newest backup can’t be read, so nothing was merged.'); }
+    lock = theirLock = r.lock;
+  }
+  if (!o || o.id !== P.id || !Array.isArray(o.docs)) throw new Error(`The backup in this project’s folder isn’t a copy of “${P.title}”, so nothing was merged.`);
+  if (o.assetsIn === 'gh') await ghFillPics(o, dir, at, lock);
+  const crdt = await ghReadRecords(dir, at, lock, o.docs.map(d => d.id));
+  if (!crdt) return { none: true };
+  const st = mergeFromPackage({ o, text: JSON.stringify(o), crdt, lock: theirLock });
+  markDirty(); openDoc(curDocId, true); renderAll(); mergeLock({ lock: theirLock });
+  ghSeen()[P.id] = seen; savePrefs(); ghBarHide(); persistLocal();
+  return st;
+}
+// Get latest: the newest backup's changes, merged into this copy
+async function ghGetLatest() {
+  const path = ghPath(), legacy = ghIsLegacy(ghCfg().paths[P.id]);
+  ghStatus('Looking for a newer backup…');
+  const head = await ghHead(legacy ? ghCfg().paths[P.id] : path);
+  if (!head) { ghStatus('There’s no backup of this project on GitHub yet.'); return null; }
+  if (!ghIsNewer(head)) { ghStatus('This copy already has the newest backup’s changes.'); return null; }
+  if (legacy) { await tell('This backup can’t be merged', 'The newest backup was made by Anabasis 3.0, which didn’t keep a merge record on GitHub. Open it instead (History), or back up from here to start merging from now on.'); return null; }
+  ghStatus('Bringing in the newest backup…');
+  const st = await ghPull(await ghTip(), head.sha);
+  if (!st) { ghStatus('Nothing was merged.'); return null; }
+  if (st.none) { await tell('This backup can’t be merged', 'The newest backup has no merge record, so its changes can’t be brought in word by word. Open it instead (History), or back up from here to start merging from now on.'); return null; }
+  ghStatus(`Brought in the backup from ${ghWhen(head.at)}${head.who ? ` (${head.who})` : ''}. Back up to share the merged copy.`);
+  await tell('Brought in the newest backup', mergeSummary(st).join(' ') + ' Back up to share the merged copy.');
+  return st;
+}
 function ghErr(status, body) {
   let m = ''; try { m = JSON.parse(body).message || ''; } catch (e) {}
   if (status === 401) return 'GitHub didn’t accept the token. Check it, or make a new one.';
@@ -11713,13 +11789,19 @@ async function ghTest() {
 const GH_README = '# Anabasis backups\n\nMade by Anabasis (https://anabasis.zerohistory.net). Each folder is one project: `project.json` and its `pictures/`. Every backup is a commit, so the history is the list of backups.\n\nTo open one, in Anabasis choose **Back up to GitHub**, then **Open a project**. A locked project stays locked here: its text and pictures are encrypted.\n';
 let ghBusy = false;
 const ghCleared = new Set(); // repositories cleared for backups this session: private, or public and confirmed
-async function ghBackup(manual = true) {
+// the newest backup of this project: in its folder, or still in its 3.0 file if it hasn't moved yet (a 3.0 device may back up there)
+async function ghNewest() {
+  const had = ghCfg().paths[P.id], where = ghIsLegacy(had) ? [ghPath(), had] : [ghPath()];
+  return (await Promise.all(where.map(p => ghHead(p).catch(() => null)))).filter(Boolean).sort((x, y) => y.at.localeCompare(x.at))[0] || null;
+}
+async function ghBackup(manual = true, again = false) {
   if (ghBusy) return;
   if (!ghTokenMem && ghVaultRec()) { // the remembered token is locked: ask when asked to back up, otherwise wait quietly
     if (!manual) { ghTokBarShow('locked'); return; }
     if (!(await ghUnlock())) { ghStatus('Not backed up: the token is still locked.', true); return; }
   }
   ghBusy = true; const c = ghCfg(), R = ghRepo(), path = ghPath(), branch = (c.branch || 'main').trim();
+  let merged = null;
   try {
     if (manual) ghStatus('Backing up…');
     const full = R.replace(/^\/repos\//, '').toLowerCase();
@@ -11730,52 +11812,73 @@ async function ghBackup(manual = true) {
       else if (!(await ask('This repository is public', `Anyone on the internet can read what’s in ${repo.full_name}, including this project${LOCK ? ' (still locked with its password)' : ''}. Use a private repository unless you mean to publish it.`, 'Back up anyway'))) { ghStatus('Not backed up.'); return; }
       ghCleared.add(full);
     }
-    const lock = LOCK, refs = {}, pics = new Map();
-    for (const [id, a] of Object.entries(P.assets || {})) {
-      const n = await ghPicName(a, lock); if (!n) continue;
-      refs[id] = Object.assign({}, a, { data: undefined, ref: n.name }); pics.set(n.name, n);
-    }
-    const text = await ghProjectText(refs), b64 = bytesToB64(new TextEncoder().encode(text)), dir = ghDirOf(path);
-    const words = P.docs.reduce((n, d) => n + docWords(d), 0);
     let ref = null, sha = '';
     try { ref = await gh(`${R}/git/ref/heads/${encodeURIComponent(branch)}`); } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
-    if (ref) { // another device backed this project up since this browser last did: don't quietly bury its work
-      const where = ghIsLegacy(c.paths[P.id]) ? [path, c.paths[P.id]] : [path]; // still on its 3.0 file: a 3.0 device may have backed up there
-      const head = (await Promise.all(where.map(p => ghHead(p).catch(() => null)))).filter(Boolean).sort((x, y) => y.at.localeCompare(x.at))[0] || null;
+    if (ref) { // another device or a co-author backed this project up since this browser last did: bring it in, or don't bury it
+      const head = await ghNewest();
       if (ghIsNewer(head)) {
         if (!manual) { ghBarShow(head); ghStatus(`Not backed up: GitHub has a newer backup from ${ghWhen(head.at)}.`, true); return; }
-        if (!(await ask('GitHub has a newer backup', `The newest backup of this project is from ${ghWhen(head.at)}, made on another device or browser. Backing up now puts this copy on top. Nothing is lost: the other backup stays in the history.`, 'Back up anyway'))) { ghStatus('Not backed up. Use Open a project to get the newer backup.'); return; }
+        let st = null;
+        if (!ghIsLegacy(head.path)) { ghStatus('A newer backup is on GitHub: bringing its changes in first…'); st = await ghPull(ref.object.sha, head.sha); if (!st) { ghStatus('Not backed up: the newer backup wasn’t merged.', true); return; } }
+        if (st && !st.none) { merged = st; ref = await gh(`${R}/git/ref/heads/${encodeURIComponent(branch)}`); }
+        else if (!(await ask('GitHub has a newer backup', `The newest backup of this project is from ${ghWhen(head.at)}, made on another device or by a co-author, before Anabasis kept merge records on GitHub, so it can’t be merged. Backing up now puts this copy on top. Nothing is lost: the other backup stays in the history.`, 'Back up anyway'))) { ghStatus('Not backed up. Use Open a project to get the newer backup.'); return; }
       }
     } else { // an empty repository or a new branch: the first commit, a note on what's here, so there's a tree to build on
       await gh(`${R}/contents/${ghEnc(ghFolder() + '/README.md')}`, { method: 'PUT', body: { message: 'Start Anabasis backups', content: bytesToB64(new TextEncoder().encode(GH_README)), branch } });
       ref = await gh(`${R}/git/ref/heads/${encodeURIComponent(branch)}`);
     }
+    const lock = LOCK, refs = {}, pics = new Map(), dir = ghDirOf(path);
+    for (const [id, a] of Object.entries(P.assets || {})) {
+      const n = await ghPicName(a, lock); if (!n) continue;
+      refs[id] = Object.assign({}, a, { data: undefined, ref: n.name }); pics.set(n.name, n);
+    }
+    await ghCrEnsure();
+    let states = new Map(); try { states = crSyncAll(JSON.parse(projectBareJSON())); } catch (e) { console.warn('merge record not backed up', e); }
+    const text = await ghProjectText(refs), b64 = bytesToB64(new TextEncoder().encode(text));
+    const words = P.docs.reduce((n, d) => n + docWords(d), 0);
+    const list = async sub => { try { const l = await gh(`${R}/contents/${ghEnc(dir + '/' + sub)}?ref=${encodeURIComponent(branch)}`); return new Map((Array.isArray(l) ? l : []).map(f => [f.name, f.sha])); } catch (e) { if (e.status === 404) return new Map(); throw e; } };
     // the pictures GitHub doesn't have yet (listed once a backup; a folder of more than 1,000 sends some again, which costs time, not space)
-    let have = new Set();
-    try { const l = await gh(`${R}/contents/${ghEnc(dir + '/pictures')}?ref=${encodeURIComponent(branch)}`); if (Array.isArray(l)) have = new Set(l.map(f => f.name)); } catch (e) { if (e.status !== 404) throw e; }
-    const todo = [...pics.values()].filter(n => !have.has(n.name)), tree = []; let done = 0, i = 0;
-    const send = async () => {
-      for (;;) {
-        const n = todo[i++]; if (!n) return;
-        const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: n.sealed ? bytesToB64(await ghSealPic(n.bytes, n.name, lock)) : n.b64, encoding: 'base64' } });
-        tree.push({ path: `${dir}/pictures/${n.name}`, mode: '100644', type: 'blob', sha: blob.sha });
-        if (manual) ghStatus(`Backing up… ${++done} of ${todo.length} new picture${todo.length === 1 ? '' : 's'}`);
-      }
-    };
-    await Promise.all([send(), send(), send()]);
+    const have = await list('pictures');
+    const todo = [...pics.values()].filter(n => !have.has(n.name)), tree = []; let done = 0;
+    await ghPool(todo, 3, async n => {
+      const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: n.sealed ? bytesToB64(await ghSealPic(n.bytes, n.name, lock)) : n.b64, encoding: 'base64' } });
+      tree.push({ path: `${dir}/pictures/${n.name}`, mode: '100644', type: 'blob', sha: blob.sha });
+      if (manual) ghStatus(`Backing up… ${++done} of ${todo.length} new picture${todo.length === 1 ? '' : 's'}`);
+    });
     // pictures the project no longer uses leave the folder (each backup's own commit keeps the ones it named, so History still opens whole)
-    for (const name of have) if (!pics.has(name) && /^[0-9a-f]{40,64}\.(png|jpg|gif|webp|bin)$/.test(name)) tree.push({ path: `${dir}/pictures/${name}`, mode: '100644', type: 'blob', sha: null });
-    const qmNote = qmBackupNote(), message = `Back up “${LOCK ? 'locked project' : P.title}”: ${words.toLocaleString()} words, ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}, ${P.notes.length} notes` + (todo.length ? `, ${todo.length} new picture${todo.length === 1 ? '' : 's'}` : '') + (qmNote ? '\n\n' + qmNote : '');
+    for (const name of have.keys()) if (!pics.has(name) && /^[0-9a-f]{40,64}\.(png|jpg|gif|webp|bin)$/.test(name)) tree.push({ path: `${dir}/pictures/${name}`, mode: '100644', type: 'blob', sha: null });
+    // the merge record: only the documents whose record changed
+    const recs = await list('merge'), keep = new Set(), sent = [];
+    await ghPool([...states], 3, async ([id, st]) => {
+      const name = ghCrName(id) + (lock ? '.bin' : '.yjs'), at = `${dir}/merge/${name}`; keep.add(name);
+      if (lock) {
+        const h = await sha256Hex(st); if (recs.has(name) && ghCrSent.get(at) === h) return;
+        const iv = rnd(12), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('merge/' + name) }, lock.key, st)), out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+        const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: bytesToB64(out), encoding: 'base64' } });
+        tree.push({ path: at, mode: '100644', type: 'blob', sha: blob.sha }); sent.push([at, h]);
+      } else {
+        if (recs.get(name) === await gitSha(st)) return;
+        const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: bytesToB64(st), encoding: 'base64' } });
+        tree.push({ path: at, mode: '100644', type: 'blob', sha: blob.sha });
+      }
+    });
+    for (const name of recs.keys()) if (!keep.has(name) && /^[\w-]{1,64}\.(yjs|bin)$/.test(name)) tree.push({ path: `${dir}/merge/${name}`, mode: '100644', type: 'blob', sha: null });
+    const qmNote = qmBackupNote(), message = `Back up “${LOCK ? 'locked project' : P.title}”: ${words.toLocaleString()} words, ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}, ${P.notes.length} notes` + (todo.length ? `, ${todo.length} new picture${todo.length === 1 ? '' : 's'}` : '') + (merged ? ', merged with the newer backup' : '') + (qmNote ? '\n\n' + qmNote : '');
     const head = await gh(`${R}/git/commits/${ref.object.sha}`);
     const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } });
     tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
     const t = await gh(`${R}/git/trees`, { method: 'POST', body: { base_tree: head.tree.sha, tree } });
     const commit = await gh(`${R}/git/commits`, { method: 'POST', body: { message, tree: t.sha, parents: [ref.object.sha] } });
-    await gh(`${R}/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: { sha: commit.sha } });
-    sha = commit.sha;
+    try { await gh(`${R}/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: { sha: commit.sha } }); }
+    catch (e) { // someone backed up in the moments since: once more, from the top, which brings theirs in first
+      if (e.status === 422 && !again) { ghBusy = false; return await ghBackup(manual, true); }
+      throw e.status === 422 ? new Error('Someone else backed up at the same moment. Try again in a minute.') : e;
+    }
+    sha = commit.sha; sent.forEach(([at, h]) => ghCrSent.set(at, h));
     c.paths[P.id] = path; c.last = { at: nowISO(), pid: P.id }; if (sha) { ghSeen()[P.id] = sha; qmAnchor(sha); } savePrefs(); ghBarHide();
     ghStatus(`Backed up ${relTime(nowISO())} to ${c.repo} → ${path}`);
-    if (manual) toast('Backed up to GitHub.'); else $('#saveState') && ($('#saveState').title = 'Last GitHub backup: ' + new Date().toLocaleTimeString());
+    if (merged) await tell('Merged, then backed up', 'GitHub had a newer backup, made on another device or by a co-author. Its changes are in your copy now, and the two are backed up together. ' + mergeSummary(merged).join(' '));
+    else if (manual) toast('Backed up to GitHub.'); else $('#saveState') && ($('#saveState').title = 'Last GitHub backup: ' + new Date().toLocaleTimeString());
   } catch (e) { ghStatus(e.message, true); if (manual) toast(e.message); else toast('GitHub backup failed: ' + e.message); throw e; }
   finally { ghBusy = false; }
 }
@@ -11820,6 +11923,7 @@ $('#ghRemember').addEventListener('change', async e => {
 });
 $('#ghTest').addEventListener('click', async () => { if (!(await ghReady())) return; ghStatus('Checking…'); try { ghStatus(await ghTest()); } catch (e) { ghStatus(e.message, true); } });
 $('#ghNow').addEventListener('click', async () => { await ghSaveForm(); try { await ghBackup(true); } catch (e) {} });
+$('#ghPull').addEventListener('click', async () => { if (!(await ghReady())) return; try { await ghGetLatest(); } catch (e) { ghStatus(e.message, true); } $('#ghDlg').open || $('#ghDlg').showModal(); });
 let ghHistLatest = '';
 $('#ghHistory').addEventListener('click', async () => {
   if (!(await ghReady())) return; ghStatus('Loading history…');
@@ -11829,13 +11933,13 @@ $('#ghHistory').addEventListener('click', async () => {
     const list = lists.flatMap((l, k) => (Array.isArray(l) ? l : []).map(c => Object.assign({}, c, { path: paths[k] }))).sort((a, b) => b.commit.author.date.localeCompare(a.commit.author.date)).slice(0, 30);
     ghHistLatest = list[0] ? list[0].sha : '';
     ghStatus(list.length ? `${list.length} backup${list.length === 1 ? '' : 's'} of this project:` : 'No backups of this project yet.');
-    $('#ghHist').innerHTML = list.map(c => `<li><span><b>${new Date(c.commit.author.date).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</b> <span class="muted small">${esc(c.commit.message.replace(/^Back up /, ''))}</span></span><button class="small" data-sha="${esc(c.sha)}" data-path="${esc(c.path)}">Open</button></li>`).join('');
+    $('#ghHist').innerHTML = list.map(c => `<li><span><b>${new Date(c.commit.author.date).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</b> <span class="muted small">${esc(c.commit.message.replace(/^Back up /, '').split('\n')[0])}${c.commit.author && c.commit.author.name ? ' · ' + esc(String(c.commit.author.name).slice(0, 60)) : ''}</span></span><button class="small" data-sha="${esc(c.sha)}" data-path="${esc(c.path)}">Open</button></li>`).join('');
   } catch (e) { ghStatus(e.message, true); }
 });
 $('#ghHist').addEventListener('click', async e => {
   const b = e.target.closest('[data-sha]'); if (!b) return;
   if (!(await ask('Open this backup?', 'It replaces the project open in this browser. Save first if you want to keep the current one.', 'Open backup'))) { $('#ghDlg').open || $('#ghDlg').showModal(); return; }
-  try { const path = b.dataset.path || ghPath(), text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${encodeURIComponent(b.dataset.sha)}`, { raw: true }); $('#ghDlg').open && $('#ghDlg').close(); dirtyFile = false; const before = P; await loadProjectText(text, null, ghName(path), null, ghFillOpts(path, b.dataset.sha)); if (P !== before) { ghCfg().paths[P.id] = path; if (ghHistLatest) ghSeen()[P.id] = ghHistLatest; savePrefs(); ghBarHide(); toast('Opened the backup. Save it to a file to keep it.'); } }
+  try { const path = b.dataset.path || ghPath(), text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${encodeURIComponent(b.dataset.sha)}`, { raw: true }); $('#ghDlg').open && $('#ghDlg').close(); dirtyFile = false; const before = P; await loadProjectText(text, null, ghName(path), null, ghFillOpts(path, b.dataset.sha)); if (P !== before) { await ghAdoptRecords(path, b.dataset.sha); ghCfg().paths[P.id] = path; if (ghHistLatest) ghSeen()[P.id] = ghHistLatest; savePrefs(); ghBarHide(); toast('Opened the backup. Save it to a file to keep it.'); } }
   catch (err) { ghStatus(err.message, true); }
 });
 $('#ghClose').addEventListener('click', async () => { await ghSaveForm(); $('#ghDlg').close(); });
@@ -11844,11 +11948,16 @@ $('#ghClose').addEventListener('click', async () => { await ghSaveForm(); $('#gh
 function ghSeen() { const c = ghCfg(); c.seen = c.seen && typeof c.seen === 'object' ? c.seen : {}; return c.seen; }
 const ghEnc = p => p.split('/').map(encodeURIComponent).join('/');
 const ghName = p => (ghIsLegacy(p) ? p.split('/').pop() : ghDirOf(p).split('/').pop()).replace(/\.json$/i, '');
+async function ghAdoptRecords(path, at) { // a backup opened: its merge record becomes this session's
+  ghCrSent.clear(); ghCrPid = P.id;
+  if (ghIsLegacy(path)) return;
+  try { const recs = await ghReadRecords(ghDirOf(path), at, LOCK, P.docs.map(d => d.id)); if (recs) crAdopt(P.id, recs); } catch (e) { console.warn('merge record from GitHub', e); }
+}
 const ghFillOpts = (path, at) => ghIsLegacy(path) ? {} : { fillAssets: (o, lock) => ghFillPics(o, ghDirOf(path), at, lock) };
 const ghWhen = iso => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 async function ghHead(path) {
   const l = await gh(`${ghRepo()}/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(ghCfg().branch || 'main')}&per_page=1`);
-  return Array.isArray(l) && l[0] ? { sha: l[0].sha, at: l[0].commit.author.date, msg: l[0].commit.message || '' } : null;
+  return Array.isArray(l) && l[0] ? { sha: l[0].sha, at: l[0].commit.author.date, msg: l[0].commit.message || '', who: String((l[0].commit.author && l[0].commit.author.name) || '').slice(0, 60), path } : null;
 }
 // is the newest backup of this project something this browser hasn't seen (made on another device)?
 function ghIsNewer(head) {
@@ -11867,6 +11976,7 @@ async function ghOpenPath(path, sha, latest) {
   const before = P; dirtyFile = false;
   await loadProjectText(text, null, ghName(path), null, ghFillOpts(path, at));
   if (P === before) return false;
+  await ghAdoptRecords(path, at);
   const c = ghCfg(); c.paths[P.id] = path; if (latest) ghSeen()[P.id] = latest; savePrefs(); ghBarHide();
   toast('Opened the backup from GitHub. Save it to a file on this device to keep a copy here.');
   return true;
@@ -11906,20 +12016,27 @@ let ghBarHead = null, ghCheckAt = 0;
 function ghBarHide() { const b = $('#ghBar'); if (b) b.classList.add('hidden'); ghBarHead = null; }
 function ghBarShow(head) {
   ghBarHead = head;
-  $('#ghBarMsg').textContent = `A newer backup of “${P.title}” is on GitHub, from ${ghWhen(head.at)}, probably made on another device.`;
+  const can = !ghIsLegacy(head.path);
+  $('#ghBarMsg').textContent = `A newer backup of “${P.title}” is on GitHub, from ${ghWhen(head.at)}${head.who ? `, by ${head.who}` : ''}, made on another device or by a co-author.` + (can ? ' Merge it in to bring its changes into yours.' : '');
+  $('#ghBar [data-gb=merge]').classList.toggle('hidden', !can); $('#ghBar [data-gb=open]').classList.toggle('primary', !can);
+  $('#ghBar [data-gb=open]').textContent = can ? 'Open it instead' : 'Open the newer backup';
   $('#ghBar').classList.remove('hidden');
 }
 async function ghCheckNewer(force) {
   const c = ghCfg(); if (!P || !c.repo || !ghToken()) return null;
   if (!force && Date.now() - ghCheckAt < 120e3) return null; ghCheckAt = Date.now();
-  let head; try { head = await ghHead(c.paths[P.id] || ghPath()); } catch (e) { return null; }
+  let head; try { head = await ghNewest(); } catch (e) { return null; }
   if (!head || !ghIsNewer(head) || (c.dismissed || {})[P.id] === head.sha) return head;
   ghBarShow(head); return head;
 }
 $('#ghBar').addEventListener('click', async e => {
   const a = e.target.closest('[data-gb]'); if (!a || !ghBarHead) return;
   const head = ghBarHead, c = ghCfg();
-  if (a.dataset.gb === 'open') { try { await ghOpenPath(c.paths[P.id] || ghPath(), head.sha, head.sha); } catch (err) { toast(err.message); } }
+  if (a.dataset.gb === 'merge') {
+    try { const st = await ghPull(await ghTip(), head.sha); if (st && st.none) toast('That backup has no merge record. Open it instead, or back up from here.'); else if (st) { await tell('Brought in the newer backup', mergeSummary(st).join(' ') + ' Back up to share the merged copy.'); if (ghCfg().auto) ghBackup(false).catch(() => {}); } }
+    catch (err) { toast(err.message); }
+  }
+  else if (a.dataset.gb === 'open') { try { await ghOpenPath(head.path || c.paths[P.id] || ghPath(), head.sha, head.sha); } catch (err) { toast(err.message); } }
   else if (a.dataset.gb === 'copy') { await saveProject(true); }
   else { c.dismissed = Object.assign({}, c.dismissed, { [P.id]: head.sha }); savePrefs(); ghBarHide(); }
 });
@@ -21938,6 +22055,8 @@ function mergeFromPackage(pk) { // the merge itself, with no questions asked: me
     theirs[k].forEach(x => { const i = P[k].findIndex(y => y.id === x.id); if (i < 0) { P[k].push(x); st[k]++; } else if (String(x.modified || '') > String(P[k][i].modified || '')) { P[k][i] = x; st[k]++; } });
   });
   if (st.sources) srcVersion++;
+  // pictures only that copy had, which the merged text now shows (3.1)
+  P.assets = P.assets || {}; for (const [k, a] of Object.entries(theirs.assets || {})) if (!P.assets[k] && a && a.data) P.assets[k] = a;
   return st;
 }
 
