@@ -193,7 +193,7 @@ section{padding:96px 0 0}
 .n26 figcaption{font-size:16px;margin-top:12px}
 .n26 figcaption b{font-style:normal;font-weight:700;color:var(--ink)}
 .also26{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
-.also30{margin:28px 0 0}.also30 code{font-size:.92em}
+.also30{margin:28px 0 0}.also30 code{font-size:.92em}.also30 h3 small{font-size:.62em;font-weight:700;color:var(--muted);margin-left:.45em;vertical-align:.12em;border:1px solid currentColor;border-radius:999px;padding:1px 7px}
 .also30 + .since + .head,.n30 + .since + .head{margin-top:64px}
 .n30{margin-top:56px}
 .also26 li{padding:22px 24px 24px 0;border-bottom:1px solid var(--line)}
@@ -285,7 +285,7 @@ section{padding:96px 0 0}
       Anabasis
     </a>
     <nav aria-label="On this page">
-      <a href="#new">New in 3.0</a>
+      <a href="#new">New in 3.1</a>
       <a class="wide" href="#showcase">Showcase</a>
       <a href="#route">What it does</a>
       <a class="wide" href="#yours">Your work</a>
@@ -305,7 +305,7 @@ section{padding:96px 0 0}
       <h1>A writing desk for nonfiction.</h1>
       <p class="lede">Drafts, notes, sources and citations in one project, kept in one file that runs offline in your browser. Anabasis formats your citations as you write and checks the draft the way a careful editor would.</p>
       <div class="cta">
-        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.1</a>
         <a class="btn" href="anabasis.html" download="anabasis.html">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
           Download <small>{{SIZE}}</small>
@@ -315,7 +315,7 @@ section{padding:96px 0 0}
       <div class="older" role="note">
         <p><b>Need Anabasis 2.12?</b> It stays at its old address, unchanged.</p>
         <p class="older-acts"><a class="btn" href="https://zerohistory.net/anabasis/app/">Open Anabasis 2.12</a> <a href="https://github.com/gmichaelrapp/anabasis/releases/tag/v2.12.0">Download 2.12</a></p>
-        <p><b>The two don’t share files.</b> 3.0 saves projects as <code>.anabasis</code> files, which 2.12 can’t open. 3.0 opens 2.12’s <code>.json</code> files, so you can move a project up but not back. Each version also keeps its own projects in your browser: to move one, choose <b>Save</b> in 2.12, then <b>Open</b> the file here.</p>
+        <p><b>The two don’t share files.</b> 3.0 and later save projects as <code>.anabasis</code> files, which 2.12 can’t open. They open 2.12’s <code>.json</code> files, so you can move a project up but not back. Each version also keeps its own projects in your browser: to move one, choose <b>Save</b> in 2.12, then <b>Open</b> the file here.</p>
       </div>
 
       <figure>
@@ -329,18 +329,21 @@ section{padding:96px 0 0}
         <figcaption>The editor. Citations format as you type, and the notes and bibliography rebuild as you write.</figcaption>
       </figure>
 
-      <p class="new"><b>New in 3.0</b> <span>One file for each project, copies that merge by themselves, sync folders, a stronger lock, automatic backups, the manuscript map, and long books that open in seconds. <a href="#new">See what’s new</a></span></p>
+      <p class="new"><b>New in 3.1</b> <span>Pass drafts back and forth through a private GitHub repository, with your other devices or a co-author, merged word by word; a password for your GitHub token; each picture backed up once; and chapters you can read on GitHub. <a href="#new">See what’s new</a></span></p>
     </div>
   </div>
 
   <section id="new" aria-labelledby="new-h">
     <div class="wrap">
       <div class="head">
-        <p class="kicker">New in version 3.0</p>
-        <h2 id="new-h">One project, every device</h2>
-        <p>Anabasis 3.0 keeps each project in one <code>.anabasis</code> file that two devices, or two writers, can work on and bring back together, down to the word. It locks more strongly, backs itself up, and stays quick in a book of a million words.</p>
+        <p class="kicker">New in versions 3.1 and 3.0</p>
+        <h2 id="new-h">One project, every device, every writer</h2>
+        <p>Anabasis 3.1 makes a private GitHub repository the place to pass drafts back and forth: between your own devices, or with a co-author, taking turns the old way, and merged word by word when you both wrote in between. It builds on 3.0, which keeps each project in one <code>.anabasis</code> file that two devices, or two writers, can bring back together, down to the word, locks more strongly, backs itself up, and stays quick in a book of a million words.</p>
       </div>
       <ul class="also26 also30">
+        <li><h3>Passing drafts through GitHub <small>3.1</small></h3><p>Back up to a private repository, and a co-author or your other computer picks it up there. <b>Get latest</b> merges the newest backup into yours, word by word; <b>Back up now</b> does it first when GitHub is ahead. <a href="https://github.com/gmichaelrapp/anabasis/wiki/GitHub-Backups-and-Co-Writing">How it works</a></p></li>
+        <li><h3>The token’s own password <small>3.1</small></h3><p>Remember your GitHub token and it’s stored encrypted, never as plain text. Anabasis asks once a session, never while you’re writing, and again before it shows the token.</p></li>
+        <li><h3>Readable on GitHub <small>3.1</small></h3><p>Each picture is backed up once, each chapter gets a readable copy with its own history, and a locked project stays locked, title and all.</p></li>
         <li><h3>The .anabasis file</h3><p>The whole project in one file: a database inside a zip, with every picture and a plain Markdown copy of every chapter, readable without Anabasis. 2.x <code>.json</code> projects open as before.</p></li>
         <li><h3>Copies that merge</h3><p>Edit on the laptop and the desktop, or send a copy to a co-author, then <b>Merge another copy</b>. Both sets of edits are kept; a sentence you both rewrote is kept twice, outlined, for you to choose.</p></li>
         <li><h3>Sync folders</h3><p>Keep the file in Drive, iCloud or OneDrive with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself.</p></li>
@@ -410,7 +413,7 @@ section{padding:96px 0 0}
       </ul>
       <p class="since">The 2.7 to 2.11 features are in the showcase below. <a href="https://github.com/gmichaelrapp/anabasis/blob/main/CHANGELOG.md">The full changelog</a></p>
       <div class="n26-links">
-        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.1</a>
         <a class="btn" href="https://github.com/gmichaelrapp/anabasis/wiki/Your-Desk">Themes, workspaces, tasks and sketches</a>
         <a class="btn" href="story/">How Anabasis was built</a>
       </div>
@@ -709,7 +712,7 @@ section{padding:96px 0 0}
         <footer>Xenophon, <cite>Anabasis</cite> IV.7, translated by H. G. Dakyns</footer>
       </blockquote>
       <div class="cta">
-        <a class="btn primary" href="app/">Open Anabasis 3.0</a>
+        <a class="btn primary" href="app/">Open Anabasis 3.1</a>
         <a class="btn" href="anabasis.html" download="anabasis.html">Download <small>{{SIZE}}</small></a>
       </div>
     </div>
