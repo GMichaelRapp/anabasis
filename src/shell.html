@@ -3854,7 +3854,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
 <dialog id="ghDlg" class="wide"><div class="dlg">
   <h3>Back up to GitHub</h3>
   <div class="body">
-    <p class="small muted" style="margin-top:0">Each backup is a commit of the project file to a <b>private</b> repository, so GitHub keeps the full history. A locked project is backed up locked. To pick up on another device, enter the same repository and token there and choose <b>Open a project</b>; Anabasis tells you when a newer backup is waiting.</p>
+    <p class="small muted" style="margin-top:0">Each backup is a commit to a <b>private</b> repository, so GitHub keeps the full history. The project gets a folder of its own: its text, and each picture once, so a backup sends only what changed. A locked project is backed up locked, pictures and all. To pick up on another device, enter the same repository and token there and choose <b>Open a project</b>; Anabasis tells you when a newer backup is waiting.</p>
     <div class="grid3"><div><label style="margin-top:0">Repository</label><input id="ghRepo" placeholder="owner/name"></div><div><label style="margin-top:0">Branch</label><input id="ghBranch" placeholder="main"></div><div><label style="margin-top:0">Folder</label><input id="ghFolder" placeholder="anabasis"></div></div>
     <label>Access token</label>
     <div id="ghTokNew"><input id="ghToken" type="password" autocomplete="off" placeholder="github_pat_…" aria-label="Access token"></div>

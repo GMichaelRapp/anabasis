@@ -606,6 +606,10 @@ async function loadProjectText(text, handle = null, name = '', assets = null, op
     if (!r) return;
     try { data = JSON.parse(r.text); newLock = r.lock; UNSEALED = r.crdt ? { crdt: r.crdt, o: r.o } : null; } catch (e) { toast('That file couldn’t be read.'); return; }
   }
+  if (data && data.assetsIn === 'gh') { // 3.1: a GitHub backup, its pictures kept beside it
+    if (!opts.fillAssets) { toast('This is a GitHub backup. Open it from Back up to GitHub → Open a project.'); return; }
+    try { await opts.fillAssets(data, newLock); } catch (e) { toast(e.message); return; }
+  }
   if (!data || (!Array.isArray(data.docs) && !Array.isArray(data.notes) && !Array.isArray(data.sources))) { toast('That doesn’t look like an Anabasis project.'); return; }
   let useLocal = false;
   const local = await loadLocal();
@@ -11615,7 +11619,74 @@ async function ghSetToken(tok) {
   }
   ghTokUI();
 }
-function ghPath() { const c = ghCfg(); return c.paths[P.id] || `${(c.folder || 'anabasis').replace(/^\/+|\/+$/g, '')}/${fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}.json`; }
+/* 3.1: each project backs up to a folder of its own, <folder>/<Title>-<id>/: project.json, the project with its
+   pictures named rather than held, and pictures/, each picture once, under its fingerprint. A backup then sends only
+   what changed: the text, and any picture GitHub doesn't have yet. A picture of an unlocked project is the picture
+   itself (GitHub shows it), named by its SHA-256, which is checked when it comes back; a locked project's pictures
+   are sealed with its key (AES-GCM, the name as associated data) and named by an HMAC, so the names give nothing
+   away. Backups made before 3.1, one .json file holding everything, still list, open and show in History. */
+const ghFolder = () => (ghCfg().folder || 'anabasis').replace(/^\/+|\/+$/g, '');
+const ghIsLegacy = p => /\.json$/i.test(p || '') && !/\/project\.json$/i.test(p || '');
+function ghPath() { // where this project's project.json goes
+  const c = ghCfg(), had = c.paths[P.id];
+  if (had && !ghIsLegacy(had)) return had;
+  if (had) return had.replace(/\.json$/i, '') + '/project.json'; // a 3.0 backup's name, as a folder
+  return `${ghFolder()}/${fileSafe(P.title || 'project').replace(/\s+/g, '-')}-${P.id.slice(-6)}/project.json`;
+}
+const ghLegacyPath = () => { const had = ghCfg().paths[P.id]; return had && ghIsLegacy(had) ? had : ghPath().replace(/\/project\.json$/i, '.json'); };
+const ghDirOf = p => p.replace(/\/project\.json$/i, '');
+const GH_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const GH_MIME = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+let GH_NAMEKEY = null; // { raw, key }: the HMAC key a locked project's picture names come from
+async function ghPicName(a, lock) { // the file a picture is kept under, in pictures/
+  const m = /^data:([^;,]+);base64,/.exec((a && a.data) || ''), ext = m && GH_EXT[m[1]]; if (!ext) return null;
+  const bytes = b64ToBytes(a.data.slice(m[0].length));
+  if (!lock) return { name: hexOf(await crypto.subtle.digest('SHA-256', bytes)) + '.' + ext, bytes, b64: a.data.slice(m[0].length) };
+  if (!GH_NAMEKEY || GH_NAMEKEY.raw !== lock.raw) GH_NAMEKEY = { raw: lock.raw, key: await crypto.subtle.importKey('raw', await hkdf(lock.raw, new Uint8Array(0), 'Anabasis picture names'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) };
+  return { name: hexOf(await crypto.subtle.sign('HMAC', GH_NAMEKEY.key, bytes)).slice(0, 40) + '.bin', bytes, sealed: true };
+}
+async function ghSealPic(bytes, name, lock) { // iv, then the sealed bytes; the name is bound in, so pictures can't be swapped
+  const iv = rnd(12), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(name) }, lock.key, bytes));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out;
+}
+async function ghOpenPic(buf, name, type, lock) { // a picture fetched back: checked, and made a data: URL again
+  if (buf.byteLength > 80e6) throw new Error('A picture in this backup is far larger than Anabasis makes them.');
+  let bytes = new Uint8Array(buf);
+  if (/\.bin$/.test(name)) {
+    if (!lock) throw new Error('A picture in this backup is sealed, but the project isn’t locked.');
+    bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: new TextEncoder().encode(name) }, lock.key, bytes.slice(12)));
+  } else {
+    const ext = name.split('.').pop(); if (GH_MIME[ext] !== type) throw new Error('A picture in this backup isn’t the kind it says it is.');
+    if (hexOf(await crypto.subtle.digest('SHA-256', bytes)) + '.' + ext !== name) throw new Error('A picture in this backup doesn’t match its fingerprint, so it was changed or damaged.');
+  }
+  return `data:${type};base64,${bytesToB64(bytes)}`;
+}
+// the project as it goes to GitHub: pictures named, not held; sealed when the project is locked
+async function ghProjectText(refs) {
+  syncEditor(); qmFlush();
+  const t = JSON.stringify(Object.assign({}, P, { app: 'Anabasis', format: FORMAT, appVersion: APP_VERSION, saved: nowISO(), docs: P.docs.map(qmLean), assets: refs, assetsIn: 'gh' }), null, 2);
+  if (!LOCK) return t;
+  const sealed = await sealText(t);
+  try { const env = JSON.parse(sealed), back = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, LOCK.key, b64ToBytes(env.data))); if (back === t) return sealed; } catch (e) {}
+  throw new Error('The locked copy didn’t read back correctly, so nothing was backed up. Try again.');
+}
+// a backup's pictures fetched back into it (at the same commit), a few at a time; any that fail stop the open
+async function ghFillPics(o, dir, ref, lock) {
+  const list = Object.values(o.assets || {}).filter(a => a && typeof a.ref === 'string');
+  for (const a of list) if (!/^[0-9a-f]{40,64}\.(png|jpg|gif|webp|bin)$/.test(a.ref)) throw new Error('This backup names a picture in a way Anabasis doesn’t accept.');
+  const got = new Map(); let i = 0;
+  const one = async () => {
+    for (;;) {
+      const a = list[i++]; if (!a) return;
+      if (!got.has(a.ref)) got.set(a.ref, gh(`${ghRepo()}/contents/${ghEnc(dir + '/pictures/' + a.ref)}?ref=${encodeURIComponent(ref)}`, { bin: true }).then(buf => ghOpenPic(buf, a.ref, a.type, lock)));
+      try { a.data = await got.get(a.ref); TRUSTED_B64.add(a); } catch (e) { throw new Error(`A picture in this backup couldn’t be brought back: ${e.status === 404 ? 'it isn’t on GitHub' : e.message}`); }
+      delete a.ref;
+    }
+  };
+  await Promise.all([one(), one(), one(), one()]);
+  delete o.assetsIn;
+}
 function ghErr(status, body) {
   let m = ''; try { m = JSON.parse(body).message || ''; } catch (e) {}
   if (status === 401) return 'GitHub didn’t accept the token. Check it, or make a new one.';
@@ -11626,9 +11697,9 @@ function ghErr(status, body) {
 }
 async function gh(path, opt = {}) {
   const tok = ghToken(); if (!tok) throw new Error('Add a GitHub token first.');
-  const r = await netFetch('https://api.github.com' + path, { wait: opt.method && opt.method !== 'GET' ? 600000 : NET_WAIT, method: opt.method || 'GET', headers: Object.assign({ Authorization: 'Bearer ' + tok, Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opt.body ? { 'Content-Type': 'application/json' } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
+  const r = await netFetch('https://api.github.com' + path, { wait: opt.method && opt.method !== 'GET' ? 600000 : NET_WAIT, method: opt.method || 'GET', headers: Object.assign({ Authorization: 'Bearer ' + tok, Accept: opt.raw || opt.bin ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opt.body ? { 'Content-Type': 'application/json' } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
   if (!r.ok) { const e = new Error(ghErr(r.status, await r.text())); e.status = r.status; throw e; }
-  return opt.raw ? r.text() : r.status === 204 ? null : r.json();
+  return opt.bin ? r.arrayBuffer() : opt.raw ? r.text() : r.status === 204 ? null : r.json();
 }
 const ghRepo = () => { const c = ghCfg(), m = (c.repo || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').match(/^([\w.-]+)\/([\w.-]+)$/); if (!m) throw new Error('Enter the repository as owner/name, e.g. gmrapp/anabasis-backups.'); return `/repos/${m[1]}/${m[2]}`; };
 async function ghTest() {
@@ -11639,6 +11710,7 @@ async function ghTest() {
   if (repo.permissions && !repo.permissions.push) throw new Error('The token can read this repository but not write to it.');
   return `Connected to ${repo.full_name} (${repo.private ? 'private' : 'public'}).${warn}`;
 }
+const GH_README = '# Anabasis backups\n\nMade by Anabasis (https://anabasis.zerohistory.net). Each folder is one project: `project.json` and its `pictures/`. Every backup is a commit, so the history is the list of backups.\n\nTo open one, in Anabasis choose **Back up to GitHub**, then **Open a project**. A locked project stays locked here: its text and pictures are encrypted.\n';
 let ghBusy = false;
 const ghCleared = new Set(); // repositories cleared for backups this session: private, or public and confirmed
 async function ghBackup(manual = true) {
@@ -11658,29 +11730,49 @@ async function ghBackup(manual = true) {
       else if (!(await ask('This repository is public', `Anyone on the internet can read what’s in ${repo.full_name}, including this project${LOCK ? ' (still locked with its password)' : ''}. Use a private repository unless you mean to publish it.`, 'Back up anyway'))) { ghStatus('Not backed up.'); return; }
       ghCleared.add(full);
     }
-    const text = await projectFileText(), b64 = bytesToB64(new TextEncoder().encode(text));
+    const lock = LOCK, refs = {}, pics = new Map();
+    for (const [id, a] of Object.entries(P.assets || {})) {
+      const n = await ghPicName(a, lock); if (!n) continue;
+      refs[id] = Object.assign({}, a, { data: undefined, ref: n.name }); pics.set(n.name, n);
+    }
+    const text = await ghProjectText(refs), b64 = bytesToB64(new TextEncoder().encode(text)), dir = ghDirOf(path);
     const words = P.docs.reduce((n, d) => n + docWords(d), 0);
-    const qmNote = qmBackupNote(), message = `Back up “${LOCK ? 'locked project' : P.title}”: ${words.toLocaleString()} words, ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}, ${P.notes.length} notes` + (qmNote ? '\n\n' + qmNote : '');
     let ref = null, sha = '';
     try { ref = await gh(`${R}/git/ref/heads/${encodeURIComponent(branch)}`); } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
     if (ref) { // another device backed this project up since this browser last did: don't quietly bury its work
-      const head = await ghHead(path).catch(() => null);
+      const where = ghIsLegacy(c.paths[P.id]) ? [path, c.paths[P.id]] : [path]; // still on its 3.0 file: a 3.0 device may have backed up there
+      const head = (await Promise.all(where.map(p => ghHead(p).catch(() => null)))).filter(Boolean).sort((x, y) => y.at.localeCompare(x.at))[0] || null;
       if (ghIsNewer(head)) {
         if (!manual) { ghBarShow(head); ghStatus(`Not backed up: GitHub has a newer backup from ${ghWhen(head.at)}.`, true); return; }
         if (!(await ask('GitHub has a newer backup', `The newest backup of this project is from ${ghWhen(head.at)}, made on another device or browser. Backing up now puts this copy on top. Nothing is lost: the other backup stays in the history.`, 'Back up anyway'))) { ghStatus('Not backed up. Use Open a project to get the newer backup.'); return; }
       }
+    } else { // an empty repository or a new branch: the first commit, a note on what's here, so there's a tree to build on
+      await gh(`${R}/contents/${ghEnc(ghFolder() + '/README.md')}`, { method: 'PUT', body: { message: 'Start Anabasis backups', content: bytesToB64(new TextEncoder().encode(GH_README)), branch } });
+      ref = await gh(`${R}/git/ref/heads/${encodeURIComponent(branch)}`);
     }
-    if (!ref) { // empty repository or new branch: the contents API can create the first commit
-      const r = await gh(`${R}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'PUT', body: { message, content: b64, branch } });
-      sha = r && r.commit ? r.commit.sha : '';
-    } else {
-      const head = await gh(`${R}/git/commits/${ref.object.sha}`);
-      const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } });
-      const tree = await gh(`${R}/git/trees`, { method: 'POST', body: { base_tree: head.tree.sha, tree: [{ path, mode: '100644', type: 'blob', sha: blob.sha }] } });
-      const commit = await gh(`${R}/git/commits`, { method: 'POST', body: { message, tree: tree.sha, parents: [ref.object.sha] } });
-      await gh(`${R}/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: { sha: commit.sha } });
-      sha = commit.sha;
-    }
+    // the pictures GitHub doesn't have yet (listed once a backup; a folder of more than 1,000 sends some again, which costs time, not space)
+    let have = new Set();
+    try { const l = await gh(`${R}/contents/${ghEnc(dir + '/pictures')}?ref=${encodeURIComponent(branch)}`); if (Array.isArray(l)) have = new Set(l.map(f => f.name)); } catch (e) { if (e.status !== 404) throw e; }
+    const todo = [...pics.values()].filter(n => !have.has(n.name)), tree = []; let done = 0, i = 0;
+    const send = async () => {
+      for (;;) {
+        const n = todo[i++]; if (!n) return;
+        const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: n.sealed ? bytesToB64(await ghSealPic(n.bytes, n.name, lock)) : n.b64, encoding: 'base64' } });
+        tree.push({ path: `${dir}/pictures/${n.name}`, mode: '100644', type: 'blob', sha: blob.sha });
+        if (manual) ghStatus(`Backing up… ${++done} of ${todo.length} new picture${todo.length === 1 ? '' : 's'}`);
+      }
+    };
+    await Promise.all([send(), send(), send()]);
+    // pictures the project no longer uses leave the folder (each backup's own commit keeps the ones it named, so History still opens whole)
+    for (const name of have) if (!pics.has(name) && /^[0-9a-f]{40,64}\.(png|jpg|gif|webp|bin)$/.test(name)) tree.push({ path: `${dir}/pictures/${name}`, mode: '100644', type: 'blob', sha: null });
+    const qmNote = qmBackupNote(), message = `Back up “${LOCK ? 'locked project' : P.title}”: ${words.toLocaleString()} words, ${P.docs.length} document${P.docs.length === 1 ? '' : 's'}, ${P.notes.length} notes` + (todo.length ? `, ${todo.length} new picture${todo.length === 1 ? '' : 's'}` : '') + (qmNote ? '\n\n' + qmNote : '');
+    const head = await gh(`${R}/git/commits/${ref.object.sha}`);
+    const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } });
+    tree.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
+    const t = await gh(`${R}/git/trees`, { method: 'POST', body: { base_tree: head.tree.sha, tree } });
+    const commit = await gh(`${R}/git/commits`, { method: 'POST', body: { message, tree: t.sha, parents: [ref.object.sha] } });
+    await gh(`${R}/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: { sha: commit.sha } });
+    sha = commit.sha;
     c.paths[P.id] = path; c.last = { at: nowISO(), pid: P.id }; if (sha) { ghSeen()[P.id] = sha; qmAnchor(sha); } savePrefs(); ghBarHide();
     ghStatus(`Backed up ${relTime(nowISO())} to ${c.repo} → ${path}`);
     if (manual) toast('Backed up to GitHub.'); else $('#saveState') && ($('#saveState').title = 'Last GitHub backup: ' + new Date().toLocaleTimeString());
@@ -11732,16 +11824,18 @@ let ghHistLatest = '';
 $('#ghHistory').addEventListener('click', async () => {
   if (!(await ghReady())) return; ghStatus('Loading history…');
   try {
-    const list = await gh(`${ghRepo()}/commits?path=${encodeURIComponent(ghPath())}&sha=${encodeURIComponent(ghCfg().branch || 'main')}&per_page=30`);
+    const br = encodeURIComponent(ghCfg().branch || 'main'), paths = [ghPath(), ghLegacyPath()];
+    const lists = await Promise.all(paths.map(p => gh(`${ghRepo()}/commits?path=${encodeURIComponent(p)}&sha=${br}&per_page=30`).catch(e => { if (e.status === 404 || e.message === 'empty') return []; throw e; })));
+    const list = lists.flatMap((l, k) => (Array.isArray(l) ? l : []).map(c => Object.assign({}, c, { path: paths[k] }))).sort((a, b) => b.commit.author.date.localeCompare(a.commit.author.date)).slice(0, 30);
     ghHistLatest = list[0] ? list[0].sha : '';
     ghStatus(list.length ? `${list.length} backup${list.length === 1 ? '' : 's'} of this project:` : 'No backups of this project yet.');
-    $('#ghHist').innerHTML = list.map(c => `<li><span><b>${new Date(c.commit.author.date).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</b> <span class="muted small">${esc(c.commit.message.replace(/^Back up /, ''))}</span></span><button class="small" data-sha="${c.sha}">Open</button></li>`).join('');
+    $('#ghHist').innerHTML = list.map(c => `<li><span><b>${new Date(c.commit.author.date).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</b> <span class="muted small">${esc(c.commit.message.replace(/^Back up /, ''))}</span></span><button class="small" data-sha="${esc(c.sha)}" data-path="${esc(c.path)}">Open</button></li>`).join('');
   } catch (e) { ghStatus(e.message, true); }
 });
 $('#ghHist').addEventListener('click', async e => {
   const b = e.target.closest('[data-sha]'); if (!b) return;
   if (!(await ask('Open this backup?', 'It replaces the project open in this browser. Save first if you want to keep the current one.', 'Open backup'))) { $('#ghDlg').open || $('#ghDlg').showModal(); return; }
-  try { const path = ghPath(), text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${b.dataset.sha}`, { raw: true }); $('#ghDlg').open && $('#ghDlg').close(); dirtyFile = false; const before = P; await loadProjectText(text, null, path.split('/').pop()); if (P !== before) { ghCfg().paths[P.id] = path; if (ghHistLatest) ghSeen()[P.id] = ghHistLatest; savePrefs(); ghBarHide(); } toast('Opened the backup. Save it to a file to keep it.'); }
+  try { const path = b.dataset.path || ghPath(), text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${encodeURIComponent(b.dataset.sha)}`, { raw: true }); $('#ghDlg').open && $('#ghDlg').close(); dirtyFile = false; const before = P; await loadProjectText(text, null, ghName(path), null, ghFillOpts(path, b.dataset.sha)); if (P !== before) { ghCfg().paths[P.id] = path; if (ghHistLatest) ghSeen()[P.id] = ghHistLatest; savePrefs(); ghBarHide(); toast('Opened the backup. Save it to a file to keep it.'); } }
   catch (err) { ghStatus(err.message, true); }
 });
 $('#ghClose').addEventListener('click', async () => { await ghSaveForm(); $('#ghDlg').close(); });
@@ -11749,6 +11843,8 @@ $('#ghClose').addEventListener('click', async () => { await ghSaveForm(); $('#gh
 /* ---------- pick up on another device: open any backed-up project, and notice newer backups ---------- */
 function ghSeen() { const c = ghCfg(); c.seen = c.seen && typeof c.seen === 'object' ? c.seen : {}; return c.seen; }
 const ghEnc = p => p.split('/').map(encodeURIComponent).join('/');
+const ghName = p => (ghIsLegacy(p) ? p.split('/').pop() : ghDirOf(p).split('/').pop()).replace(/\.json$/i, '');
+const ghFillOpts = (path, at) => ghIsLegacy(path) ? {} : { fillAssets: (o, lock) => ghFillPics(o, ghDirOf(path), at, lock) };
 const ghWhen = iso => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 async function ghHead(path) {
   const l = await gh(`${ghRepo()}/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(ghCfg().branch || 'main')}&per_page=1`);
@@ -11766,9 +11862,10 @@ function ghIsNewer(head) {
 function ghMarkSeen(sha) { if (!sha || !P) return; ghSeen()[P.id] = sha; savePrefs(); }
 async function ghOpenPath(path, sha, latest) {
   if (dirtyFile && !(await ask('Open the backup?', `“${P.title}” has changes that aren’t saved to a file. Opening the backup replaces it in this browser.`, 'Open backup'))) return false;
-  const text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${encodeURIComponent(sha || ghCfg().branch || 'main')}`, { raw: true });
+  const at = sha || latest || ghCfg().branch || 'main';
+  const text = await gh(`${ghRepo()}/contents/${ghEnc(path)}?ref=${encodeURIComponent(at)}`, { raw: true });
   const before = P; dirtyFile = false;
-  await loadProjectText(text, null, path.split('/').pop());
+  await loadProjectText(text, null, ghName(path), null, ghFillOpts(path, at));
   if (P === before) return false;
   const c = ghCfg(); c.paths[P.id] = path; if (latest) ghSeen()[P.id] = latest; savePrefs(); ghBarHide();
   toast('Opened the backup from GitHub. Save it to a file on this device to keep a copy here.');
@@ -11780,13 +11877,17 @@ async function ghListProjects() {
   try {
     let items = [];
     try { items = await gh(`${ghRepo()}/contents/${ghEnc(folder)}?ref=${encodeURIComponent(c.branch || 'main')}`); } catch (e) { if (e.status !== 404 && e.message !== 'empty') throw e; }
-    items = (Array.isArray(items) ? items : []).filter(f => f.type === 'file' && /\.json$/i.test(f.name)).slice(0, 40);
+    items = Array.isArray(items) ? items : [];
+    const dirs = new Set(items.filter(f => f.type === 'dir').map(f => f.name));
+    items = items.filter(f => f.type === 'dir' || (f.type === 'file' && /\.json$/i.test(f.name) && !dirs.has(f.name.replace(/\.json$/i, '')))) // a 3.0 file whose project now has a folder is shown once, as the folder
+      .map(f => f.type === 'dir' ? { name: f.name, path: f.path + '/project.json', size: 0 } : f).slice(0, 40);
     if (!items.length) { ghStatus(`No backed-up projects in ${c.repo} → ${folder}/ yet.`); return; }
     const heads = await Promise.all(items.map(f => ghHead(f.path).catch(() => null)));
-    const rows = items.map((f, i) => ({ f, h: heads[i] })).sort((a, b) => ((b.h && b.h.at) || '').localeCompare((a.h && a.h.at) || ''));
+    const rows = items.map((f, i) => ({ f, h: heads[i] })).filter(x => x.h || ghIsLegacy(x.f.path)).sort((a, b) => ((b.h && b.h.at) || '').localeCompare((a.h && a.h.at) || ''));
+    if (!rows.length) { ghStatus(`No backed-up projects in ${c.repo} → ${folder}/ yet.`); return; }
     ghStatus(`${rows.length} backed-up project${rows.length === 1 ? '' : 's'} in ${c.repo}:`);
     $('#ghHist').innerHTML = rows.map(({ f, h }) => {
-      const name = f.name.replace(/-[\w]{6}\.json$/i, '').replace(/\.json$/i, '').replace(/-/g, ' ');
+      const name = f.name.replace(/-[\w]{6}(\.json)?$/i, '').replace(/\.json$/i, '').replace(/-/g, ' ');
       const here = P && c.paths[P.id] === f.path;
       return `<li><span><b>${esc(name)}</b> <span class="muted small">${h ? 'last backed up ' + esc(ghWhen(h.at)) : ''}${f.size ? ' · ' + (f.size / 1024 < 1024 ? Math.max(1, Math.round(f.size / 1024)) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB') : ''}${here ? ' · open now' : ''}</span></span><button class="small" data-ghopen="${esc(f.path)}" data-latest="${h ? h.sha : ''}">Open</button></li>`;
     }).join('');

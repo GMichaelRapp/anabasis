@@ -10,24 +10,10 @@ async def m():
     await ctx.add_init_script("delete window.showSaveFilePicker; localStorage.setItem('commonplace.prefs',JSON.stringify({startHome:false,seenVersion:'99.0.0'}))")
     pg=await ctx.new_page(); errs=[]
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append('console:'+m.text) if m.type=='error' else None)
-    # ---- GitHub mock
-    gh={'commits':[], 'files':{}, 'ref':None}
-    async def route(r):
-      u=r.request.url; meth=r.request.method; body=r.request.post_data
-      j=lambda o,s=200: r.fulfill(status=s, content_type='application/json', body=json.dumps(o))
-      if re.search(r'/repos/me/backups$',u): return await j({'full_name':'me/backups','private':True,'permissions':{'push':True}})
-      if '/git/ref/heads/' in u: return await (j(gh['ref']) if gh['ref'] else j({'message':'Git Repository is empty.'},409))
-      if '/contents/' in u and meth=='PUT':
-        d=json.loads(body); gh['files']['c1']=base64.b64decode(d['content']).decode(); gh['commits'].append({'sha':'c1','commit':{'message':d['message'],'author':{'date':'2026-11-22T10:00:00Z'}}}); gh['ref']={'object':{'sha':'c1'}}; return await j({'commit':{'sha':'c1'}},201)
-      if '/git/commits/' in u and meth=='GET': return await j({'tree':{'sha':'t1'}})
-      if u.endswith('/git/blobs'): gh['blob']=base64.b64decode(json.loads(body)['content']).decode(); return await j({'sha':'b2'},201)
-      if u.endswith('/git/trees'): gh['tree']=json.loads(body); return await j({'sha':'t2'},201)
-      if u.endswith('/git/commits') and meth=='POST': d=json.loads(body); gh['commits'].insert(0,{'sha':'c2','commit':{'message':d['message'],'author':{'date':'2026-11-22T11:00:00Z'}}}); gh['files']['c2']=gh['blob']; return await j({'sha':'c2'},201)
-      if '/git/refs/heads/' in u and meth=='PATCH': gh['ref']={'object':{'sha':json.loads(body)['sha']}}; return await j({})
-      if '/commits?' in u: return await j(gh['commits'])
-      if '/contents/' in u and 'ref=' in u: sha=u.split('ref=')[1]; return await r.fulfill(status=200, content_type='text/plain', body=gh['files'][sha])
-      return await j({'message':'nope'},404)
-    await pg.route('https://api.github.com/**', route)
+    # ---- GitHub mock (3.1: the shared pretend repository)
+    from ghmock import Repo
+    gh=Repo()
+    await pg.route('https://api.github.com/**', gh.route)
     await pg.goto(URL); await pg.wait_for_timeout(1200)
     await pg.evaluate("""addDoc(newDoc('Brief: Black Sea', '<h2>Key Judgments</h2><p>Russia may expand strikes on ports. We assess with high confidence that Moscow is likely to continue. The navy will probably withdraw; a ceasefire is improbable. Analysts have medium confidence in that estimate.</p><h2>Discussion</h2><p>The IRGC supplied drones. IEDs were found near the base. Later, improvised explosive devices (IEDs) appeared again. The North Atlantic Treaty Organization (NATO) met; NATO members disagreed; the North Atlantic Treaty Organization (NATO) issued a statement. The Tactical Operations Center (TOC) moved.</p>'))""")
     await pg.evaluate("P.goal.kind='brief'; runEstimative(); renderAcronyms()"); await pg.wait_for_timeout(300)
@@ -129,11 +115,12 @@ async def m():
     # ---- GitHub backup (mocked API)
     await pg.evaluate("openGitHub()"); await pg.fill('#ghRepo','me/backups'); await pg.fill('#ghToken','github_pat_x'); await pg.click('#ghTest'); await pg.wait_for_timeout(500)
     print('gh test:', await pg.inner_text('#ghStatus'))
-    await pg.click('#ghNow'); await pg.wait_for_timeout(1200); print('gh first backup (empty repo):', await pg.inner_text('#ghStatus'), '| files', list(gh['files']))
-    await pg.click('#ghNow'); await pg.wait_for_timeout(1200); print('gh second backup:', 'tree path', gh.get('tree',{}).get('tree',[{}])[0].get('path'), '| ref', gh['ref'])
+    await pg.click('#ghNow'); await pg.wait_for_timeout(1200); print('gh first backup (empty repo):', await pg.inner_text('#ghStatus'), '| files', sorted(gh.files()))
+    first = gh.head
+    await pg.click('#ghNow'); await pg.wait_for_timeout(1200); print('gh second backup:', gh.commits[gh.head]['message'].split(':')[0], '| moved on', gh.head != first)
     await pg.click('#ghHistory'); await pg.wait_for_timeout(600); print('gh history:', await pg.evaluate("$$('#ghHist li').length"))
     await pg.evaluate("P.title='Changed locally'")
-    await pg.click('#ghHist [data-sha=c1]'); await pg.click('#askOk'); await pg.wait_for_timeout(1200)
+    await pg.click(f'#ghHist [data-sha="{first}"]'); await pg.click('#askOk'); await pg.wait_for_timeout(1200)
     print('gh reopened:', await pg.evaluate("[P.title, P.docs.length]"))
     print('ERRS', [e for e in errs if 'Failed to load resource' not in e])
     await b.close()
