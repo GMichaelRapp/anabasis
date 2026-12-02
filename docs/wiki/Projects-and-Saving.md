@@ -96,15 +96,11 @@ Checkpoints are for the whole project. For one document, use **Drafts** in the d
 
 ### GitHub backup
 
-**Back up to GitHub…** (Export menu) commits the project file to a private repository you choose, either when you ask or every time you save. Every backup stays in the repository’s history, and Anabasis can reopen any earlier one.
+**Back up to GitHub…** (Export menu) backs up the project to a private repository you choose, either when you ask or every time you save. Every backup stays in the repository’s history, and Anabasis can reopen any earlier one. Each picture is uploaded once, each chapter gets a readable copy GitHub can show, and the token you give Anabasis can be remembered under a password of its own.
 
-To set it up you need a GitHub account, a private repository, and a **fine-grained personal access token** limited to that one repository with **Contents: Read and write** permission. Make it on GitHub under Settings → Developer settings.
+The same repository lets you pick up on another device, or pass drafts back and forth with a co-author: **Get latest** merges the newest backup’s changes into yours, word by word, and **Back up now** does that first when GitHub is ahead.
 
-- Give the token **Only select repositories** with just the backup repository, **Contents: Read and write** and nothing else, and an expiration date (90 days is sensible). If it ever leaks, it reaches only those backups, and only until it expires. Anabasis warns if you use a classic token, which can reach all your repositories.
-- The token is kept in memory for the session. If you tick **Remember** while a locked project is open, it’s stored encrypted with that project’s password. Otherwise it’s stored in this browser’s localStorage unencrypted, so anyone who can use your browser profile could read it.
-- Anabasis won’t back up to a public repository without asking, and automatic backups never do.
-- **Picking up on another device:** enter the same repository and token there, then choose **Open a project…** in the GitHub dialog (or **From GitHub…** on Project home). When a newer backup of the open project turns up from another device, a notice offers to open it.
-- Backing up over a newer backup asks first, and automatic backups never do it. Nothing is lost either way, because every backup stays in the history.
+Setting it up, the token and its password, what’s in the repository, writing with someone else and locked projects are all on their own page: **[GitHub backups and co-writing](GitHub-Backups-and-Co-Writing)**.
 
 ### The archive: plain files for the long term
 
@@ -146,7 +142,7 @@ Anabasis has no account, no server, no analytics and no advertising. Nobody can 
 | Add a source by web address | Wikipedia’s citation service | the address |
 | Check links | the Internet Archive’s Wayback Machine | your web sources’ addresses, one at a time |
 | Check for retractions | Crossref (api.crossref.org) | your sources’ DOIs, one at a time |
-| Back up to GitHub, or open a backup | api.github.com | your project file and token, to the repository you chose |
+| Back up to GitHub, get the latest, or open a backup | api.github.com | your project (its text, pictures, merge record and readable chapter copies, all encrypted if it’s locked) and your token, to the repository you chose |
 | Check for a newer version | api.github.com | only the request for the latest version number |
 | Check a copy (Help → About this copy) | api.github.com | only the request for the list of releases; the file you check is fingerprinted on your computer and never sent |
 
@@ -217,4 +213,5 @@ A book of a million words, with thousands of sources and notes, opens and saves 
 ## Related pages
 
 - [Getting started](Getting-Started)
+- [GitHub backups and co-writing](GitHub-Backups-and-Co-Writing)
 - [Exporting](Exporting)

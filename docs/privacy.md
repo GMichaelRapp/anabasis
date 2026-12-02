@@ -43,7 +43,7 @@ Only when you ask it to, and only to these addresses:
 | Add a source by web address | en.wikipedia.org (its citation service) | the address |
 | Check links (Sources tab) | archive.org (the Wayback Machine’s availability service) | the web addresses of your sources, one at a time |
 | Check for retractions (Sources tab → Tools) | api.crossref.org | the DOIs of your sources, one at a time |
-| Back up to GitHub, or open a backup | api.github.com | your project file and your access token, sent to a repository you choose |
+| Back up to GitHub, get the latest, or open a backup | api.github.com | your project (its text, pictures, merge record and readable chapter copies, all encrypted if it’s locked) and your access token, sent to a repository you choose |
 | Check for a newer version (Help, or the weekly check you can switch on in Settings) | api.github.com | nothing but the request for the latest release number |
 | Check a copy (Help → About this copy) | api.github.com | nothing but the request for the list of releases; the file you check is fingerprinted on your computer and never sent |
 
@@ -63,7 +63,9 @@ An exported dashboard page is self-contained, except for video tiles: when someo
 
 ## GitHub backup
 
-If you turn on GitHub backup, you give Anabasis a personal access token. It is kept in memory for the session. If you tick **Remember** while a locked project is open, it is stored in this browser encrypted with that project’s key; otherwise it is stored in this browser’s localStorage unencrypted, where anyone who can use your browser profile could read it. Either way, make a fine-grained token limited to the one private repository, with **Contents: Read and write** only and an expiration date, so a leaked token can reach only those backups and only for a while. Anabasis won’t back up to a public repository without asking, and never does so automatically. A locked project is backed up locked.
+If you turn on GitHub backup, you give Anabasis a personal access token. It is kept in memory for the session. If you tick **Remember**, Anabasis asks you to choose a password for the token and stores it in this browser encrypted with that password (Argon2id, then AES-256-GCM), never as plain text. Anabasis asks for the password once a session before it uses the token, and again every time you show or copy it. Make a fine-grained token limited to the one private repository, with **Contents: Read and write** only and an expiration date, so a leaked token can reach only those backups and only for a while. Anabasis won’t back up to a public repository without asking, and never does so automatically.
+
+What goes to the repository is your project: its text, each picture once, the merge record that lets copies merge, and a readable Markdown copy of each chapter. A locked project is backed up locked: the text, pictures and merge record are encrypted with its key, picture names come from a keyed hash, there are no readable copies, and commit messages leave out its title. GitHub keeps every backup in the repository’s history, so what an earlier backup held stays there. Nothing goes anywhere but the repository you chose.
 
 ## Settings files
 
