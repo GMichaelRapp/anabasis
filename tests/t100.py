@@ -67,6 +67,7 @@ async def main():
         check('…Remember is on, and Show and Copy are offered', r['box'] and r['remember'] and r['show'] and 'unlocked for this session' in r['state'], r)
 
         # ---- a new session: locked until used, and never a prompt in the middle of typing
+        await pg.wait_for_timeout(1000)  # let the browser commit this page's storage before the next page reads it (slow CI machines)
         await pg.close(); pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto(URL); await pg.wait_for_timeout(1300)
         r = await pg.evaluate("() => ({ mem: ghTokenMem, has: ghHasToken() })")
