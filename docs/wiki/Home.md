@@ -1,5 +1,7 @@
 Anabasis is a word processor for research writing that runs as a single web page. It keeps your drafts, notes, sources and research records together in one project file, and it works offline. There’s no account and no server. This wiki covers each part of it in more depth than the in-app Help has room for.
 
+**New in 3.2:** citations that read [in parentheses or in your sentence](Citations-and-Styles#how-a-citation-reads-in-parentheses-or-in-your-sentence), as APA and other author-date styles describe, with a name or a page alone when that’s all you need. **3.1** added [GitHub backups and co-writing](GitHub-Backups-and-Co-Writing).
+
 **New in 3.0:** one `.anabasis` file per project, [copies that merge](Projects-and-Saving#working-on-more-than-one-device) (from another device, a co-author, or a synced folder), backups by themselves, a stronger lock with a recovery key and passkeys, [the manuscript map](Planning-and-Structure), and long books that open in seconds. Coming from 2.12? See [Getting started](Getting-Started#coming-from-anabasis-212).
 
 ![A thesis chapter open in Anabasis, with the sidebar, the page, footnotes and the research tab](images/home-editor.png)

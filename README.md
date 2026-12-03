@@ -26,22 +26,23 @@ Anabasis is for people who write from sources: historians, analysts, journalists
 
 The whole app is a single HTML file of about 30 MB. Download it, open it in your browser, and it works offline. There’s no account, no server and no tracking.
 
-## New in 3.0
+## New in 3.2
 
-- **One `.anabasis` file per project**, with every picture and a plain Markdown copy of each chapter inside, readable without Anabasis.
-- **Copies that merge.** Work on two devices, or send a co-author a copy, then **Export → Merge another copy of this project…**. Both sets of edits are kept, down to the word.
-- **Sync folders.** Keep the file in Google Drive, iCloud Drive or OneDrive with Autosave to file on (Chrome and Edge), and another device’s save merges in by itself.
-- **A stronger lock**, opened by your password, a recovery key you keep, or a passkey (Touch ID, Face ID, Windows Hello).
-- **Backups by themselves**, the **manuscript map**, **Projects** (every project in this browser, searched together), **script tools**, and **updates you control**.
-- **Long books, quickly**: a million words opens in about two seconds and typing never stalls, in Chrome, Firefox and Safari’s engine.
+- **Citations in your sentence.** In APA and other author-date styles, a citation can read in parentheses, (Tuchman, 1962, p. 45), or in your sentence, as in “Tuchman (1962, p. 45) argued…”. **Name only** suits a later mention and **Page only** a quotation whose author you’ve just named. MLA, Chicago author-date and Harvard get their own forms of each.
+- Several sources in one sentence read as prose, “as cited in” and other prefixes are suggested, APA’s named sections are written out, and Pandoc, Quarto and LaTeX exports keep the form (`@key [p. 45]`, `\textcite`, `\citeauthor`). See [How a citation reads](https://github.com/GMichaelRapp/anabasis/wiki/Citations-and-Styles#how-a-citation-reads-in-parentheses-or-in-your-sentence).
+- 3.2.1: saving right after a change no longer marks the project unsaved a moment later, and the website copy shows its icon when added to the Dock from Safari on a Mac.
 
-Anabasis 2.12 stays at [its old address](https://zerohistory.net/anabasis/app/). 3.0 opens 2.12’s `.json` projects, but 2.12 can’t open `.anabasis` files. The [changelog](CHANGELOG.md) has the full list.
+**New in 3.1:** [GitHub backups and co-writing](https://github.com/GMichaelRapp/anabasis/wiki/GitHub-Backups-and-Co-Writing). Back up to a private GitHub repository, pick up on another device, and pass drafts back and forth with a co-author, merged word by word. The token is kept under a password of its own.
+
+**New in 3.0:** one `.anabasis` file per project, with every picture and a plain Markdown copy of each chapter inside; copies that merge (another device, a co-author, or a sync folder in Google Drive, iCloud Drive or OneDrive); a stronger lock opened by your password, a recovery key or a passkey; backups by themselves; the manuscript map; Projects; and long books that open in seconds.
+
+Anabasis 2.12 stays at [its old address](https://zerohistory.net/anabasis/app/). 3.x opens 2.12’s `.json` projects, but 2.12 can’t open `.anabasis` files. The [changelog](CHANGELOG.md) has the full list.
 
 ## What it does
 
 **Write and cite**
 - A word processor with headings, lists, tables, footnotes and figures, plus margin notes, focus mode and freewriting sprints.
-- Citations in 55 styles: Chicago (notes or author-date), APA, MLA, MHRA, Harvard, APSA, ASA, OSCOLA, Bluebook, AMA, Vancouver, CSE, IEEE, Nature and more, plus the [OSINT Style Guide](https://gmichaelrapp.github.io/OSINT_Cites/). Switch styles at any time and every citation reformats. *Ibid.*, short forms and the bibliography are handled for you.
+- Citations in 55 styles: Chicago (notes or author-date), APA, MLA, MHRA, Harvard, APSA, ASA, OSCOLA, Bluebook, AMA, Vancouver, CSE, IEEE, Nature and more, plus the [OSINT Style Guide](https://gmichaelrapp.github.io/OSINT_Cites/). A citation can read in parentheses or in your sentence, (Tuchman, 1962) or Tuchman (1962), with a name or a page alone when that’s all you need. Switch styles at any time and every citation reformats. *Ibid.*, short forms and the bibliography are handled for you.
 - Add sources by DOI, ISBN or web address, or import BibTeX, RIS and Zotero’s CSL-JSON. Export them the same three ways, so nothing is locked in. Each source can carry an Admiralty reliability rating, and its type: primary, secondary or tertiary.
 - **Write in 27 languages**: spell-checking, quotation marks, citation terms, word counts and Listen follow the document’s language; Arabic, Hebrew, Persian and Urdu run right to left; and a quotation can be marked in a language of its own.
 - Equations written in TeX, in a sentence or on their own line and numbered, drawn offline by MathJax. They go into Word as real, editable Word equations and come back as TeX.
