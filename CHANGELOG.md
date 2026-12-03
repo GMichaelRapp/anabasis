@@ -4,6 +4,30 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+## [3.2.0] — 2026-12-03
+
+Citations in author-date styles can now read the way APA’s parenthetical and narrative citations do.
+
+### Added
+- **How it reads in your text.** In author-date styles (APA, MLA, Chicago author-date, Harvard and the like), the citation window offers four forms:
+  - **In parentheses:** (Tuchman, 1962, p. 45). The usual form, and still the default.
+  - **In your sentence:** Tuchman (1962) argued…, or Tuchman (1962, p. 45) with a page. This is APA’s narrative citation.
+  - **Name only:** Tuchman, for a later mention in the same paragraph, where APA leaves out the year.
+  - **Page only:** (p. 45), (pp. 45–47) or (para. 5), after a quotation whose source your sentence already names.
+
+  Each style gives its own forms: Chicago author-date reads Tuchman (1962, 45) and (45); MLA reads (Tuchman 45) and (45). Every form counts toward the reference list. Footnote styles don’t offer the choice, but a citation keeps its form if you switch to one and back.
+- **Several sources in your sentence** read as prose: “Mumford (2013) and Tuchman (1962)”.
+- **APA’s named sections:** a section locator with a name reads “(Getz, 2006, Osteoarthritis section)”.
+- **Suggested prefixes,** including APA’s **as cited in** for secondary sources: “(as cited in Nicholson, 2003)”.
+- **Exports carry the forms.** Pandoc and Quarto get `@key [p. 45]` for a citation in your sentence. LaTeX gets `\textcite` and `\citeauthor`. A name or page alone goes as plain words.
+
+### Changed
+- **A citation in your sentence stays where you put it.** Anabasis no longer moves a full stop past it, as it still does for a citation in parentheses.
+- **Block quotations keep their citation after the last full stop,** as APA, MLA and Chicago all ask, rather than having the full stop moved past it.
+
+### Fixed
+- Pasting a citation whose note text was set to come before it now keeps that setting.
+
 ## [3.1.0] — 2026-12-02
 
 Anabasis 3.1 makes GitHub backup a way to pass drafts back and forth: between your own devices, or with a co-author, taking turns and merged word by word. Backups written by 3.1 go into a folder for each project; 3.0’s single-file backups still open.
@@ -676,7 +700,8 @@ The first public release.
 - Everything in an opened file is sanitized with DOMPurify, and a content security policy limits network access to citation lookups and GitHub.
 - First-run tour and sample project.
 
-[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.2.0
 [3.1.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.1.0
 [3.0.1]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.0.1
 [3.0.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.0.0

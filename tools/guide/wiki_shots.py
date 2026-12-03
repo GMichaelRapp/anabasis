@@ -194,6 +194,15 @@ async def main(only):
             await shot('cite-dialog', '#citeDlg .dlg')
             await pg.evaluate("$('#citeDlg').close()")
 
+        # Citations (3.2): how a citation reads, in an APA document
+        if want('cite-narrative'):
+            await pg.evaluate("() => { const d = curDoc(); window.__style = d.style; d.style = 'apa'; renderRefs(true); openCite(); }"); await pg.wait_for_timeout(500)
+            li = pg.locator('#citePick li').filter(has_text='Lee')
+            await (li.first if await li.count() else pg.locator('#citePick li').first).click(); await pg.wait_for_timeout(300)
+            await pg.click('#citeModes input[value="narrative"]', force=True); await pg.wait_for_timeout(600)
+            await shot('cite-narrative', '#citeDlg .dlg')
+            await pg.evaluate("() => { $('#citeDlg').close(); curDoc().style = window.__style; renderRefs(true); }")
+
         # Citations: the notes and bibliography under the text
         if want('notes-bibliography'):
             await pg.evaluate("() => { const r = $('#refs'); if (r) r.scrollIntoView({ block: 'start' }); scrollBy(0, -200); }"); await pg.wait_for_timeout(400)

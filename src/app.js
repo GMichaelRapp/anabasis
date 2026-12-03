@@ -14,7 +14,7 @@ const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
 const FORMAT = 2;
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const IS_ALPHA = APP_VERSION.includes('-'); // a test build: badge, alpha notes, alpha-labeled reports, alpha updates
 const TEST_NAME = APP_VERSION.replace(/^(\d+\.\d+)\.\d+-([a-z]+)\.(\d+)$/, '$1 $2 $3'); // 3.1.0-alpha.2 → 3.1 alpha 2
 /* iPhone and iPad Safari grey out files whose extension it doesn't know (.anabasis among them) when a file picker
@@ -684,17 +684,54 @@ function getEngine(style, cache = engines, lang = 'en-US') {
   }
   return c.e;
 }
-function cleanCiteItem(it) {
+/* 3.2: how an author-date citation reads. '' in parentheses: (Tuchman, 1962, p. 45); 'narrative' in the sentence:
+   Tuchman (1962, p. 45); 'author' the name alone, for a later mention: Tuchman; 'loc' the location alone, after a
+   quotation whose source the sentence already names: (p. 45). Note styles always cite in a note, so they ignore it. */
+const CITE_MODES = ['', 'narrative', 'author', 'loc'];
+const citeMode = m => { const v = m && m.dataset ? m.dataset.mode : m; return CITE_MODES.includes(v) ? v : ''; };
+const modeIn = (style, mode) => STYLES[style] && (STYLES[style].note || STYLES[style].custom) ? '' : citeMode(mode);
+// APA names a section rather than numbering it: (Getz, 2006, Osteoarthritis section)
+const namedSection = (style, it) => /^apa/.test(style || '') && it.label === 'section' && /[a-z]{2}/i.test(it.locator || '') && !/^[ivxlcdm]+$/i.test(it.locator);
+function cleanCiteItem(it, style) {
   const o = { id: it.id };
-  if (it.locator) { o.locator = String(it.locator); o.label = it.label || 'page'; }
+  if (it.locator && namedSection(style, it)) o.suffix = ', ' + String(it.locator).trim() + ' section' + (it.suffix ? ', ' + String(it.suffix).replace(/^[,;\s]+/, '') : '');
+  else if (it.locator) { o.locator = String(it.locator); o.label = it.label || 'page'; }
   if (it.prefix) o.prefix = it.prefix.endsWith(' ') ? it.prefix : it.prefix + ' ';
-  if (it.suffix) o.suffix = /^[,;\s]/.test(it.suffix) ? it.suffix : ', ' + it.suffix;
+  if (it.suffix && !o.suffix) o.suffix = /^[,;\s]/.test(it.suffix) ? it.suffix : ', ' + it.suffix;
   if (it['suppress-author']) o['suppress-author'] = true;
   return o;
 }
-function previewCluster(style, items) {
+const CSL_MODE = { narrative: 'composite', author: 'author-only' };
+// several sources in the sentence: each in its own form, joined as prose, "Myers (2000) and Smith (2004)"; and a style
+// with nothing to put in the parentheses (MLA without a page) keeps just the name
+const andJoin = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1];
+const fixComposite = h => String(h || '').replace(/\s*\(?\[(CSL STYLE ERROR[^\]]*|NO_PRINTED_FORM)\]\)?/g, '');
+// "(p. 45)", "(pp. 45–47; para. 3)": the style's own terms; a style that leaves pages unlabeled (MLA) does here too
+const LOC_PLAIN = {};
+function locOnlyHTML(style, items, e) {
+  if (LOC_PLAIN[style] === undefined) {
+    try { const pe = getEngine(style, previewEngines, docCslLang()), id = items[0].id; pe.updateItems([id]); LOC_PLAIN[style] = !/[a-z]\.?\s*9917/i.test(htmlToText(pe.makeCitationCluster([{ id, locator: '9917', label: 'page', 'suppress-author': true }]))); }
+    catch (x) { LOC_PLAIN[style] = false; }
+  }
+  const parts = items.filter(it => it.locator).map(it => {
+    const label = it.label || 'page', many = /[-–—,&]|\band\b/.test(it.locator);
+    if (namedSection(style, it)) return esc(it.locator) + ' section';
+    let term = ''; if (!(label === 'page' && LOC_PLAIN[style])) { try { term = e.getTerm(label, 'short', many ? 1 : 0) || ''; } catch (x) {} }
+    return (term ? esc(term) + ' ' : '') + esc(String(it.locator).replace(/(\d)\s*-\s*(\d)/g, '$1–$2'));
+  });
+  return parts.length ? '(' + parts.join('; ') + ')' : '';
+}
+function previewCluster(style, items, mode = '') {
   if (STYLES[style].custom) return osintCluster(items, new Set());
-  try { const e = getEngine(style, previewEngines, docCslLang()); e.updateItems([...new Set(items.map(it => it.id))]); return e.makeCitationCluster(items.map(cleanCiteItem)); } catch (e) { console.warn(e); return ''; }
+  mode = modeIn(style, mode);
+  try {
+    const e = getEngine(style, previewEngines, docCslLang()); e.updateItems([...new Set(items.map(it => it.id))]);
+    const clean = items.map(it => cleanCiteItem(it, style));
+    if (mode === 'loc') return locOnlyHTML(style, items, e) || e.makeCitationCluster(clean.map(c => Object.assign(c, { 'suppress-author': true })));
+    if (mode === 'narrative') return andJoin(clean.map(c => fixComposite(e.previewCitationCluster({ citationItems: [c], properties: { noteIndex: 0, mode: 'composite' } }, [], [], 'html'))));
+    if (CSL_MODE[mode]) { const r = e.previewCitationCluster({ citationItems: clean, properties: { noteIndex: 0, mode: CSL_MODE[mode] } }, [], [], 'html'); if (r) return r; }
+    return e.makeCitationCluster(clean);
+  } catch (e) { console.warn(e); return ''; }
 }
 function previewBib(style, id) {
   if (STYLES[style].custom) return '';
@@ -702,8 +739,9 @@ function previewBib(style, id) {
 }
 
 /* ---------------- markers ---------------- */
-function citeHTML(items, note = '', pos = '') {
-  return `<span class="cite" contenteditable="false" data-items="${esc(JSON.stringify(items))}"${note && note.trim() ? ` data-cnote="${esc(note.trim())}"${pos === 'before' ? ' data-cnpos="before"' : ''}` : ''}>[cite]</span>`;
+function citeHTML(items, note = '', pos = '', mode = '') {
+  mode = citeMode(mode);
+  return `<span class="cite" contenteditable="false" data-items="${esc(JSON.stringify(items))}"${note && note.trim() ? ` data-cnote="${esc(note.trim())}"${pos === 'before' ? ' data-cnpos="before"' : ''}` : ''}${mode ? ` data-mode="${mode}"` : ''}>[cite]</span>`;
 }
 /* Your own words after a citation, in the same note: "Xenophon, Anabasis, IV.7. Dakyns places it farther east." */
 function withCommentary(html, note, pos = 'after') {
@@ -728,7 +766,7 @@ function inlineMd(s) { return sanitize(marked.parseInline(String(s || ''))); }
 const REFS_CACHE = new Map();
 function computeRefs(doc, markers) {
   const key = [doc.id, doc.style, docLang(doc), doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', srcVersion, P.sources.length,
-    markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || '') + (m.dataset.cnpos === 'before' ? '«' : ''))).join('§')].join('|');
+    markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || '') + (m.dataset.cnpos === 'before' ? '«' : '') + citeMode(m))).join('§')].join('|');
   const hit = REFS_CACHE.get(key);
   if (hit) { REFS_CACHE.delete(key); REFS_CACHE.set(key, hit); return Object.assign({}, hit, { disp: hit.disp.map((d, i) => Object.assign({}, d, { m: markers[i] })) }); }
   const out = computeRefsNow(doc, markers);
@@ -750,16 +788,21 @@ function computeRefsNow(doc, markers) {
       if (isNote) notes.push({ n: d.n, html: '<span class="refs-missing">[source deleted. Click the marker to fix it.]</span>' });
       return;
     }
-    const ni = isNote ? ++n : 0, cid = 'c' + i, cnote = (m.dataset.cnote || '').trim();
-    citations.push({ citationID: cid, citationItems: items.map(cleanCiteItem), properties: { noteIndex: ni } });
-    const d = { m, type: 'cite', n: ni, cid, html: '', cnote, cnpos: m.dataset.cnpos === 'before' ? 'before' : 'after' }; disp.push(d); byId.set(cid, d);
+    const ni = isNote ? ++n : 0, cid = 'c' + i, cnote = (m.dataset.cnote || '').trim(), mode = modeIn(style, citeMode(m));
+    const d = { m, type: 'cite', n: ni, cid, html: '', cnote, cnpos: m.dataset.cnpos === 'before' ? 'before' : 'after', mode, items }; disp.push(d); byId.set(cid, d);
+    if (mode === 'narrative' && items.length > 1) { // each source in the sentence is its own citation, joined afterward
+      d.parts = items.map((it, k) => { const pid = cid + '_' + k; citations.push({ citationID: pid, citationItems: [cleanCiteItem(it, style)], properties: { noteIndex: 0, mode: 'composite' } }); byId.set(pid, { part: d, k }); return ''; });
+    } else citations.push({ citationID: cid, citationItems: items.map(it => Object.assign(cleanCiteItem(it, style), mode === 'loc' ? { 'suppress-author': true } : {})), properties: Object.assign({ noteIndex: ni }, CSL_MODE[mode] ? { mode: CSL_MODE[mode] } : {}) });
     if (isNote) notes.push({ n: ni, cid });
     else if (cnote) { d.nref = ++n; notes.push({ n: d.nref, html: inlineMd(cnote) }); }
   });
   const needBib = doc.layout.bib !== 'none' && (citations.length > 0 || (doc.layout.bib === 'all' && P.sources.length > 0));
   if (citations.length || needBib) {
-    try { E().rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d) d.html = html; }); }
+    try { E().rebuildProcessorState(citations, 'html').forEach(([cid, , html]) => { const d = byId.get(cid); if (d && d.part) d.part.parts[d.k] = fixComposite(html); else if (d) d.html = d.mode === 'narrative' ? fixComposite(html) : html; }); }
     catch (e) { console.error('citeproc', e); }
+    disp.forEach(d => { if (d.parts) d.html = andJoin(d.parts.filter(Boolean)); });
+    // location only: the source is named in the sentence, so the parentheses hold just where (the citation still counts for the reference list)
+    disp.forEach(d => { if (d.mode === 'loc') { const h = locOnlyHTML(style, d.items, E()); if (h) d.html = h; } });
   }
   notes.forEach(x => { if (x.cid) { const d = byId.get(x.cid); x.html = withCommentary(d.html, d.cnote, d.cnpos); } });
   let bib = null;
@@ -1280,6 +1323,9 @@ function citePunct(root, noteStyle) {
   let moved = 0; const seen = new Set();
   $$('.cite,.fn', root).forEach(m => {
     if (seen.has(m) || m.closest('.cite,.fn') !== m) return;
+    // 3.2: "Tuchman (1962) argued" and "Tuchman" are words of the sentence; and APA, MLA and Chicago all put a block
+    // quotation's citation after its last full stop, so neither moves a mark
+    if (!noteStyle && m.classList.contains('cite') && (citeMode(m) === 'narrative' || citeMode(m) === 'author' || m.closest('blockquote'))) { seen.add(m); return; }
     const run = [m]; let x = m.nextSibling; // markers side by side (only spaces between) move as one
     while (x) { if (x.nodeType === 3 && !x.data.trim()) { x = x.nextSibling; continue; } if (x.nodeType === 1 && x.matches('.cite,.fn')) { run.push(x); x = x.nextSibling; continue; } break; }
     run.forEach(r => seen.add(r));
@@ -1330,7 +1376,7 @@ function renderRefs(force = false) {
   const sig0 = [doc.style, markers.length].join('|');
   if (force || sig0 !== lastPunctSig) { lastPunctSig = sig0; const sel = getSelection(), at = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
     if (citePunct(editor, !!STYLES[doc.style].note)) { if (at && editor.contains(at.startContainer)) { try { const nd = at.startContainer, o = at.startOffset; if (nd.nodeType === 3 && o === 0 && /^[.,;:?!]/.test(nd.data) && nd.previousSibling && nd.previousSibling.matches && nd.previousSibling.matches('.cite,.fn')) { const r = document.createRange(); r.setStart(nd, 1); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); } } catch (e) {} } markDirty(); } }
-  const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || ''))).join('§')].join('|');
+  const sig = [doc.style + '|' + docLang(doc), srcVersion, doc.layout.bib, !!doc.layout.bibSplit, doc.layout.bibAnnot ? annSig() : '', markers.map(m => (m.classList.contains('fn') ? 'f' + m.dataset.text : 'c' + m.dataset.items + '¶' + (m.dataset.cnote || '') + (m.dataset.cnpos === 'before' ? '«' : '') + citeMode(m))).join('§')].join('|');
   if (!force && sig === lastSig) return;
   lastSig = sig;
   const out = computeRefs(doc, markers);
@@ -1570,7 +1616,7 @@ function sanitize(html) {
       }
       [...ch.attributes].forEach(a => {
         const keep = (tag === 'A' && a.name === 'href' && /^(https?:|mailto:|#)/i.test(a.value)) ||
-          (isMarker && (a.name === 'class' || a.name === 'data-items' || a.name === 'data-text' || a.name === 'data-cnote' || a.name === 'data-dl' || a.name === 'data-ref' || a.name === 'data-form')) ||
+          (isMarker && (a.name === 'class' || a.name === 'data-items' || a.name === 'data-text' || a.name === 'data-cnote' || a.name === 'data-dl' || a.name === 'data-ref' || a.name === 'data-form' || (a.name === 'data-mode' && CITE_MODES.includes(a.value) && a.value) || (a.name === 'data-cnpos' && a.value === 'before'))) ||
           (/^H[1-3]$/.test(tag) && a.name === 'data-xid') ||
           (tag === 'IMG' && (a.name === 'data-asset' || a.name === 'alt' || (a.name === 'src' && /^data:image\/(png|jpeg|gif|webp)/i.test(a.value)))) ||
           (tag === 'FIGURE' && ((a.name === 'class' && /^(fig|tbl|tbl av)$/.test(a.value)) || /^data-(size|dl|xid|credit|rights|holder|rnote)$/.test(a.name))) ||
@@ -1648,7 +1694,13 @@ function refsForMarker(m) {
 }
 
 /* ---------------- citation dialog ---------------- */
-let citeTarget = null, cluster = [];
+let citeTarget = null, cluster = [], citeModeSel = '';
+const citeModesOn = () => { const d = curDoc(); return !!d && !STYLES[d.style].note && !STYLES[d.style].custom; };
+function setCiteMode(v) {
+  citeModeSel = citeMode(v); $$('#citeModes input').forEach(r => { r.checked = r.value === citeModeSel; });
+  renderCluster();
+}
+$('#citeModes').addEventListener('change', e => { if (e.target.name === 'citeMode') { citeModeSel = citeMode(e.target.value); renderCluster(); } });
 function sourceLabel(s) {
   const c = s.csl, names = c.author || c.editor || c['container-author'] || [];
   const who = names.length ? (names[0].family || names[0].literal || names[0].given || '') + (names.length > 2 ? ' et al.' : names.length === 2 ? ' & ' + (names[1].family || names[1].literal || '') : '') : '';
@@ -1661,6 +1713,8 @@ function openCite(marker = null) {
   citeTarget = marker;
   cluster = marker ? markerItems(marker).filter(it => P.sources.some(s => s.id === it.id)) : [];
   $('#citeNote').value = marker ? (marker.dataset.cnote || '') : '';
+  $('#citeModes').classList.toggle('hidden', !citeModesOn());
+  citeModeSel = marker ? citeMode(marker) : ''; // a new citation starts in parentheses
   $('#citeNotePos').value = marker ? (marker.dataset.cnpos === 'before' ? 'before' : 'after') : (PREFS.cnPos === 'before' ? 'before' : 'after');
   $('#citeNotePos').classList.toggle('hidden', !STYLES[curDoc().style].note && curDoc().style !== 'osint');
   $('#citeNoteHint').textContent = STYLES[curDoc().style].note || curDoc().style === 'osint' ? 'it goes in the same note as the citation.' : 'this style cites in parentheses, so your note becomes a numbered footnote.';
@@ -1668,7 +1722,7 @@ function openCite(marker = null) {
   $('#citeOk').textContent = marker ? 'Update' : 'Insert';
   $('#citeRemove').classList.toggle('hidden', !marker);
   $('#citeSearch').value = ''; $('#citeLookup').value = '';
-  renderCitePick(); renderCluster();
+  renderCitePick(); setCiteMode(citeModeSel);
   $('#citeDlg').showModal();
   setTimeout(() => $('#citeSearch').focus(), 30);
 }
@@ -1698,9 +1752,9 @@ function renderCluster() {
       ${i ? '<button class="ghost icon" data-a="up" title="Move up">↑</button>' : ''}<button class="ghost icon" data-a="rm" title="Remove from citation">✕</button></div>
       <div class="fields"><select data-k="label">${LOCATOR_LABELS.map(x => `<option ${x === c.label ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <input class="loc" data-k="locator" placeholder="e.g. 45–47" value="${esc(c.locator)}">
-      <input data-k="prefix" placeholder="Prefix (see also)" value="${esc(c.prefix)}">
-      <input data-k="suffix" placeholder="Suffix (emphasis mine)" value="${esc(c.suffix)}"></div>
-      <label class="chk"><input type="checkbox" data-k="suppress-author" ${c['suppress-author'] ? 'checked' : ''}> Omit author (already named in your sentence, e.g. “Tuchman argues (1962, 45)”)</label></div>`;
+      <input data-k="prefix" list="citePrefixes" placeholder="Prefix (as cited in)" value="${esc(c.prefix)}">
+      <input data-k="suffix" placeholder="Suffix (emphasis added)" value="${esc(c.suffix)}"></div>
+      ${citeModeSel && citeModesOn() ? '' : `<label class="chk"><input type="checkbox" data-k="suppress-author" ${c['suppress-author'] ? 'checked' : ''}> Omit author (already named in your sentence, e.g. “Tuchman argues (1962, 45)”)</label>`}</div>`;
   }).join('');
   updateCitePreview();
 }
@@ -1720,7 +1774,7 @@ $('#citeCluster').addEventListener('click', e => {
 const updateCitePreview = debounce(() => {
   const doc = curDoc();
   if (!cluster.length) { $('#citePreview').innerHTML = '<span class="muted">Choose a source above.</span>'; return; }
-  const h = previewCluster(doc.style, cluster), cn = $('#citeNote').value.trim();
+  const h = previewCluster(doc.style, cluster, citeModesOn() ? citeModeSel : ''), cn = $('#citeNote').value.trim();
   $('#citePreview').innerHTML = STYLES[doc.style].note
     ? '<span class="muted small">First note looks like:</span><br>' + (withCommentary(h, cn, $('#citeNotePos').value) || '<span class="muted">—</span>')
     : (h || '<span class="muted">—</span>') + (cn ? `<sup>1</sup><div class="small" style="margin-top:6px"><span class="muted">Footnote:</span> 1. ${inlineMd(cn)}</div>` : '');
@@ -1741,8 +1795,10 @@ $('#citeOk').addEventListener('click', () => {
   const cn = $('#citeNote').value.trim();
   $('#citeDlg').close();
   const pos = $('#citeNotePos').value === 'before' ? 'before' : '';
-  if (citeTarget) { citeTarget.dataset.items = JSON.stringify(items); if (cn) citeTarget.dataset.cnote = cn; else delete citeTarget.dataset.cnote; if (cn && pos) citeTarget.dataset.cnpos = 'before'; else delete citeTarget.dataset.cnpos; syncEditor(); renderRefs(true); markDirty(); refreshChecks(); }
-  else insertHTMLAtCursor(citeHTML(items, cn, pos));
+  const mode = citeModesOn() ? citeModeSel : citeTarget ? citeMode(citeTarget) : ''; // a footnote style keeps a citation's reading for when the style changes back
+  if (mode === 'loc' && !items.some(it => it.locator)) toast('Page only needs a page, paragraph or section. Without one it shows the year.');
+  if (citeTarget) { citeTarget.dataset.items = JSON.stringify(items); if (cn) citeTarget.dataset.cnote = cn; else delete citeTarget.dataset.cnote; if (cn && pos) citeTarget.dataset.cnpos = 'before'; else delete citeTarget.dataset.cnpos; if (mode) citeTarget.dataset.mode = mode; else delete citeTarget.dataset.mode; syncEditor(); renderRefs(true); markDirty(); refreshChecks(); }
+  else insertHTMLAtCursor(citeHTML(items, cn, pos, mode));
 });
 $('#btnCite').addEventListener('click', () => openCite());
 $('#citeNote').addEventListener('input', () => updateCitePreview());
@@ -2825,7 +2881,7 @@ function buildExport(doc, mode = 'html', opt = {}) {
     const cites = [], fns = [];
     $$('.cite,.fn', tmp).forEach(m => {
       if (m.classList.contains('fn')) { fns.push(m.dataset.text || ''); m.replaceWith(document.createTextNode(`ZZF${fns.length - 1}ZZ`)); }
-      else { cites.push({ items: markerItems(m), note: m.dataset.cnote || '' }); m.replaceWith(document.createTextNode(`ZZC${cites.length - 1}ZZ`)); }
+      else { cites.push({ items: markerItems(m), note: m.dataset.cnote || '', mode: citeMode(m) }); m.replaceWith(document.createTextNode(`ZZC${cites.length - 1}ZZ`)); }
     });
     $$('p', tmp).forEach(p => { if (!p.textContent.trim() && !p.querySelector('img')) p.remove(); });
     return { body: tmp.innerHTML, cites, fns, title: titleBlockHTML(doc), figs, abstract: doc.meta.abstract && absOn(doc) ? doc.meta.abstract : null };
@@ -12751,6 +12807,9 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
+  '3.2.0': ['Citations can read the way APA describes them. In author-date styles, the citation window asks how it reads in your text: in parentheses (Tuchman, 1962, p. 45), in your sentence (Tuchman (1962) argued…), the name only for a later mention, or the page only after a quotation (p. 45).',
+    'Several sources in your sentence read as prose, “Myers (2000) and Smith (2004)”; APA’s named sections read “(Getz, 2006, Osteoarthritis section)”; and the prefix box offers “as cited in”.',
+    'A citation in your sentence, or after a block quotation’s last full stop, stays where you put it.'],
   '3.1.0': ['GitHub backup is now a way to pass drafts back and forth, between your devices or with a co-author. Get latest merges the newest backup’s changes into yours, word by word, and Back up now does that first when GitHub is ahead.',
     'Your GitHub token can have its own password: tick Remember and it’s stored encrypted, never as plain text. Anabasis asks once a session, never while you’re writing, and again before showing or copying it.',
     'Each picture goes to GitHub once, so backups send only what changed; and each chapter gets a readable copy GitHub shows, with its own history. A locked project stays locked, pictures and all.',
@@ -16939,7 +16998,13 @@ $('#reCited').addEventListener('change', () => { $('#reCount').textContent = $('
 
 /* ---------- a document's citations as keys ---------- */
 const LOC_PANDOC = { page: 'p.', chapter: 'chap.', section: 'sec.', paragraph: 'para.', line: 'l.', figure: 'fig.', table: 'tbl.', volume: 'vol.', part: 'pt.', note: 'n.', column: 'col.', folio: 'fol.', verse: 'v.', book: 'bk.' };
+// 3.2: in the sentence, Pandoc's own form: @key [p. 45]; a name or a page alone has no Pandoc form, so it goes as plain words
+const locWords = items => items.filter(it => it.locator).map(it => (LOC_PANDOC[it.label || 'page'] ? LOC_PANDOC[it.label || 'page'] + ' ' : '') + it.locator).join('; ');
+const authorWords = items => items.map(it => sourceLabel(P.sources.find(s => s.id === it.id) || { csl: {} }).who).filter(Boolean).join(' and ');
 function pandocCite(c, keys) {
+  if (c.mode === 'author') return authorWords(c.items) || '[@' + c.items.map(it => keys.get(it.id) || 'missing-source').join('; @') + ']';
+  if (c.mode === 'loc' && locWords(c.items)) return '(' + locWords(c.items) + ')';
+  if (c.mode === 'narrative') return c.items.map(it => '@' + (keys.get(it.id) || 'missing-source') + (it.locator || it.suffix ? ' [' + [it.locator ? (LOC_PANDOC[it.label || 'page'] ? LOC_PANDOC[it.label || 'page'] + ' ' : '') + it.locator : '', (it.suffix || '').trim()].filter(Boolean).join(', ') + ']' : '')).join(' and ');
   const parts = c.items.map((it, i) => {
     const k = keys.get(it.id) || 'missing-source';
     let s = (it.prefix ? it.prefix.trim() + ' ' : '') + (it['suppress-author'] ? '-@' : '@') + k;
@@ -16952,6 +17017,9 @@ function pandocCite(c, keys) {
 }
 function latexCite(c, keys) {
   const one = it => { const post = it.locator ? (it.label && it.label !== 'page' ? (LOC_PANDOC[it.label] || it.label) + '~' : '') + texEsc(it.locator) + (it.suffix ? ', ' + texEsc(it.suffix) : '') : texEsc(it.suffix || ''); const pre = texEsc(it.prefix || ''); return (pre ? `[${pre}]` : '') + (pre || post ? `[${post}]` : '') + `{${keys.get(it.id) || 'missing-source'}}`; };
+  if (c.mode === 'author') return c.items.map(it => `\\citeauthor{${keys.get(it.id) || 'missing-source'}}`).join(' and ');
+  if (c.mode === 'loc' && locWords(c.items)) return '(' + texEsc(locWords(c.items)).replace(/\. /g, '.~') + ')';
+  if (c.mode === 'narrative') return c.items.map(it => `\\textcite${one(it)}`).join(' and ');
   if (c.items.length === 1) return `\\autocite${one(c.items[0])}` + (c.note ? `\\footnote{${texEsc(c.note)}}` : '');
   return `\\autocites${c.items.map(one).join('')}` + (c.note ? `\\footnote{${texEsc(c.note)}}` : '');
 }
@@ -17469,7 +17537,7 @@ function popRun(c, a) {
   try { window.focus(); } catch (x) {}
   if (deskOn && !deskInSplit && c !== 'addDoc') closeDesk();
   if (c === 'insertNote') { const n = P.notes.find(x => x.id === a.id); if (n) insertNote(n); }
-  else if (c === 'insertHTML') { insertHTMLAtCursor(DOMPurify.sanitize(String(a.html || ''), { ADD_ATTR: ['data-items', 'data-text', 'data-cnote', 'contenteditable'] })); toast('Inserted from the other window.'); }
+  else if (c === 'insertHTML') { insertHTMLAtCursor(DOMPurify.sanitize(String(a.html || ''), { ADD_ATTR: ['data-items', 'data-text', 'data-cnote', 'data-cnpos', 'data-mode', 'contenteditable'] })); toast('Inserted from the other window.'); }
   else if (c === 'openDoc') { if (P.docs.some(d => d.id === a.id)) openDoc(a.id); }
   else if (c === 'go') { const p = rmAll().find(x => x.pid === a.pid); if (p) rmGo(p); else if (P.docs.some(d => d.id === a.docId)) openDoc(a.docId); }
   else if (c === 'addDoc' && a.doc && typeof a.doc === 'object') { const d = Object.assign(newDoc(), a.doc, { id: uid('d') }); d.html = DOMPurify.sanitize(String(d.html || '')); closeDesk(); addDoc(d); }
