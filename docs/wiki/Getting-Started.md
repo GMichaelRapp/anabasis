@@ -14,7 +14,7 @@ A browser keeps a separate working copy for each address it opens Anabasis from.
 Anabasis 2.12 stays at its old address, [zerohistory.net/anabasis/app](https://zerohistory.net/anabasis/app/), unchanged, and its projects stay in your browser there. To bring one up to 3.0:
 
 1. Open it in 2.12 and choose **Save**. That gives you a `.json` file.
-2. Open Anabasis 3.0, choose **Open**, and pick that file.
+2. Open the current Anabasis, choose **Open**, and pick that file.
 3. Choose **Save project as…** to save it as a `.anabasis` file. From then on it can merge with other copies and sync through a folder.
 
 The move is one way: 2.12 can’t open `.anabasis` files. Keep the `.json` file if you might want to go back.
@@ -30,7 +30,7 @@ Current desktop **Chrome**, **Edge**, **Brave** or another Chromium browser work
 The hosted copy, [anabasis.zerohistory.net/app](https://anabasis.zerohistory.net/app/), installs like an app, the way many web tools do. It then opens in its own window with an icon in your Dock, Start menu or app list, and works offline.
 
 - **Chrome or Edge**: choose the install icon at the right of the address bar, or **Settings → This browser → Install Anabasis** inside Anabasis.
-- **Safari on a Mac**: **File → Add to Dock**.
+- **Safari on a Mac**: **File → Add to Dock**. If a copy you added before 3.2.1 shows a letter instead of the Anabasis icon, remove it from the Dock (and from your Applications folder, if it’s there) and add it again: a Mac keeps the icon it was given when you added it.
 - **iPhone or iPad**: **Share → Add to Home Screen**.
 
 The downloaded file can’t be installed: browsers install apps only from a website. Your work moves between the two with **Save** and **Open**, since both use the same project file. Firefox doesn’t install web apps.
