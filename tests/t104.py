@@ -106,6 +106,11 @@ async def main():
         r = await pg.evaluate("""() => { const o = JSON.parse(projectBareJSON()); const st = crSyncAll(o).get(curDoc().id); const m = crMergeDoc(st, st); return /data-mode="narrative"/.test(m.html || ''); }""")
         check('the merge record carries it, so merged copies keep it', r)
 
+        # ---- an edit still waiting to be counted when you save (3.2.1): it goes into the file, not in as a change just after
+        r = await pg.evaluate("""async () => { editor.lastElementChild.append(' Late words.'); onEdit(); const t = await projectFileData('x.json');
+          dirtyFile = false; await new Promise(z => setTimeout(z, 700)); return [/Late words/.test(t), dirtyFile]; }""")
+        check('saving right after typing writes the typing and leaves nothing marked unsaved', r == [True, False], r)
+
         # ---- exports
         r = await pg.evaluate("""([t, m]) => { const keys = new Map([[t, 'tuchman1962'], [m, 'mumford2013']]); const it = [{ id: t, locator: '45', label: 'page' }], two = [{ id: m }, { id: t }];
           return { pn: pandocCite({ items: it, mode: 'narrative' }, keys), pn2: pandocCite({ items: two, mode: 'narrative' }, keys), pa: pandocCite({ items: it, mode: 'author' }, keys), pl: pandocCite({ items: it, mode: 'loc' }, keys), pp: pandocCite({ items: it, mode: '' }, keys),
