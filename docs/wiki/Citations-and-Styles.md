@@ -23,13 +23,34 @@ A **timestamp** suits interviews, podcasts and video. Transcript notes fill it i
 
 Pick more than one source before you insert to make a combined note or parenthetical: “(Lee 2019, 12; Waterfield 2006, 88)”. Each source has its own locator. Use **↑** to change the order, and **✕** to take one out.
 
+### How a citation reads: in parentheses or in your sentence
+
+In author-date styles (APA, MLA, Chicago author-date, Harvard and the like), **How it reads in your text** sets the form a citation takes. The four choices follow the APA manual’s *parenthetical* and *narrative* citations:
+
+| Choose | It reads (APA) | Use it when |
+|---|---|---|
+| **In parentheses** | …a long negotiation with hunger (Tuchman, 1962, p. 45). | The source backs up your sentence. This is the usual form. |
+| **In your sentence** | Tuchman (1962) argued that… | The author is part of your sentence, with a signal phrase such as *argued*, *reported* or *according to*. A page goes in the same parentheses: Tuchman (1962, p. 45). |
+| **Name only** | Later, Tuchman noted… | You name the author again in the same paragraph. APA leaves out the year in later narrative citations. |
+| **Page only** | Tuchman (1962) argued that “hunger set the route” (p. 45). | Your sentence already names the source, and a quotation needs its page at the end. |
+
+![The Insert citation window in an APA document, with In your sentence chosen and the preview reading Lee (2007)](images/cite-narrative.png)
+
+Several sources in your sentence read as prose: “Myers (2000) and Smith (2004)”. In parentheses they’re separated by semicolons and put in the style’s order: “(Myers, 2000; Smith, 2004)”.
+
+Every form counts as a citation, so the source goes in the reference list whichever you choose. Other styles give their own forms: Chicago author-date reads “Tuchman (1962, 45)” and “(45)”, and MLA reads “(Tuchman 45)” and “(45)”, without “p.”. Footnote styles don’t offer the choice, since a citation there is always a note. A citation keeps its form if you switch to a footnote style and back.
+
+A citation in your sentence stays exactly where you put it. Anabasis doesn’t move the sentence’s full stop past it, as it does for a citation in parentheses. In a **block quotation** the citation goes after the last full stop, as APA, MLA and Chicago all ask, and Anabasis leaves it there.
+
 ### Prefix, suffix and omitting the author
 
 Each source in a citation also has:
 
-- a **prefix** that prints before it, such as “see also” or “cf.”;
-- a **suffix** that prints after it, such as “emphasis mine”;
-- **Omit author**, for author-date styles when your sentence already names the author: “Tuchman argues (1962, 45)”.
+- a **prefix** that prints before it, such as “see also” or “cf.”. The box suggests common ones, including APA’s **as cited in** for a source you know only through another: “(as cited in Nicholson, 2003)”;
+- a **suffix** that prints after it, such as “emphasis added”;
+- **Omit author**, for a citation in parentheses whose author your sentence already names: “Tuchman argues (1962, 45)”. In APA, **In your sentence** is usually the better choice.
+
+In APA, a **section** locator with a name rather than a number reads the APA way: “(Getz, 2006, Osteoarthritis section)”. Use it for web pages without page numbers; a **paragraph** locator gives “(Getz, 2006, para. 4)”.
 
 ### Note text: your own words in the note
 

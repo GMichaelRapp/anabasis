@@ -438,6 +438,7 @@ ul.cols2{columns:2;padding-left:18px}
 .tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
 .tpl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;text-align:left;border-radius:8px}
 .tpl span{font-size:11px;color:var(--muted)}
+.cite-modes{border:0;margin:10px 0 2px;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.cite-modes legend{font-weight:600;font-size:13px;margin-bottom:6px;padding:0}.cite-modes label{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;cursor:pointer;font-weight:400;margin:0}.cite-modes label:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.cite-modes label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}.cite-modes input{position:absolute;opacity:0;pointer-events:none}.cite-modes b{font-size:13px}.cite-modes span{font-size:12px;color:var(--muted)}@media (max-width:640px){.cite-modes{grid-template-columns:1fr 1fr}}
 .cite-note-h{display:flex;align-items:flex-end;gap:8px;justify-content:space-between}.cite-note-h label{flex:1}
 .ak-scroll{max-height:60vh;overflow:auto;margin-top:8px}.ak-tbl{width:100%;border-collapse:collapse}.ak-tbl th,.ak-tbl td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--line)}.ak-tbl tbody th{white-space:nowrap;font-weight:400}
 .st-flow{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;counter-reset:st}
@@ -3072,6 +3073,13 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     <ul class="pick" id="citePick"></ul>
     <label>In this citation <span class="muted">(add several sources for a combined note or parenthetical)</span></label>
     <div id="citeCluster"></div>
+    <fieldset class="cite-modes" id="citeModes"><legend>How it reads in your text</legend>
+      <label><input type="radio" name="citeMode" value=""><b>In parentheses</b><span>…hunger (Tuchman, 1962, p. 45).</span></label>
+      <label><input type="radio" name="citeMode" value="narrative"><b>In your sentence</b><span>Tuchman (1962) argued…</span></label>
+      <label><input type="radio" name="citeMode" value="author"><b>Name only</b><span>Later, Tuchman noted…</span></label>
+      <label><input type="radio" name="citeMode" value="loc"><b>Page only</b><span>…“a long negotiation” (p. 45).</span></label>
+    </fieldset>
+    <datalist id="citePrefixes"><option value="as cited in"><option value="see"><option value="see also"><option value="e.g.,"><option value="cf."><option value="quoted in"></datalist>
     <div class="cite-note-h"><label for="citeNote">Note text <span class="muted">(optional, your own words: <span id="citeNoteHint">it goes in the same note as the citation.</span> *Italics* with asterisks.)</span></label><select id="citeNotePos" aria-label="Where your note text goes"><option value="after">After the citation</option><option value="before">Before the citation</option></select></div>
     <textarea id="citeNote" rows="2" placeholder="e.g. Dakyns places the mountain farther east; see also Bury, *History of Greece*, 512."></textarea>
     <div class="preview-box"><h5>Preview</h5><div id="citePreview" class="muted">Choose a source above.</div></div>
@@ -4320,7 +4328,7 @@ body.hm-edit .hm-grid > .hm-hid{opacity:.5}
     </ul>
     <h4>Writing</h4>
     <ul>
-      <li><b>Cite</b> inserts a citation at the cursor. Pick one or more sources, add page or other locators, and it formats in the document’s style. Note styles (Chicago notes &amp; bibliography) number it as a note. Author-date, APA and MLA show a parenthetical.</li>
+      <li><b>Cite</b> inserts a citation at the cursor. Pick one or more sources, add page or other locators, and it formats in the document’s style. Note styles (Chicago notes &amp; bibliography) number it as a note. In author-date styles (APA, MLA, Chicago author-date), <b>How it reads in your text</b> picks the form: <b>In parentheses</b> (Tuchman, 1962, p. 45), <b>In your sentence</b> Tuchman (1962) argued…, <b>Name only</b> for a later mention, or <b>Page only</b> (p. 45) after a quotation whose source your sentence already names. The prefix box offers APA’s “as cited in”.</li>
       <li><b>Note text</b> in the citation window adds your own words to the note, after the citation: “Xenophon, <i>Anabasis</i>, IV.7. Dakyns places the mountain farther east.” Use *asterisks* for italics. In author-date styles the parenthetical stays in the text and your words become a numbered footnote. It carries through to PDF and Word footnotes and to ePub, HTML, Markdown and Substack notes.</li>
       <li>Click any citation or footnote marker to edit or remove it. Notes and the bibliography rebuild themselves below the text, with <i>Ibid.</i> and short forms handled automatically.</li>
       <li>Switch the style from the menu next to the title. Every citation reformats at once.</li>
