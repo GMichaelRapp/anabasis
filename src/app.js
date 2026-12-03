@@ -12809,7 +12809,7 @@ function a11yNudge() { const n = a11yIssues().length; if (n) setTimeout(() => to
    ================================================================ */
 /* ---------- What's new: shown once after an update ---------- */
 const WHATS_NEW = {
-  '3.2.1': ['Saving right after a change, such as inserting a sketch, no longer marks the project unsaved again a moment later, so reopening the file doesn’t ask about newer work in this browser.'],
+  '3.2.1': ['Added to the Dock from Safari on a Mac, Anabasis shows its own icon. If yours shows a letter, remove it from the Dock and add it again.', 'Saving right after a change, such as inserting a sketch, no longer marks the project unsaved again a moment later, so reopening the file doesn’t ask about newer work in this browser.'],
   '3.2.0': ['Citations can read the way APA describes them. In author-date styles, the citation window asks how it reads in your text: in parentheses (Tuchman, 1962, p. 45), in your sentence (Tuchman (1962) argued…), the name only for a later mention, or the page only after a quotation (p. 45).',
     'Several sources in your sentence read as prose, “Myers (2000) and Smith (2004)”; APA’s named sections read “(Getz, 2006, Osteoarthritis section)”; and the prefix box offers “as cited in”.',
     'A citation in your sentence, or after a block quotation’s last full stop, stays where you put it.'],

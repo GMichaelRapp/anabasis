@@ -33,6 +33,14 @@ def main(out=SITE, app=None, version=None, alpha=False):
     extra = '\n<meta name="robots" content="noindex, nofollow">' if alpha else ''  # test builds stay out of search results
     marked = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="anabasis-installable" content="1">' + extra, 1)
     assert marked != html, 'could not mark the hosted copy'
+    # 3.2.1: the icon on a Mac. Safari's Add to Dock reads the page as it loads, so the hosted copy names its manifest
+    # and its Home Screen icon as files beside it, not as a link added later or a picture written into the page, and
+    # lets the page load pictures from its own site, where those icons are. A file copy keeps the picture in the page.
+    marked, n = re.subn(r'<link rel="apple-touch-icon" href="data:[^"]*">',
+                        '<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">\n<link rel="manifest" href="manifest.webmanifest">', marked, count=1)
+    assert n == 1, 'could not point the hosted copy at its icon files'
+    marked, n = re.subn(r"img-src data: blob:", "img-src 'self' data: blob:", marked, count=1)
+    assert n == 1, 'could not let the hosted copy load its own icons'
     for name in ('index.html', 'anabasis.html'): (out / name).write_text(marked, encoding='utf-8')
     for f in ICONS.glob('*.png'): shutil.copy(f, out / f.name)
     (out / '.nojekyll').write_text('')
