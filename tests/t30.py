@@ -164,6 +164,14 @@ async def main():
         mf = await (await pg.request.get(site + 'manifest.webmanifest')).json()
         check('hosted copy links a manifest and registers its service worker', r['man'] and r['inst'], r)
         check('manifest: standalone app with maskable icon', isinstance(mf, dict) and mf.get('display') == 'standalone' and any(i.get('purpose') == 'maskable' for i in mf.get('icons', [])), mf)
+        # 3.2.1: the icon on a Mac. Safari's Add to Dock needs the manifest and the Home Screen icon named in the page as
+        # files, and the page allowed to load pictures from its own site
+        r = await pg.evaluate("""async () => { const t = document.querySelector('link[rel=apple-touch-icon]'), m = document.querySelector('meta[http-equiv=Content-Security-Policy]').content;
+          const im = new Image(); const ok = await new Promise(z => { im.onload = () => z(im.naturalWidth); im.onerror = () => z(0); im.src = t && t.href; });
+          return [t && t.getAttribute('href'), /img-src 'self'/.test(m), ok, document.querySelectorAll('link[rel=manifest]').length]; }""")
+        check('hosted copy names its icon file, loads it, and links its manifest once', r == ['apple-touch-icon.png', True, 180, 1], r)
+        icons = [(await pg.request.get(site + i['src'])) for i in mf.get('icons', [])]
+        check('every icon in the manifest is there, as a picture', all(x.ok and x.headers.get('content-type', '').startswith('image/png') for x in icons), [x.status for x in icons])
         await pg.reload(); await pg.wait_for_timeout(1200)
         check('service worker controls the page after a reload', await pg.evaluate("() => !!navigator.serviceWorker.controller"))
         await ctx.set_offline(True)

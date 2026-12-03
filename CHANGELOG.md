@@ -7,6 +7,7 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 ## [3.2.1] — 2026-12-03
 
 ### Fixed
+- **The icon on a Mac.** Added to the Dock from Safari, Anabasis could show a plain letter instead of its icon. The website copy now names its icon and its app details as files the browser can read as the page loads, and lets the page load its own icons. To get the icon on a copy you already added, remove it from the Dock and add it again.
 - **Saving right after an edit.** If you saved within about a third of a second of a change (inserting a sketch, say), the change was written to the file but then marked the project as unsaved again a moment later, so reopening it could ask about “newer work” in this browser. Saving now counts any waiting edit first.
 
 ## [3.2.0] — 2026-12-03
