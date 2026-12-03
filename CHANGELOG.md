@@ -4,6 +4,8 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+## [3.2.1] — 2026-12-03
+
 ### Fixed
 - **Saving right after an edit.** If you saved within about a third of a second of a change (inserting a sketch, say), the change was written to the file but then marked the project as unsaved again a moment later, so reopening it could ask about “newer work” in this browser. Saving now counts any waiting edit first.
 
@@ -703,7 +705,8 @@ The first public release.
 - Everything in an opened file is sanitized with DOMPurify, and a content security policy limits network access to citation lookups and GitHub.
 - First-run tour and sample project.
 
-[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/gmichaelrapp/anabasis/compare/v3.2.1...HEAD
+[3.2.1]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.2.1
 [3.2.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.2.0
 [3.1.0]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.1.0
 [3.0.1]: https://github.com/gmichaelrapp/anabasis/releases/tag/v3.0.1
