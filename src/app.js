@@ -9,7 +9,9 @@ const MATH = { ready: null, css: '', cache: new Map() }, EQ_SEL = 'span.math[dat
 const WB_OK_N = /^https:\/\/web\.archive\.org\/web\/\d{4,14}[a-z_]*\//; // a Wayback Machine copy (link check)
 const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const nowISO = () => new Date().toISOString();
-const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+// flush() runs a waiting call now, so a save never leaves an edit queued to mark the project changed just after it
+const debounce = (fn, ms) => { let t, args = null; const run = () => { clearTimeout(t); t = null; const a = args; args = null; fn(...a); };
+  const d = (...a) => { args = a; clearTimeout(t); t = setTimeout(run, ms); }; d.flush = () => { if (t) run(); }; return d; };
 const STORE_KEY = 'commonplace.project.v1';
 const THEME_KEY = 'commonplace.theme';
 const FIRST_VISIT = (() => { try { return localStorage.getItem('commonplace.prefs') === null && localStorage.getItem(STORE_KEY) === null; } catch (e) { return false; } })();
@@ -21826,7 +21828,7 @@ async function loadProjectFile(f, handle = null) {
   return r;
 }
 /* what Save writes: a package for .anabasis, the familiar text for .json */
-async function projectFileData(name) { return PKG_EXT.test(name || '') ? projectPackage(true) : projectFileText(); }
+async function projectFileData(name) { onEdit.flush(); return PKG_EXT.test(name || '') ? projectPackage(true) : projectFileText(); }
 
 /* ================================================================
    Merging copies (3.0 alpha prototype). Every document is also kept as a CRDT (Yjs): a record of edits built so that

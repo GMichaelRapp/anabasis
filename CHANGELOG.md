@@ -4,6 +4,9 @@ All notable changes to Anabasis. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+- **Saving right after an edit.** If you saved within about a third of a second of a change (inserting a sketch, say), the change was written to the file but then marked the project as unsaved again a moment later, so reopening it could ask about “newer work” in this browser. Saving now counts any waiting edit first.
+
 ## [3.2.0] — 2026-12-03
 
 Citations in author-date styles can now read the way APA’s parenthetical and narrative citations do.
